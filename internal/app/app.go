@@ -5,6 +5,7 @@ package app
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/CathalByrneGit/taxfold/internal/classify"
 	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
@@ -14,7 +15,18 @@ import (
 )
 
 // App wraps a store.
-type App struct{ S store.Store }
+type App struct {
+	S store.Store
+	// Now is the clock, for "today" in deadlines and checks. Tests set it.
+	Now func() time.Time
+}
+
+func (a *App) now() time.Time {
+	if a.Now == nil {
+		return time.Now()
+	}
+	return a.Now()
+}
 
 // Open opens the profile at dir with the SQLite backend.
 func Open(dir string) (*App, error) {

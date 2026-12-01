@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/CathalByrneGit/taxfold/internal/app"
 	"github.com/CathalByrneGit/taxfold/internal/ingest"
@@ -37,6 +38,8 @@ Commands:
   settings              show or change facts taxfold cannot read from files
   report                checklist, figures and deadlines for a tax year
   explain FIGURE-ID     show the records and rules behind a figure
+  deadlines [--ics]     every filing, payment and deemed-disposal date;
+                        --ics writes a calendar file to stdout
   serve                 start the local web app
   mcp                   serve AI agents over MCP (stdio); they can read and
                         queue changes, never apply them
@@ -121,9 +124,12 @@ func run(args []string, out io.Writer) error {
 	var marginal int
 	var exitRate float64
 	var dirt, paye string
+	var ics bool
 	switch cmd {
 	case "import":
 		fs.StringVar(&profile, "profile", "", "force a profile instead of detecting it")
+	case "deadlines":
+		fs.BoolVar(&ics, "ics", false, "write an iCalendar (.ics) file to stdout")
 	case "serve":
 		fs.StringVar(&addr, "addr", "127.0.0.1:8765", "listen address (loopback only)")
 	case "settings":
@@ -177,6 +183,8 @@ func run(args []string, out io.Writer) error {
 			return errors.New("usage: taxfold explain FIGURE-ID [--year Y]")
 		}
 		return cmdExplain(out, a, c, pos[0])
+	case "deadlines":
+		return cmdDeadlines(out, a, c, ics)
 	case "serve":
 		return web.Serve(a, addr, out)
 	case "mcp":
@@ -365,6 +373,35 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate flo
 		}
 		fmt.Fprintf(out, "  %s: %s\n", inst, v)
 	}
+	return nil
+}
+
+func cmdDeadlines(out io.Writer, a *app.App, c common, ics bool) error {
+	cal, err := a.Deadlines()
+	if err != nil {
+		return err
+	}
+	if ics {
+		return cal.ICS(out, time.Now())
+	}
+	if c.json {
+		return writeJSON(out, cal)
+	}
+	if len(cal.Deadlines) == 0 {
+		fmt.Fprintln(out, "No deadlines yet. Import some statements first.")
+	} else {
+		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "DATE\tTAX YEAR\tWHAT\t")
+		for _, d := range cal.Deadlines {
+			past := ""
+			if d.Past {
+				past = "(past)"
+			}
+			fmt.Fprintf(tw, "%s\t%d\t%s\t%s\n", d.Date, d.TaxYear, d.Title, past)
+		}
+		tw.Flush()
+	}
+	fmt.Fprintf(out, "\nAs of %s. Save to your calendar: taxfold deadlines --ics > taxfold.ics\n%s\n", cal.AsOf, cal.Notice)
 	return nil
 }
 

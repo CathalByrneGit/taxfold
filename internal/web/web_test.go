@@ -100,3 +100,28 @@ func TestImportAndDashboard(t *testing.T) {
 		t.Fatalf("api: %d", w.Code)
 	}
 }
+
+func TestDeadlinesPageAndCalendar(t *testing.T) {
+	s, h := setup(t)
+	if _, err := s.a.Import("funds.csv", mustRead(t, "funds_2026.csv"), ""); err != nil {
+		t.Fatal(err)
+	}
+	w := do(h, authed(s, httptest.NewRequest("GET", "/deadlines", nil)))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "deemed disposal") || !strings.Contains(w.Body.String(), `href="/deadlines.ics"`) {
+		t.Fatalf("deadlines page: %d\n%s", w.Code, w.Body.String())
+	}
+	w = do(h, authed(s, httptest.NewRequest("GET", "/deadlines.ics", nil)))
+	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/calendar") ||
+		!strings.Contains(w.Header().Get("Content-Disposition"), "taxfold-deadlines.ics") || !strings.HasPrefix(w.Body.String(), "BEGIN:VCALENDAR\r\n") {
+		t.Fatalf("calendar: %d %v", w.Code, w.Header())
+	}
+}
+
+func mustRead(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

@@ -278,6 +278,20 @@ func (s *Server) toolList() []tool {
 			},
 		},
 		{
+			Name:  "list_deadlines",
+			Title: "Deadlines",
+			Description: "Every dated thing to do, oldest first: filing and payment deadlines from each tax year's checklist, and upcoming 8-year deemed disposals of fund units still held. " +
+				"past is true for dates before today.",
+			Input:    object(nil),
+			ReadOnly: true, Idempotent: true,
+			run: func(args json.RawMessage) (any, error) {
+				if err := decode(args, &struct{}{}); err != nil {
+					return nil, err
+				}
+				return s.a.Deadlines()
+			},
+		},
+		{
 			Name:  "import_file",
 			Title: "Import a statement",
 			Description: "Import a CSV statement or trade history from a path on this computer. The format is detected from its columns unless profile is given. " +

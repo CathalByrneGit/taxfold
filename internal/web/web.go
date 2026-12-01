@@ -4,6 +4,7 @@
 package web
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
@@ -16,6 +17,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/CathalByrneGit/taxfold/internal/app"
 	"github.com/CathalByrneGit/taxfold/internal/ingest"
@@ -52,7 +54,7 @@ func New(a *app.App) (*Server, error) {
 		"neg":  func(m model.Record) bool { return m.Amount.Minor < 0 },
 	}
 	s := &Server{a: a, token: hex.EncodeToString(b), tmpl: map[string]*template.Template{}}
-	for _, page := range []string{"dashboard", "records", "review", "import", "settings", "explain"} {
+	for _, page := range []string{"dashboard", "records", "review", "import", "settings", "explain", "deadlines"} {
 		files := []string{"templates/layout.html", "templates/inspector.html", "templates/" + page + ".html"}
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templatesFS, files...)
 		if err != nil {
@@ -97,6 +99,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /settings", s.settings)
 	mux.HandleFunc("POST /settings", s.settingsPost)
 	mux.HandleFunc("GET /explain", s.explain)
+	mux.HandleFunc("GET /deadlines", s.deadlines)
+	mux.HandleFunc("GET /deadlines.ics", s.deadlinesICS)
 	mux.HandleFunc("GET /api/report", s.apiReport)
 	return s.guard(mux)
 }
@@ -167,6 +171,31 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, p p
 	if err := s.tmpl[name].Execute(w, p); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
+}
+
+func (s *Server) deadlines(w http.ResponseWriter, r *http.Request) {
+	cal, err := s.a.Deadlines()
+	p := page{Title: "Deadlines", Year: s.year(r), Data: cal}
+	if err != nil {
+		p.Error = err.Error()
+	}
+	s.render(w, r, "deadlines", p)
+}
+
+func (s *Server) deadlinesICS(w http.ResponseWriter, r *http.Request) {
+	cal, err := s.a.Deadlines()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	var buf bytes.Buffer
+	if err := cal.ICS(&buf, time.Now()); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="taxfold-deadlines.ics"`)
+	w.Write(buf.Bytes())
 }
 
 func (s *Server) year(r *http.Request) int {

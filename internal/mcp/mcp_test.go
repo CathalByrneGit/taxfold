@@ -192,7 +192,7 @@ func TestToolList(t *testing.T) {
 	}
 	sort.Strings(names)
 	want := []string{"explain_figure", "get_report", "get_review_queue", "get_settings", "import_file",
-		"list_files", "list_profiles", "list_records", "list_trades", "list_years", "queue_kind_change"}
+		"list_deadlines", "list_files", "list_profiles", "list_records", "list_trades", "list_years", "queue_kind_change"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("tools = %v\nwant    %v", names, want)
 	}
@@ -321,7 +321,7 @@ func TestExplain(t *testing.T) {
 func TestOtherReadTools(t *testing.T) {
 	a := newApp(t)
 	importAll(t, a)
-	for _, name := range []string{"list_years", "list_trades", "list_files", "list_profiles", "get_settings"} {
+	for _, name := range []string{"list_years", "list_deadlines", "list_trades", "list_files", "list_profiles", "get_settings"} {
 		var v map[string]any
 		callOK(t, a, name, map[string]any{}, &v)
 		if len(v) == 0 {
