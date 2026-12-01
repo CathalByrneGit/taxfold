@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -30,13 +31,7 @@ const maxReplyShown = 2000
 type Suggestion struct {
 	File       string `json:"file"`
 	FileSHA256 string `json:"file_sha256"`
-	// Where it would go. Blocked explains why it cannot be sent as settings stand.
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Endpoint string `json:"endpoint"`
-	Local    bool   `json:"local"`
-	Cloud    string `json:"cloud_provider,omitempty"`
-	Blocked  string `json:"blocked,omitempty"`
+	Destination
 	// Exactly what would be sent.
 	Prompt *assist.Prompt `json:"prompt"`
 	// After sending.
@@ -48,6 +43,62 @@ type Suggestion struct {
 	NextSteps string       `json:"next_steps,omitempty"`
 }
 
+// errNotSent marks a call refused before anything left taxfold.
+var errNotSent = errors.New("not sent")
+
+// Destination is where a model call would go, or why it cannot be made.
+type Destination struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Endpoint string `json:"endpoint"`
+	Local    bool   `json:"local"`
+	Cloud    string `json:"cloud_provider,omitempty"`
+	Blocked  string `json:"blocked,omitempty"`
+}
+
+// destination resolves the model settings without making a call.
+func (a *App) destination() Destination {
+	cfg := a.S.Settings().Model
+	d := Destination{Provider: cfg.Provider, Model: cfg.Name, Cloud: cfg.CloudProvider}
+	ep, err := llm.Resolve(cfg)
+	if err != nil {
+		d.Blocked = err.Error()
+		return d
+	}
+	d.Endpoint = ep
+	if u, err := url.Parse(ep); err == nil && llm.IsLocal(u) {
+		d.Local, d.Cloud = true, ""
+	}
+	return d
+}
+
+// callModel sends a prompt under the current settings and records the call
+// in the evidence log whatever the outcome. A blocked destination sends and
+// records nothing.
+func (a *App) callModel(ctx context.Context, purpose string, p *assist.Prompt, fileSHA string, images []llm.Image) (string, error) {
+	if d := a.destination(); d.Blocked != "" {
+		return "", fmt.Errorf("%w: %s", errNotSent, d.Blocked)
+	}
+	cfg := a.S.Settings().Model
+	client, err := llm.New(cfg, os.Getenv, nil)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", errNotSent, err)
+	}
+	reply, callErr := client.Complete(ctx, llm.Request{System: p.System, User: p.User, Images: images})
+	call := store.ModelCall{Purpose: purpose, Provider: cfg.Provider, Endpoint: client.Endpoint(), Model: client.Model(),
+		PromptSHA256: p.SHA256, FileSHA256: fileSHA, RowsSent: p.Rows, Outcome: "ok"}
+	if callErr != nil {
+		call.Outcome = callErr.Error()
+	} else {
+		rs := sha256.Sum256([]byte(reply))
+		call.ReplySHA256 = hex.EncodeToString(rs[:])
+	}
+	if err := a.S.RecordModelCall(call); err != nil {
+		return "", fmt.Errorf("record model call: %w", err)
+	}
+	return reply, callErr
+}
+
 // PrepareSuggestion shows what a mapping suggestion would send, and where,
 // without sending anything.
 func (a *App) PrepareSuggestion(name string, raw []byte) (*Suggestion, error) {
@@ -55,20 +106,8 @@ func (a *App) PrepareSuggestion(name string, raw []byte) (*Suggestion, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg := a.S.Settings().Model
 	sum := sha256.Sum256(raw)
-	sg := &Suggestion{File: filepath.Base(name), FileSHA256: hex.EncodeToString(sum[:]), Prompt: p,
-		Provider: cfg.Provider, Model: cfg.Name, Cloud: cfg.CloudProvider}
-	ep, err := llm.Resolve(cfg)
-	if err != nil {
-		sg.Blocked = err.Error()
-		return sg, nil
-	}
-	sg.Endpoint = ep
-	if u, err := url.Parse(ep); err == nil && llm.IsLocal(u) {
-		sg.Local, sg.Cloud = true, ""
-	}
-	return sg, nil
+	return &Suggestion{File: filepath.Base(name), FileSHA256: hex.EncodeToString(sum[:]), Prompt: p, Destination: a.destination()}, nil
 }
 
 // SendSuggestion sends the prepared prompt, records the call as evidence
@@ -81,26 +120,12 @@ func (a *App) SendSuggestion(ctx context.Context, name string, raw []byte) (*Sug
 	if sg.Blocked != "" {
 		return sg, fmt.Errorf("not sent: %s", sg.Blocked)
 	}
-	client, err := llm.New(a.S.Settings().Model, os.Getenv, nil)
+	reply, err := a.callModel(ctx, purposeSuggestMapping, sg.Prompt, sg.FileSHA256, nil)
 	if err != nil {
-		return sg, fmt.Errorf("not sent: %w", err)
+		sg.Sent = !errors.Is(err, errNotSent)
+		return sg, err
 	}
-	reply, callErr := client.Complete(ctx, llm.Request{System: sg.Prompt.System, User: sg.Prompt.User})
 	sg.Sent = true
-	call := store.ModelCall{Purpose: purposeSuggestMapping, Provider: sg.Provider, Endpoint: client.Endpoint(), Model: client.Model(),
-		PromptSHA256: sg.Prompt.SHA256, FileSHA256: sg.FileSHA256, RowsSent: sg.Prompt.Rows, Outcome: "ok"}
-	if callErr != nil {
-		call.Outcome = callErr.Error()
-	} else {
-		rs := sha256.Sum256([]byte(reply))
-		call.ReplySHA256 = hex.EncodeToString(rs[:])
-	}
-	if err := a.S.RecordModelCall(call); err != nil {
-		return sg, fmt.Errorf("record model call: %w", err)
-	}
-	if callErr != nil {
-		return sg, callErr
-	}
 
 	spec, err := llm.ExtractJSON(reply)
 	if err != nil {
