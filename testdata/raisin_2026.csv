@@ -1,0 +1,3 @@
+Booking date,Value date,Transaction type,Amount,Currency,Partner bank,Reference
+15/01/2026,15/01/2026,Deposit,700.00,EUR,Example Bank AG,Fixed term 12M
+31/12/2026,31/12/2026,Interest payment,17.92,EUR,Example Bank AG,Fixed term 12M

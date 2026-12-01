@@ -1,0 +1,174 @@
+// Package ingest turns statement files into records and trades.
+//
+// Each bank or broker export is described by a Profile: the headers that
+// identify it and a function that maps one row to a record. Profiles are
+// unverified until checked against a real export (AGENTS.md #11).
+package ingest
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/csv"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/taxfold/taxfold/internal/model"
+	"github.com/taxfold/taxfold/internal/money"
+)
+
+// Result is what one file produced.
+type Result struct {
+	FileHash    string         `json:"file_hash"`
+	Profile     string         `json:"profile"`
+	Institution string         `json:"institution"`
+	Verified    bool           `json:"verified"`
+	Records     []model.Record `json:"records"`
+	Trades      []model.Trade  `json:"trades"`
+	Skipped     int            `json:"skipped"`
+	Warnings    []string       `json:"warnings"`
+}
+
+// Hash returns the hex SHA-256 of data. Files are identified by content.
+func Hash(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// Parse reads a CSV export. If profile is empty the profile is detected from
+// the header row.
+func Parse(data []byte, profile string) (*Result, error) {
+	header, rows, err := readCSV(data)
+	if err != nil {
+		return nil, err
+	}
+	var p *Profile
+	if profile != "" {
+		if p = Lookup(profile); p == nil {
+			return nil, fmt.Errorf("unknown profile %q (see `taxfold profiles`)", profile)
+		}
+		if missing := p.missing(header); len(missing) > 0 {
+			return nil, fmt.Errorf("profile %s: file is missing columns %v", p.Name, missing)
+		}
+	} else if p = Detect(header); p == nil {
+		return nil, fmt.Errorf("no profile matches columns %v; use --profile or the generic template (see docs/formats.md)", header)
+	}
+
+	hash := Hash(data)
+	res := &Result{FileHash: hash, Profile: p.Name, Institution: p.Institution, Verified: p.Verified}
+	if !p.Verified {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("profile %q is unverified against a real export; check the imported rows", p.Name))
+	}
+	idx := index(header)
+	for i, cells := range rows {
+		rowNo := i + 1
+		r := row{idx: idx, cells: cells}
+		id := fmt.Sprintf("%s-%d", hash[:12], rowNo)
+		if p.Trade != nil {
+			t, err := p.Trade(r)
+			if err != nil {
+				return nil, fmt.Errorf("row %d: %w", rowNo, err)
+			}
+			if t == nil {
+				res.Skipped++
+				continue
+			}
+			t.ID, t.FileHash, t.Row = id, hash, rowNo
+			res.Trades = append(res.Trades, *t)
+			continue
+		}
+		d, err := p.Record(r)
+		if err != nil {
+			return nil, fmt.Errorf("row %d: %w", rowNo, err)
+		}
+		if d == nil {
+			res.Skipped++
+			continue
+		}
+		rec := model.Record{
+			ID: id, FileHash: hash, Row: rowNo, Profile: p.Name, Institution: p.Institution,
+			Account: d.Account, Date: d.Date, Amount: d.Amount, Description: d.Description,
+			Kind: model.KindUnknown, Withheld: d.Withheld, Version: 1,
+		}
+		if rec.Withheld.Currency == "" {
+			rec.Withheld = money.New(0, rec.Amount.Currency)
+		}
+		if d.Kind != "" {
+			rec.Kind, rec.KindBy = d.Kind, "profile"
+		}
+		res.Records = append(res.Records, rec)
+	}
+	return res, nil
+}
+
+// readCSV strips a BOM, sniffs the delimiter and returns a lower-cased header and the rows.
+func readCSV(data []byte) ([]string, [][]string, error) {
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	first, _, _ := bytes.Cut(data, []byte("\n"))
+	delim := ','
+	best := bytes.Count(first, []byte(","))
+	for _, d := range []rune{';', '\t'} {
+		if n := bytes.Count(first, []byte(string(d))); n > best {
+			delim, best = d, n
+		}
+	}
+	cr := csv.NewReader(bytes.NewReader(data))
+	cr.Comma = delim
+	cr.FieldsPerRecord = -1
+	cr.TrimLeadingSpace = true
+	header, err := cr.Read()
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading header: %w", err)
+	}
+	for i, h := range header {
+		header[i] = strings.ToLower(strings.TrimSpace(h))
+	}
+	var rows [][]string
+	for {
+		rec, err := cr.Read()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if blank(rec) {
+			continue
+		}
+		rows = append(rows, rec)
+	}
+	return header, rows, nil
+}
+
+func blank(rec []string) bool {
+	for _, c := range rec {
+		if strings.TrimSpace(c) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+func index(header []string) map[string]int {
+	m := make(map[string]int, len(header))
+	for i, h := range header {
+		m[h] = i
+	}
+	return m
+}
+
+// row gives profiles access to cells by (lower-case) column name.
+type row struct {
+	idx   map[string]int
+	cells []string
+}
+
+func (r row) get(col string) string {
+	i, ok := r.idx[col]
+	if !ok || i >= len(r.cells) {
+		return ""
+	}
+	return strings.TrimSpace(r.cells[i])
+}

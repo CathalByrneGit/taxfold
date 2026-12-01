@@ -1,0 +1,25 @@
+{{define "content"}}
+<h1>Records {{.Year}}</h1>
+<form method="get" class="small" style="margin-bottom:1rem">
+  <input type="hidden" name="year" value="{{.Year}}">
+  Show <select name="kind" onchange="this.form.submit()"><option value="">all kinds</option>
+  {{range .Data.Kinds}}<option value="{{.}}" {{if eq (print .) $.Data.Kind}}selected{{end}}>{{.}}</option>{{end}}</select>
+</form>
+<div class="card"><table>
+<tr><th>Date</th><th>Institution</th><th>Description</th><th class="num">Amount</th><th>Kind</th></tr>
+{{range .Data.Records}}
+<tr id="{{.ID}}"><td>{{.Date}}</td><td>{{.Institution}}</td><td>{{.Description}}</td><td class="num {{if neg .}}neg{{end}}">{{.Amount}}</td>
+<td><form method="post" action="/records/kind">
+  <input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="year" value="{{$.Year}}"><input type="hidden" name="filter" value="{{$.Data.Kind}}">
+  {{$cur := .Kind}}{{$q := index $.Data.Queued .ID}}
+  <select name="kind" onchange="this.form.submit()">{{range $.Data.Kinds}}<option value="{{.}}" {{if $q}}{{if eq . $q}}selected{{end}}{{else if eq . $cur}}selected{{end}}>{{.}}</option>{{end}}</select>
+  {{if $q}}<span class="pill queued">queued</span>{{else if .KindBy}}<span class="pill">{{.KindBy}}</span>{{end}}
+</form></td></tr>
+{{else}}<tr><td colspan="5" class="muted">No records for this year.</td></tr>{{end}}
+</table></div>
+{{if .Data.Trades}}<h2>Trades</h2>
+<div class="card"><table><tr><th>Date</th><th>Asset</th><th>Side</th><th class="num">Quantity</th><th class="num">Total</th></tr>
+{{range .Data.Trades}}<tr><td>{{.Date}}</td><td>{{.Asset}}</td><td>{{.Side}}</td><td class="num">{{qty .Qty}}</td><td class="num">{{.Total}}</td></tr>{{end}}
+</table></div>{{end}}
+<p class="small muted">Changing a kind queues the change. Nothing is saved until you apply it on the Review page.</p>
+{{end}}

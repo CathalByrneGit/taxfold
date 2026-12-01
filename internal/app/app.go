@@ -1,0 +1,146 @@
+// Package app is the one place the CLI and the web app call into. Handlers and
+// commands stay thin; behaviour lives here and below (AGENTS.md #9, #10).
+package app
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/taxfold/taxfold/internal/classify"
+	"github.com/taxfold/taxfold/internal/juris/ie"
+	"github.com/taxfold/taxfold/internal/model"
+	"github.com/taxfold/taxfold/internal/store"
+)
+
+// App wraps a store.
+type App struct{ S *store.Store }
+
+// Open opens the store at dir.
+func Open(dir string) (*App, error) {
+	s, err := store.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	return &App{S: s}, nil
+}
+
+// Import stores a file and re-runs classification rules on untouched records.
+func (a *App) Import(name string, raw []byte, profile string) (*store.ImportOutcome, error) {
+	out, err := a.S.Import(name, raw, profile)
+	if err != nil {
+		return nil, err
+	}
+	if !out.Duplicate {
+		if _, err := a.S.ApplyRules(classify.Suggest); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// Report computes a tax year.
+func (a *App) Report(year int) (*ie.Result, error) {
+	return ie.Compute(year, a.S.Records(), a.S.Trades(), a.S.Settings())
+}
+
+// Years returns tax years that have data and are supported, newest first.
+func (a *App) Years() []int {
+	seen := map[int]bool{}
+	for _, r := range a.S.Records() {
+		seen[r.Year()] = true
+	}
+	for _, t := range a.S.Trades() {
+		seen[t.Year()] = true
+	}
+	var out []int
+	ys := ie.Years()
+	for i := len(ys) - 1; i >= 0; i-- {
+		if seen[ys[i]] {
+			out = append(out, ys[i])
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, ys[0])
+	}
+	return out
+}
+
+// Explanation is the full evidence chain behind a figure.
+type Explanation struct {
+	Figure  ie.Figure      `json:"figure"`
+	Records []model.Record `json:"records"`
+	Trades  []model.Trade  `json:"trades"`
+	Rules   []ie.Value     `json:"rules"`
+	Files   []store.File   `json:"files"`
+}
+
+// Explain resolves a figure's sources and rules.
+func (a *App) Explain(year int, id string) (*Explanation, error) {
+	res, err := a.Report(year)
+	if err != nil {
+		return nil, err
+	}
+	f, ok := res.Figure(id)
+	if !ok {
+		var ids []string
+		for _, f := range res.Figures {
+			ids = append(ids, f.ID)
+		}
+		return nil, fmt.Errorf("no figure %q in %d (have: %s)", id, year, strings.Join(ids, ", "))
+	}
+	ex := &Explanation{Figure: f}
+	want := map[string]bool{}
+	for _, s := range f.Sources {
+		want[s] = true
+	}
+	hashes := map[string]bool{}
+	for _, r := range a.S.Records() {
+		if want[r.ID] {
+			ex.Records = append(ex.Records, r)
+			hashes[r.FileHash] = true
+		}
+	}
+	for _, t := range a.S.Trades() {
+		if want[t.ID] {
+			ex.Trades = append(ex.Trades, t)
+			hashes[t.FileHash] = true
+		}
+	}
+	for _, file := range a.S.Files() {
+		if hashes[file.Hash] {
+			ex.Files = append(ex.Files, file)
+		}
+	}
+	rules := map[string]bool{}
+	for _, r := range f.Rules {
+		rules[r] = true
+	}
+	for _, v := range res.Rules {
+		if rules[v.ID] {
+			ex.Rules = append(ex.Rules, v)
+		}
+	}
+	return ex, nil
+}
+
+// ParseTri reads yes/no/unknown.
+func ParseTri(s string) (model.Tri, error) {
+	switch t := model.Tri(strings.ToLower(s)); t {
+	case model.Yes, model.No, model.TriUnknown:
+		return t, nil
+	}
+	return "", fmt.Errorf("want yes, no or unknown, got %q", s)
+}
+
+// Institutions lists institutions seen in imported records.
+func (a *App) Institutions() []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, r := range a.S.Records() {
+		if !seen[r.Institution] {
+			seen[r.Institution] = true
+			out = append(out, r.Institution)
+		}
+	}
+	return out
+}

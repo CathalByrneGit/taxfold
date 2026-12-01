@@ -1,0 +1,145 @@
+// Package model holds taxfold's core types. It has no dependencies on storage,
+// ingest or jurisdiction code.
+package model
+
+import (
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/taxfold/taxfold/internal/money"
+)
+
+// DateLayout is the canonical on-disk date format.
+const DateLayout = "2006-01-02"
+
+// Kind says what a cash record is for tax purposes.
+// New income types are new Kinds, never special cases elsewhere (AGENTS.md #12).
+type Kind string
+
+const (
+	KindUnknown         Kind = "unknown"
+	KindTransfer        Kind = "transfer"         // between own accounts, no tax effect
+	KindSpending        Kind = "spending"         // ordinary outgoings
+	KindSalary          Kind = "salary"           // PAYE pay, already taxed
+	KindInterest        Kind = "interest"         // deposit interest
+	KindDividendIrish   Kind = "dividend_irish"   // from an Irish-resident company (DWT applies)
+	KindDividendForeign Kind = "dividend_foreign" // from a non-Irish company
+	KindFee             Kind = "fee"
+	KindRefund          Kind = "refund"
+	KindOtherIncome     Kind = "other_income" // non-PAYE income needing a human decision
+)
+
+// Kinds lists every valid Kind in display order.
+var Kinds = []Kind{
+	KindUnknown, KindTransfer, KindSpending, KindSalary, KindInterest,
+	KindDividendIrish, KindDividendForeign, KindFee, KindRefund, KindOtherIncome,
+}
+
+// ParseKind validates a Kind string.
+func ParseKind(s string) (Kind, error) {
+	for _, k := range Kinds {
+		if string(k) == s {
+			return k, nil
+		}
+	}
+	return "", fmt.Errorf("unknown kind %q", s)
+}
+
+// Record is one cash movement read from a statement row.
+type Record struct {
+	ID          string       `json:"id"`        // <file hash prefix>-<row>
+	FileHash    string       `json:"file_hash"` // SHA-256 of the imported file
+	Row         int          `json:"row"`       // 1-based data row in that file
+	Profile     string       `json:"profile"`   // source profile that parsed it
+	Institution string       `json:"institution"`
+	Account     string       `json:"account,omitempty"`
+	Date        string       `json:"date"` // DateLayout
+	Amount      money.Amount `json:"amount"`
+	Description string       `json:"description"`
+	Kind        Kind         `json:"kind"`
+	KindBy      string       `json:"kind_by"`  // "rule:<id>", "user", or "profile"
+	Withheld    money.Amount `json:"withheld"` // tax already deducted (e.g. DWT), if known
+	Version     int          `json:"version"`
+}
+
+// Year returns the record's calendar (tax) year.
+func (r Record) Year() int {
+	t, err := time.Parse(DateLayout, r.Date)
+	if err != nil {
+		return 0
+	}
+	return t.Year()
+}
+
+// Side is the direction of a trade.
+type Side string
+
+const (
+	Buy  Side = "buy"
+	Sell Side = "sell"
+)
+
+// QtyScale is the fixed-point scale for asset quantities (8 decimals, enough for BTC).
+const QtyScale = 100_000_000
+
+// Trade is an acquisition or disposal of a chargeable asset (shares, crypto).
+type Trade struct {
+	ID       string       `json:"id"`
+	FileHash string       `json:"file_hash"`
+	Row      int          `json:"row"`
+	Date     string       `json:"date"`
+	Asset    string       `json:"asset"`
+	Side     Side         `json:"side"`
+	Qty      int64        `json:"qty"`   // scaled by QtyScale
+	Total    money.Amount `json:"total"` // EUR paid (buy, incl. fees) or received (sell, net of fees)
+}
+
+// Year returns the trade's tax year.
+func (t Trade) Year() int {
+	d, err := time.Parse(DateLayout, t.Date)
+	if err != nil {
+		return 0
+	}
+	return d.Year()
+}
+
+// Tri is a yes/no/unknown answer. Unknown is a valid answer (AGENTS.md #7).
+type Tri string
+
+const (
+	Yes        Tri = "yes"
+	No         Tri = "no"
+	TriUnknown Tri = "unknown"
+)
+
+// Settings are facts about the person that the files cannot tell us.
+type Settings struct {
+	// MarginalRateBps is the person's top income tax rate (2000 or 4000), 0 if unknown.
+	MarginalRateBps int64 `json:"marginal_rate_bps"`
+	// DIRTAtSource records, per institution, whether interest arrives with DIRT deducted.
+	DIRTAtSource map[string]Tri `json:"dirt_at_source"`
+	// PAYE is true for an employee or pensioner taxed under PAYE.
+	PAYE bool `json:"paye"`
+}
+
+// DefaultSettings returns settings with sensible, explicitly unknown values.
+func DefaultSettings() Settings {
+	return Settings{PAYE: true, DIRTAtSource: map[string]Tri{}}
+}
+
+// Redact hides all but the last four characters of an identifier (IBAN, PPSN, card).
+func Redact(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if !unicode.IsSpace(r) {
+			b.WriteRune(r)
+		}
+	}
+	clean := b.String()
+	if len(clean) <= 4 {
+		return strings.Repeat("*", len(clean))
+	}
+	return strings.Repeat("*", len(clean)-4) + clean[len(clean)-4:]
+}

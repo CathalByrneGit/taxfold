@@ -25,7 +25,12 @@ add a rule here in the same change that fixes it.
 
 - Go version: `go.mod` is the authority (currently Go 1.24). Check unfamiliar
   syntax against the installed toolchain before calling it an error.
-- Pure Go only. `CGO_ENABLED=0` must always build. SQLite is `modernc.org/sqlite`.
+- Pure Go, **standard library only** for now. `CGO_ENABLED=0` must always build.
+  Adding a third-party module needs the user's approval and a note here. (The
+  dev sandbox cannot reach proxy.golang.org, so a new dependency will not even
+  download there.)
+- Storage is an append-only JSON store (`internal/store`), one file per
+  profile. Moving to SQLite is a planned, explicit migration, not a drive-by.
 - Commands:
   - `make build` builds `bin/taxfold`
   - `make test` runs `go test ./...` with the race detector off and `-count=1`
@@ -40,16 +45,14 @@ add a rule here in the same change that fixes it.
 
 ```
 cmd/taxfold/          CLI entry point only. No business logic.
-internal/model/       Core types: Money, Record, Disposal, Interest, Dividend, Evidence.
-internal/money/       Integer-cent arithmetic, currency, FX conversion.
-internal/ingest/      One sub-package per format: csv/, xlsx/, pdf/, ofx/.
-internal/ingest/src/  Source profiles (bunq, Revolut, Raisin, Degiro, Coinbase...).
-internal/store/       SQLite store, migrations, versioned records.
-internal/classify/    Rules + review queue that turn raw rows into typed records.
-internal/juris/       Jurisdiction interface. One package per country.
-internal/juris/ie/    Ireland: rules by tax year, CGT, DIRT, dividends, exit tax.
-internal/report/      Checklist, figures, deadlines, evidence index. MD/CSV/JSON.
-internal/tui/         Bubble Tea review UI (later milestone).
+internal/model/       Core types: Record, Kind, Disposal, Settings, Redact.
+internal/money/       Integer-cent arithmetic and currency.
+internal/ingest/      CSV reader, delimiter/date sniffing, source profiles.
+internal/store/       Append-only JSON store: files, records, queued edits.
+internal/classify/    Keyword rules that suggest a Kind for each record.
+internal/juris/ie/    Ireland: rules by tax year, CGT, DIRT, dividends, checklist.
+internal/report/      Markdown and JSON rendering of a computed result.
+internal/web/         Local web app (net/http + embedded html/template).
 docs/                 User and contributor docs. docs/PLAN.md is the roadmap.
 testdata/             Synthetic fixtures and golden outputs only.
 ```
@@ -85,6 +88,18 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
    telemetry.
 9. **Agent-native.** Every CLI command supports `--json` with a stable schema.
    Agents and humans use the same commands.
+10. **The web app is local-only.** It binds to 127.0.0.1, requires the random
+    token printed at startup, and calls the same packages as the CLI. No
+    business logic in handlers or templates.
+11. **Bank formats are unverified until proven.** Source profiles are built
+    from public descriptions of each export. Mark a profile `Verified: false`
+    until someone confirms it against a real export (shape only, never commit
+    the file). Unrecognised headers fall back to the generic profile and are
+    flagged, never silently misread.
+12. **Scope is PAYE-first, built for more.** Year one is a PAYE employee with
+    savings and investments (Form 12 + CG1). Keep self-employed (Form 11),
+    rental income and other countries possible: new income types are new
+    `Kind`s and new rule tables, not special cases in existing code.
 
 ## Ireland: first jurisdiction
 

@@ -1,0 +1,294 @@
+package ingest
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/taxfold/taxfold/internal/model"
+	"github.com/taxfold/taxfold/internal/money"
+)
+
+// draft is a parsed row before IDs are assigned.
+type draft struct {
+	Date        string
+	Description string
+	Account     string
+	Amount      money.Amount
+	Withheld    money.Amount
+	Kind        model.Kind // optional: set only when the format states it unambiguously
+}
+
+// Profile describes one export format.
+type Profile struct {
+	Name        string
+	Institution string
+	Verified    bool     // true only once checked against a real export
+	Headers     []string // lower-case columns that must all be present
+	Notes       string
+	Record      func(r row) (*draft, error)       // cash statements
+	Trade       func(r row) (*model.Trade, error) // trade histories
+}
+
+func (p *Profile) missing(header []string) []string {
+	have := index(header)
+	var out []string
+	for _, h := range p.Headers {
+		if _, ok := have[h]; !ok {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+var registry []*Profile
+
+func register(p *Profile) { registry = append(registry, p) }
+
+// Profiles returns all profiles sorted by name.
+func Profiles() []*Profile {
+	out := append([]*Profile(nil), registry...)
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// Lookup finds a profile by name.
+func Lookup(name string) *Profile {
+	for _, p := range registry {
+		if p.Name == name {
+			return p
+		}
+	}
+	return nil
+}
+
+// Detect picks the profile whose required headers all match, preferring the
+// most specific (most required headers). Generic templates only win when
+// nothing more specific matches.
+func Detect(header []string) *Profile {
+	var best *Profile
+	for _, p := range registry {
+		if len(p.missing(header)) > 0 {
+			continue
+		}
+		if best == nil || len(p.Headers) > len(best.Headers) {
+			best = p
+		}
+	}
+	return best
+}
+
+var (
+	dmy = []string{"02/01/2006", "2/1/2006", "02-01-2006", "02 Jan 2006"}
+	iso = []string{"2006-01-02"}
+)
+
+// debitCredit combines separate debit and credit columns into one signed amount.
+func debitCredit(debit, credit, currency string) (money.Amount, error) {
+	d, err := optionalAmount(debit, currency)
+	if err != nil {
+		return money.Amount{}, fmt.Errorf("debit: %w", err)
+	}
+	c, err := optionalAmount(credit, currency)
+	if err != nil {
+		return money.Amount{}, fmt.Errorf("credit: %w", err)
+	}
+	if d.Minor < 0 {
+		d.Minor = -d.Minor
+	}
+	return c.Sub(d)
+}
+
+func join(parts ...string) string {
+	var keep []string
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			keep = append(keep, p)
+		}
+	}
+	return strings.Join(keep, " ")
+}
+
+func init() {
+	// Revolut account statement CSV.
+	register(&Profile{
+		Name: "revolut", Institution: "Revolut",
+		Headers: []string{"type", "product", "started date", "completed date", "description", "amount", "fee", "currency", "state"},
+		Notes:   "Account statement export. Rows not in state COMPLETED are skipped. Fees are netted into the amount.",
+		Record: func(r row) (*draft, error) {
+			if !strings.EqualFold(r.get("state"), "completed") {
+				return nil, nil
+			}
+			cur := r.get("currency")
+			amt, err := parseAmount(r.get("amount"), cur)
+			if err != nil {
+				return nil, err
+			}
+			fee, err := optionalAmount(r.get("fee"), cur)
+			if err != nil {
+				return nil, err
+			}
+			if fee.Minor < 0 {
+				fee.Minor = -fee.Minor
+			}
+			if amt, err = amt.Sub(fee); err != nil {
+				return nil, err
+			}
+			date, err := parseDate(r.get("completed date"), iso...)
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Account: r.get("product"),
+				Description: join(r.get("type"), r.get("description"))}, nil
+		},
+	})
+
+	// bunq CSV export (semicolon or comma separated, decimal comma tolerated).
+	register(&Profile{
+		Name: "bunq", Institution: "bunq",
+		Headers: []string{"date", "interest date", "amount", "account", "counterparty", "name", "description"},
+		Notes:   "Statement export. Amounts are assumed to be in EUR.",
+		Record: func(r row) (*draft, error) {
+			amt, err := parseAmount(r.get("amount"), "EUR")
+			if err != nil {
+				return nil, err
+			}
+			date, err := parseDate(r.get("date"), append(iso, dmy...)...)
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Account: model.Redact(r.get("account")),
+				Description: join(r.get("name"), r.get("description"))}, nil
+		},
+	})
+
+	// Raisin transaction export.
+	register(&Profile{
+		Name: "raisin", Institution: "Raisin",
+		Headers: []string{"booking date", "transaction type", "amount", "currency", "partner bank"},
+		Notes:   "Raisin account overview export. The partner bank is kept as the account.",
+		Record: func(r row) (*draft, error) {
+			cur := r.get("currency")
+			amt, err := parseAmount(r.get("amount"), cur)
+			if err != nil {
+				return nil, err
+			}
+			date, err := parseDate(r.get("booking date"), append(dmy, iso...)...)
+			if err != nil {
+				return nil, err
+			}
+			d := &draft{Date: date, Amount: amt, Account: r.get("partner bank"),
+				Description: join(r.get("transaction type"), r.get("reference"))}
+			if strings.Contains(strings.ToLower(r.get("transaction type")), "interest") {
+				d.Kind = model.KindInterest
+			}
+			return d, nil
+		},
+	})
+
+	// AIB transaction export.
+	register(&Profile{
+		Name: "aib", Institution: "AIB",
+		Headers: []string{"posted account", "posted transactions date", "description1", "debit amount", "credit amount"},
+		Notes:   "Online banking CSV export.",
+		Record: func(r row) (*draft, error) {
+			cur := r.get("posted currency")
+			if cur == "" {
+				cur = "EUR"
+			}
+			amt, err := debitCredit(r.get("debit amount"), r.get("credit amount"), cur)
+			if err != nil {
+				return nil, err
+			}
+			date, err := parseDate(r.get("posted transactions date"), dmy...)
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Account: model.Redact(r.get("posted account")),
+				Description: join(r.get("description1"), r.get("description2"), r.get("description3"))}, nil
+		},
+	})
+
+	// Bank of Ireland transaction export.
+	register(&Profile{
+		Name: "boi", Institution: "Bank of Ireland",
+		Headers: []string{"date", "details", "debit", "credit", "balance"},
+		Notes:   "365 Online CSV export.",
+		Record: func(r row) (*draft, error) {
+			amt, err := debitCredit(r.get("debit"), r.get("credit"), "EUR")
+			if err != nil {
+				return nil, err
+			}
+			date, err := parseDate(r.get("date"), dmy...)
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Description: r.get("details")}, nil
+		},
+	})
+
+	// PTSB transaction export.
+	register(&Profile{
+		Name: "ptsb", Institution: "PTSB",
+		Headers: []string{"date", "description", "money in (€)", "money out (€)"},
+		Notes:   "Open24 CSV export.",
+		Record: func(r row) (*draft, error) {
+			amt, err := debitCredit(r.get("money out (€)"), r.get("money in (€)"), "EUR")
+			if err != nil {
+				return nil, err
+			}
+			date, err := parseDate(r.get("date"), dmy...)
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Description: r.get("description")}, nil
+		},
+	})
+
+	// taxfold's own generic cash template, for any bank without a profile.
+	register(&Profile{
+		Name: "generic", Institution: "Other", Verified: true,
+		Headers: []string{"date", "description", "amount", "currency"},
+		Notes:   "taxfold template: date (YYYY-MM-DD), description, amount (signed), currency, optional institution.",
+		Record: func(r row) (*draft, error) {
+			amt, err := parseAmount(r.get("amount"), r.get("currency"))
+			if err != nil {
+				return nil, err
+			}
+			date, err := parseDate(r.get("date"), append(iso, dmy...)...)
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Account: r.get("institution"), Description: r.get("description")}, nil
+		},
+	})
+
+	// taxfold's trades template for shares and crypto (CGT).
+	register(&Profile{
+		Name: "trades", Institution: "Trades", Verified: true,
+		Headers: []string{"date", "asset", "side", "quantity", "total_eur"},
+		Notes:   "taxfold template: date, asset, side (buy|sell), quantity, total_eur (paid incl. fees for buys, received net of fees for sells).",
+		Trade: func(r row) (*model.Trade, error) {
+			date, err := parseDate(r.get("date"), append(iso, dmy...)...)
+			if err != nil {
+				return nil, err
+			}
+			side := model.Side(strings.ToLower(r.get("side")))
+			if side != model.Buy && side != model.Sell {
+				return nil, fmt.Errorf("side must be buy or sell, got %q", r.get("side"))
+			}
+			qty, err := parseQty(r.get("quantity"))
+			if err != nil {
+				return nil, err
+			}
+			total, err := parseAmount(r.get("total_eur"), "EUR")
+			if err != nil {
+				return nil, err
+			}
+			if total.Minor < 0 {
+				total.Minor = -total.Minor
+			}
+			return &model.Trade{Date: date, Asset: strings.ToUpper(r.get("asset")), Side: side, Qty: qty, Total: total}, nil
+		},
+	})
+}

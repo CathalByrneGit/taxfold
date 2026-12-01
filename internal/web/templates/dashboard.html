@@ -1,0 +1,40 @@
+{{define "content"}}
+{{with .Data}}
+<h1>Tax year {{.Year}} · Ireland</h1>
+<div class="grid">
+  <section class="card">
+    <h2 style="margin-top:0">What you need to do</h2>
+    <ul class="tasks">
+      {{range .Tasks}}<li><strong>{{.Title}}</strong>{{if .Due}}<span class="due">by {{.Due}}</span>{{end}}
+        {{if .Detail}}<div class="small muted">{{.Detail}}</div>{{end}}
+        {{if .Source}}<div class="small"><a href="{{.Source}}" rel="noreferrer" target="_blank">Source</a></div>{{end}}</li>{{end}}
+    </ul>
+  </section>
+  {{if .Flags}}<section class="card">
+    <h2 style="margin-top:0">Needs your decision</h2>
+    {{range .Flags}}<div class="flag">{{.Message}}{{if .Refs}} <a class="small" href="/records?year={{$.Year}}&kind=">({{len .Refs}} item{{if gt (len .Refs) 1}}s{{end}})</a>{{end}}</div>{{end}}
+  </section>{{end}}
+</div>
+
+{{if .Figures}}<h2>Figures</h2>
+<div class="card"><table>
+  <tr><th>Figure</th><th>Form</th><th class="num">Amount</th><th></th></tr>
+  {{range .Figures}}<tr><td>{{.Label}}{{if .Note}}<div class="small muted">{{.Note}}</div>{{end}}</td><td>{{if .Form}}{{.Form}}{{else}}<span class="muted">-</span>{{end}}</td>
+  <td class="num">{{.Amount}}</td><td class="small"><a href="/explain?year={{$.Year}}&id={{.ID}}">Explain</a></td></tr>{{end}}
+</table></div>{{end}}
+
+{{if .Disposals}}<h2>Disposals (first in, first out)</h2>
+<div class="card"><table>
+  <tr><th>Date</th><th>Asset</th><th class="num">Quantity</th><th class="num">Proceeds</th><th class="num">Cost</th><th class="num">Gain</th></tr>
+  {{range .Disposals}}<tr><td>{{.Date}}</td><td>{{.Asset}}</td><td class="num">{{qty .Qty}}</td><td class="num">{{.Proceeds}}</td><td class="num">{{.Cost}}</td><td class="num {{if lt .Gain.Minor 0}}neg{{end}}">{{.Gain}}</td></tr>{{end}}
+</table></div>{{end}}
+
+<h2>Rules used</h2>
+<div class="card small"><table>
+  {{range .Rules}}{{if .ID}}<tr><td>{{.Label}}</td><td class="num">{{rule .}}</td><td><a href="{{.Source}}" rel="noreferrer" target="_blank">Source</a></td></tr>{{end}}{{end}}
+</table></div>
+{{else}}
+<h1>Welcome to taxfold</h1>
+<div class="card"><p>Import your bank and investment statements to get started.</p><p><a href="/import">Import files</a></p></div>
+{{end}}
+{{end}}

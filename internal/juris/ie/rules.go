@@ -1,0 +1,116 @@
+// Package ie computes what an Irish-resident PAYE individual needs to declare
+// and pay for a tax year.
+//
+// Every rate, threshold and deadline lives in the tables in this file with a
+// source URL (AGENTS.md #3, #4). Calculation code reads them; it never
+// contains magic numbers.
+package ie
+
+import (
+	"fmt"
+	"sort"
+)
+
+// Value is one sourced rule value. Rates are in basis points (3300 = 33%);
+// amounts are in euro cents.
+type Value struct {
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Value  int64  `json:"value"`
+	Unit   string `json:"unit"` // "bps" or "EUR cents"
+	Source string `json:"source"`
+}
+
+// Rules is the rule set for one tax year.
+type Rules struct {
+	Year              int
+	CGTRate           Value
+	CGTExemption      Value
+	DIRTRate          Value
+	DWTRate           Value
+	ExitTaxRate       Value
+	NonPAYENetLimit   Value // above this, file Form 11
+	NonPAYEGrossLimit Value // above this, file Form 11
+}
+
+// Source URLs. One place, so a moved page is a one-line fix.
+const (
+	srcCGTCalc     = "https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/how-to-calculate-CGT.aspx"
+	srcCGTExempt   = "https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/what-is-exempt-from-cgt.aspx"
+	srcCGTPayFile  = "https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/when-and-how-do-you-pay-and-file-cgt.aspx"
+	srcEUInterest  = "https://www.ccpc.ie/consumers/money/saving/saving-in-other-eu-countries/"
+	srcDividends   = "https://revenue.ie/en/additional-incomes/dividend-income/index.aspx"
+	srcWhichReturn = "https://revenue.ie/en/additional-incomes/do-you-need-to-submit-a-tax-return/index.aspx"
+	srcPayAndFile  = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-41/41-00-28-20250722152008.pdf"
+	srcDebtsS541   = "https://www.irishstatutebook.ie/1997/en/act/pub/0039/sec0541.html"
+	srcExitTax2026 = "https://www.mccannfitzgerald.com/knowledge/asset-management-and-investment-funds/budget-2027-a-welcome-step-on-deemed-disposal-but-the-job-isnt-finished2"
+	srcExitTax2027 = "https://www.crowe.com/ie/insights/budget-2027-highlights"
+)
+
+func base(year int) Rules {
+	return Rules{
+		Year:              year,
+		CGTRate:           Value{"ie.cgt.rate", "Capital gains tax rate", 3300, "bps", srcCGTCalc},
+		CGTExemption:      Value{"ie.cgt.exemption", "Annual CGT personal exemption", 127000, "EUR cents", srcCGTExempt},
+		DIRTRate:          Value{"ie.dirt.rate", "DIRT rate (also applies to untaxed EU deposit interest)", 3300, "bps", srcEUInterest},
+		DWTRate:           Value{"ie.dwt.rate", "Dividend withholding tax on Irish dividends", 2500, "bps", srcDividends},
+		NonPAYENetLimit:   Value{"ie.nonpaye.net", "Net non-PAYE income limit for Form 12", 500000, "EUR cents", srcWhichReturn},
+		NonPAYEGrossLimit: Value{"ie.nonpaye.gross", "Gross non-PAYE income limit for Form 12", 3000000, "EUR cents", srcWhichReturn},
+	}
+}
+
+// table holds supported years. A rule change is a new entry, never an edit.
+var table = map[int]Rules{
+	2026: func() Rules {
+		r := base(2026)
+		r.ExitTaxRate = Value{"ie.exit.rate.2026", "Exit tax on funds and ETFs (from 1 Jan 2026)", 3800, "bps", srcExitTax2026}
+		return r
+	}(),
+	2027: func() Rules {
+		r := base(2027)
+		r.ExitTaxRate = Value{"ie.exit.rate.2027", "Exit tax on funds and ETFs (from 1 Jan 2027)", 3500, "bps", srcExitTax2027}
+		return r
+	}(),
+}
+
+// For returns the rules for a year.
+func For(year int) (Rules, error) {
+	r, ok := table[year]
+	if !ok {
+		return Rules{}, fmt.Errorf("ie: no rules for tax year %d (supported: %v)", year, Years())
+	}
+	return r, nil
+}
+
+// Years lists supported tax years.
+func Years() []int {
+	var ys []int
+	for y := range table {
+		ys = append(ys, y)
+	}
+	sort.Ints(ys)
+	return ys
+}
+
+// All lists the year's values for display and `taxfold explain`.
+func (r Rules) All() []Value {
+	vs := []Value{r.CGTRate, r.CGTExemption, r.DIRTRate, r.DWTRate, r.ExitTaxRate, r.NonPAYENetLimit, r.NonPAYEGrossLimit}
+	return vs
+}
+
+// Deadlines for a tax year. Dates follow fixed statutory patterns; each carries its source.
+type Deadline struct {
+	ID     string `json:"id"`
+	Date   string `json:"date"`
+	Label  string `json:"label"`
+	Source string `json:"source"`
+}
+
+func deadlines(year int) map[string]Deadline {
+	return map[string]Deadline{
+		"cgt.pay.initial": {"ie.deadline.cgt.pay.initial", fmt.Sprintf("%d-12-15", year), "Pay CGT on gains made 1 January to 30 November", srcCGTPayFile},
+		"cgt.pay.later":   {"ie.deadline.cgt.pay.later", fmt.Sprintf("%d-01-31", year+1), "Pay CGT on gains made in December", srcCGTPayFile},
+		"cgt.return":      {"ie.deadline.cgt.return", fmt.Sprintf("%d-10-31", year+1), "File CGT return (Form CG1, or Form 11 if self-assessed)", srcCGTCalc},
+		"form11.payfile":  {"ie.deadline.form11", fmt.Sprintf("%d-10-31", year+1), "Pay and file Form 11", srcPayAndFile},
+	}
+}

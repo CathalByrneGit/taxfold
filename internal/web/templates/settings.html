@@ -1,0 +1,19 @@
+{{define "content"}}
+<h1>Settings</h1>
+<form method="post" action="/settings" class="card">
+  <p><label><input type="checkbox" name="paye" {{if .Data.Settings.PAYE}}checked{{end}}> I'm a PAYE employee or pensioner</label></p>
+  <p>Marginal income tax rate
+    <select name="marginal">
+      <option value="0" {{if eq .Data.Settings.MarginalRateBps 0}}selected{{end}}>not set</option>
+      <option value="20" {{if eq .Data.Settings.MarginalRateBps 2000}}selected{{end}}>20%</option>
+      <option value="40" {{if eq .Data.Settings.MarginalRateBps 4000}}selected{{end}}>40%</option>
+    </select></p>
+  {{if .Data.Institutions}}<h2>Does each institution deduct DIRT from your interest?</h2>
+  <table>{{range .Data.Institutions}}<tr><td>{{.Name}}</td><td><select name="dirt:{{.Name}}">
+    <option value="unknown" {{if eq .Value "unknown"}}selected{{end}}>not sure{{if .AssumeDIRT}} (assumed deducted: Irish bank){{end}}</option>
+    <option value="yes" {{if eq .Value "yes"}}selected{{end}}>yes, deducted</option>
+    <option value="no" {{if eq .Value "no"}}selected{{end}}>no, I declare it</option></select></td></tr>{{end}}</table>
+  <p class="small muted">Irish banks normally deduct DIRT. If you're not sure, taxfold treats interest as untaxed so the estimate errs on the safe side.</p>{{end}}
+  <button>Save</button>
+</form>
+{{end}}

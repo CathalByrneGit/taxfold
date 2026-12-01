@@ -1,0 +1,13 @@
+{{define "content"}}
+<h1>Review changes</h1>
+{{if .Data}}
+<div class="card"><table>
+<tr><th>Date</th><th>Description</th><th class="num">Amount</th><th>From</th><th>To</th></tr>
+{{range .Data}}<tr><td>{{.Record.Date}}</td><td>{{.Record.Description}}</td><td class="num">{{.Record.Amount}}</td><td>{{.Edit.From}}</td><td><strong>{{.Edit.To}}</strong></td></tr>{{end}}
+</table></div>
+<p style="display:flex;gap:.6rem;margin-top:1rem">
+  <form method="post" action="/review/apply"><button>Apply all</button></form>
+  <form method="post" action="/review/discard"><button class="ghost">Discard</button></form>
+</p>
+{{else}}<div class="card muted">No queued changes. Change a record's kind on the Records page.</div>{{end}}
+{{end}}

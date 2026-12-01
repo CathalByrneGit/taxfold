@@ -1,6 +1,36 @@
 # taxfold plan
 
-Status: **draft, awaiting approval.** Nothing past milestone 0 is built yet.
+Status: **approved 2026-12-01.** Decisions:
+
+- Name: taxfold. GitHub owner still to be chosen; nothing pushed yet.
+- Interfaces: CLI plus a local web app (docbank-style). TUI later.
+- First sources: Revolut, Raisin, bunq, and Irish banks (AIB, Bank of Ireland, PTSB).
+- Scope: PAYE plus investments first (Form 12 + CG1), designed to grow to Form 11.
+- Standard library only for now (see AGENTS.md); JSON store instead of SQLite.
+
+Milestones 1 to 5 are delivered as one vertical slice: import, classify,
+compute and report, from both the CLI and the web app.
+
+### Delivered (2026-12-01)
+
+- Import with profiles for Revolut, bunq, Raisin, AIB, BOI, PTSB, plus generic and trades templates.
+- Idempotent, content-addressed JSON store; queued edits with history.
+- Ireland 2026 and 2027 rule tables, each value sourced.
+- Interest (DIRT at source vs untaxed), Irish and foreign dividends, Form 12 vs Form 11 test.
+- CGT: FIFO, exemption, loss carry-forward, payment periods, 4-week rule flagged (not applied).
+- CLI (`import`, `records`, `set-kind`, `review`, `settings`, `report`, `explain`, `serve`) with `--json`.
+- Local web app: checklist, records with queued reclassification, review, import, settings, explain.
+
+### Next
+
+1. Verify each bank profile against a real export (shape only) and flip `Verified`.
+2. Apply the 4-week rule instead of only flagging it; same-day matching.
+3. Foreign tax credit per dividend (treaty rate table); USC and PRSI estimates.
+4. ETF/fund exit tax and 8-year deemed disposal reminders.
+5. XLSX ingest (stdlib `archive/zip` + `encoding/xml`), then text PDFs (Employment Detail Summary).
+6. FX conversion with cached ECB reference rates recorded as evidence.
+7. Form 11 scope: rental income, self-employment, preliminary tax.
+8. `taxfold mcp` for agents.
 
 ## Goal
 

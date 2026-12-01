@@ -1,0 +1,19 @@
+{{define "content"}}
+<h1>Import</h1>
+<div class="card">
+<form method="post" action="/import" enctype="multipart/form-data">
+  <p><input type="file" name="files" accept=".csv,text/csv" multiple required></p>
+  <p class="small">Format <select name="profile"><option value="">detect automatically</option>{{range .Data.Profiles}}<option value="{{.Name}}">{{.Name}} ({{.Institution}})</option>{{end}}</select></p>
+  <button>Import</button>
+</form>
+<p class="small muted">Files stay on this computer. Importing the same file twice changes nothing.</p>
+</div>
+<h2>Supported formats</h2>
+<div class="card small"><table><tr><th>Format</th><th>Institution</th><th>Status</th><th>Notes</th></tr>
+{{range .Data.Profiles}}<tr><td><code>{{.Name}}</code></td><td>{{.Institution}}</td><td>{{if .Verified}}verified{{else}}<span class="pill queued">unverified</span>{{end}}</td><td>{{.Notes}}</td></tr>{{end}}
+</table></div>
+<h2>Imported files</h2>
+<div class="card small"><table><tr><th>File</th><th>Format</th><th class="num">Records</th><th class="num">Trades</th><th>Imported</th></tr>
+{{range .Data.Files}}<tr><td>{{.Name}}</td><td>{{.Profile}}</td><td class="num">{{.Records}}</td><td class="num">{{.Trades}}</td><td>{{.ImportedAt}}</td></tr>{{else}}<tr><td colspan="5" class="muted">None yet.</td></tr>{{end}}
+</table></div>
+{{end}}

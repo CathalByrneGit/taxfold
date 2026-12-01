@@ -1,0 +1,417 @@
+package ie
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/taxfold/taxfold/internal/model"
+	"github.com/taxfold/taxfold/internal/money"
+)
+
+// Notice appears on every output.
+const Notice = "Prepared by taxfold. Not tax advice. Check figures before filing."
+
+// Figure is one computed number with its evidence trail (AGENTS.md #2).
+type Figure struct {
+	ID      string       `json:"id"`
+	Label   string       `json:"label"`
+	Form    string       `json:"form,omitempty"`
+	Amount  money.Amount `json:"amount"`
+	Sources []string     `json:"sources"` // record or trade IDs
+	Rules   []string     `json:"rules"`   // rule value IDs
+	Note    string       `json:"note,omitempty"`
+}
+
+// Task is something the person must do.
+type Task struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Detail string `json:"detail"`
+	Due    string `json:"due,omitempty"`
+	Source string `json:"source,omitempty"`
+}
+
+// Flag is an item that needs a human decision. The engine never guesses past one.
+type Flag struct {
+	ID      string   `json:"id"`
+	Message string   `json:"message"`
+	Refs    []string `json:"refs,omitempty"`
+}
+
+// Disposal is one matched sale for CGT.
+type Disposal struct {
+	TradeID  string       `json:"trade_id"`
+	Date     string       `json:"date"`
+	Asset    string       `json:"asset"`
+	Qty      int64        `json:"qty"`
+	Proceeds money.Amount `json:"proceeds"`
+	Cost     money.Amount `json:"cost"`
+	Gain     money.Amount `json:"gain"`
+	Lots     []string     `json:"lots"` // buy trade IDs matched, FIFO
+	Period   string       `json:"period"`
+}
+
+// Result is the full computation for one year.
+type Result struct {
+	Jurisdiction string     `json:"jurisdiction"`
+	Year         int        `json:"year"`
+	Notice       string     `json:"notice"`
+	Figures      []Figure   `json:"figures"`
+	Tasks        []Task     `json:"tasks"`
+	Flags        []Flag     `json:"flags"`
+	Disposals    []Disposal `json:"disposals"`
+	Rules        []Value    `json:"rules"`
+}
+
+// Figure finds a figure by ID.
+func (r *Result) Figure(id string) (Figure, bool) {
+	for _, f := range r.Figures {
+		if f.ID == id {
+			return f, true
+		}
+	}
+	return Figure{}, false
+}
+
+// irishBanks pay deposit interest with DIRT already deducted. Used only when
+// the person has not said otherwise for that institution.
+var irishBanks = map[string]bool{"AIB": true, "Bank of Ireland": true, "PTSB": true}
+
+// AssumesDIRT reports whether taxfold assumes an institution deducts DIRT when
+// the person has not said (true only for Irish banks).
+func AssumesDIRT(institution string) bool { return irishBanks[institution] }
+
+func eur(m int64) money.Amount { return money.New(m, "EUR") }
+
+// Compute runs the Irish rules for one year.
+func Compute(year int, recs []model.Record, trades []model.Trade, set model.Settings) (*Result, error) {
+	rules, err := For(year)
+	if err != nil {
+		return nil, err
+	}
+	res := &Result{Jurisdiction: "IE", Year: year, Notice: Notice, Rules: rules.All()}
+	dl := deadlines(year)
+
+	var (
+		dirtPaid, untaxed, divIEGross, divIEDWT, divForeign, otherIncome int64
+		srcDirtPaid, srcUntaxed, srcDivIE, srcDivForeign, srcOther       []string
+		unknownIn                                                        []string
+	)
+	untaxedByInst := map[string]bool{}
+
+	for _, r := range recs {
+		if r.Year() != year {
+			continue
+		}
+		if r.Amount.Currency != "EUR" && r.Kind != model.KindTransfer && r.Kind != model.KindSpending {
+			res.Flags = append(res.Flags, Flag{ID: "non-eur." + r.ID,
+				Message: fmt.Sprintf("%s %s is not in EUR. Convert it at the rate on the payment date and enter it via the generic template.", r.Date, r.Amount), Refs: []string{r.ID}})
+			continue
+		}
+		switch r.Kind {
+		case model.KindInterest:
+			atSource := set.DIRTAtSource[r.Institution]
+			if atSource == "" {
+				atSource = model.TriUnknown
+			}
+			if atSource == model.TriUnknown && irishBanks[r.Institution] {
+				atSource = model.Yes
+			}
+			switch atSource {
+			case model.Yes:
+				dirtPaid += r.Amount.Minor
+				srcDirtPaid = append(srcDirtPaid, r.ID)
+			default:
+				untaxed += r.Amount.Minor
+				srcUntaxed = append(srcUntaxed, r.ID)
+				if atSource == model.TriUnknown {
+					untaxedByInst[r.Institution] = true
+				}
+			}
+		case model.KindDividendIrish:
+			// Statements show the net amount after 25% DWT. Gross = net / (1 - rate).
+			gross := r.Amount.Minor + r.Withheld.Minor
+			if r.Withheld.Minor == 0 {
+				gross = grossUp(r.Amount.Minor, rules.DWTRate.Value)
+			}
+			divIEGross += gross
+			divIEDWT += gross - r.Amount.Minor
+			srcDivIE = append(srcDivIE, r.ID)
+		case model.KindDividendForeign:
+			divForeign += r.Amount.Minor + r.Withheld.Minor
+			srcDivForeign = append(srcDivForeign, r.ID)
+		case model.KindOtherIncome:
+			otherIncome += r.Amount.Minor
+			srcOther = append(srcOther, r.ID)
+		case model.KindUnknown:
+			if r.Amount.Minor > 0 {
+				unknownIn = append(unknownIn, r.ID)
+			}
+		}
+	}
+
+	add := func(f Figure) { res.Figures = append(res.Figures, f) }
+
+	if len(srcDirtPaid) > 0 {
+		add(Figure{ID: "interest.dirt_paid", Label: "Deposit interest with DIRT already deducted (no further tax)", Amount: eur(dirtPaid),
+			Sources: srcDirtPaid, Rules: []string{rules.DIRTRate.ID}, Note: "Usually nothing to declare. Kept for your records."})
+	}
+	if len(srcUntaxed) > 0 {
+		add(Figure{ID: "interest.untaxed", Label: "Deposit interest paid without DIRT (declare)", Form: "Form 12", Amount: eur(untaxed),
+			Sources: srcUntaxed, Rules: []string{rules.DIRTRate.ID}})
+		add(Figure{ID: "interest.untaxed.tax", Label: "Estimated tax on that interest at the DIRT rate", Form: "Form 12",
+			Amount: eur(untaxed).MulRate(rules.DIRTRate.Value), Sources: srcUntaxed, Rules: []string{rules.DIRTRate.ID}})
+		for _, inst := range sortedKeys(untaxedByInst) {
+			res.Flags = append(res.Flags, Flag{ID: "dirt-unknown." + slug(inst),
+				Message: fmt.Sprintf("Does %s deduct DIRT from your interest? taxfold has assumed not (so the estimate is on the safe side). Set it in settings.", inst)})
+		}
+	}
+	if len(srcDivIE) > 0 {
+		add(Figure{ID: "dividends.irish.gross", Label: "Irish dividends, gross (before 25% DWT)", Form: "Form 12", Amount: eur(divIEGross),
+			Sources: srcDivIE, Rules: []string{rules.DWTRate.ID}})
+		add(Figure{ID: "dividends.irish.dwt", Label: "Dividend withholding tax already paid (credit)", Form: "Form 12", Amount: eur(divIEDWT),
+			Sources: srcDivIE, Rules: []string{rules.DWTRate.ID}})
+	}
+	if len(srcDivForeign) > 0 {
+		add(Figure{ID: "dividends.foreign.gross", Label: "Foreign dividends, gross", Form: "Form 12", Amount: eur(divForeign),
+			Sources: srcDivForeign, Rules: []string{rules.DWTRate.ID},
+			Note: "Enter foreign tax withheld per payment to claim a credit (usually limited to the treaty rate)."})
+		res.Flags = append(res.Flags, Flag{ID: "dividends.check-origin",
+			Message: "Dividends were classified as foreign. If any came from an Irish company, reclassify them as dividend_irish so the DWT credit is counted.", Refs: srcDivForeign})
+	}
+	if len(srcOther) > 0 {
+		add(Figure{ID: "income.other", Label: "Other non-PAYE income (needs a decision)", Form: "Form 12", Amount: eur(otherIncome), Sources: srcOther})
+		res.Flags = append(res.Flags, Flag{ID: "income.other", Message: "Other income needs a human decision on how it is taxed.", Refs: srcOther})
+	}
+
+	// Income tax on dividends at the person's marginal rate, less DWT. USC and PRSI are not estimated.
+	divTotal := divIEGross + divForeign
+	if divTotal > 0 {
+		if set.MarginalRateBps == 0 {
+			res.Flags = append(res.Flags, Flag{ID: "settings.marginal-rate",
+				Message: "Set your marginal income tax rate (20% or 40%) to estimate tax on dividends."})
+		} else {
+			tax := eur(divTotal).MulRate(set.MarginalRateBps).Minor - divIEDWT
+			add(Figure{ID: "dividends.tax", Label: fmt.Sprintf("Estimated income tax on dividends at %d%% less DWT credit (USC and PRSI not included)", set.MarginalRateBps/100),
+				Form: "Form 12", Amount: eur(tax), Sources: append(append([]string{}, srcDivIE...), srcDivForeign...), Rules: []string{rules.DWTRate.ID}})
+		}
+	}
+
+	if len(unknownIn) > 0 {
+		res.Flags = append(res.Flags, Flag{ID: "records.unknown-income",
+			Message: fmt.Sprintf("%d incoming payments are unclassified. Review them: some may be taxable income.", len(unknownIn)), Refs: unknownIn})
+	}
+
+	// Which income tax return.
+	nonPAYENet := untaxed + divIEGross + divForeign + otherIncome
+	if nonPAYENet > 0 {
+		add(Figure{ID: "nonpaye.total", Label: "Total non-PAYE income (for the Form 12 / Form 11 test)", Amount: eur(nonPAYENet),
+			Sources: concat(srcUntaxed, srcDivIE, srcDivForeign, srcOther), Rules: []string{rules.NonPAYENetLimit.ID, rules.NonPAYEGrossLimit.ID}})
+		if !set.PAYE || nonPAYENet > rules.NonPAYENetLimit.Value || nonPAYENet > rules.NonPAYEGrossLimit.Value {
+			d := dl["form11.payfile"]
+			res.Tasks = append(res.Tasks, Task{ID: "file.form11", Title: "Register for self-assessment and file Form 11",
+				Detail: "Your non-PAYE income is over the Form 12 limit (or you are not PAYE). Pay and file through ROS.", Due: d.Date, Source: d.Source})
+		} else {
+			res.Tasks = append(res.Tasks, Task{ID: "file.form12", Title: fmt.Sprintf("Declare non-PAYE income on your %d Form 12", year),
+				Detail: "File through myAccount after the year ends. Enter the untaxed interest and dividends listed under Figures.", Source: srcWhichReturn})
+		}
+	}
+
+	if err := computeCGT(res, year, trades, rules, dl); err != nil {
+		return nil, err
+	}
+	if len(res.Tasks) == 0 {
+		res.Tasks = append(res.Tasks, Task{ID: "none", Title: "Nothing to file from the records imported",
+			Detail: "Based only on the files imported. Check nothing is missing (other banks, brokers, crypto, rental income)."})
+	}
+	return res, nil
+}
+
+// grossUp returns gross such that gross - gross*rate ≈ net, rounded to the cent.
+func grossUp(net, rateBps int64) int64 {
+	den := 10000 - rateBps
+	g := net * 10000 / den
+	if rem := net * 10000 % den; rem*2 >= den {
+		g++
+	}
+	return g
+}
+
+// computeCGT matches sells to buys FIFO per asset across all years, carries
+// losses forward, and computes the target year's tax and payment periods.
+func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map[string]Deadline) error {
+	sorted := append([]model.Trade(nil), trades...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Date < sorted[j].Date })
+
+	type lot struct {
+		id   string
+		qty  int64
+		cost int64 // remaining cost, cents
+	}
+	pools := map[string][]lot{}
+	byYear := map[int][]Disposal{}
+
+	for _, t := range sorted {
+		if t.Total.Currency != "EUR" {
+			return fmt.Errorf("trade %s: totals must be in EUR", t.ID)
+		}
+		if t.Side == model.Buy {
+			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Qty, t.Total.Minor})
+			continue
+		}
+		remaining, cost := t.Qty, int64(0)
+		var lots []string
+		pool := pools[t.Asset]
+		for remaining > 0 && len(pool) > 0 {
+			l := &pool[0]
+			take := min(remaining, l.qty)
+			part := l.cost * take / l.qty // proportional cost of the part sold
+			cost += part
+			l.cost -= part
+			l.qty -= take
+			remaining -= take
+			lots = append(lots, l.id)
+			if l.qty == 0 {
+				pool = pool[1:]
+			}
+		}
+		pools[t.Asset] = pool
+		if remaining > 0 {
+			res.Flags = append(res.Flags, Flag{ID: "cgt.unmatched." + t.ID,
+				Message: fmt.Sprintf("Sold more %s on %s than taxfold has purchases for. Import the missing buys; this sale's cost is understated.", t.Asset, t.Date), Refs: []string{t.ID}})
+		}
+		period := "initial"
+		if strings.HasSuffix(t.Date[:7], "-12") {
+			period = "later"
+		}
+		d := Disposal{TradeID: t.ID, Date: t.Date, Asset: t.Asset, Qty: t.Qty, Proceeds: t.Total,
+			Cost: eur(cost), Gain: eur(t.Total.Minor - cost), Lots: lots, Period: period}
+		byYear[t.Year()] = append(byYear[t.Year()], d)
+		if d.Gain.Minor < 0 && boughtWithin4Weeks(sorted, t) {
+			res.Flags = append(res.Flags, Flag{ID: "cgt.4week." + t.ID,
+				Message: fmt.Sprintf("%s loss on %s: the same asset was bought within 4 weeks after the sale. The 4-week rule may restrict this loss. Not applied automatically.", t.Asset, t.Date), Refs: []string{t.ID}})
+		}
+	}
+
+	// Carry net losses forward from earlier years. The exemption is not carried.
+	var carried int64
+	var years []int
+	for y := range byYear {
+		if y < year {
+			years = append(years, y)
+		}
+	}
+	sort.Ints(years)
+	for _, y := range years {
+		var net int64
+		for _, d := range byYear[y] {
+			net += d.Gain.Minor
+		}
+		net -= carried
+		if net < 0 {
+			carried = -net
+		} else {
+			carried = 0
+		}
+	}
+
+	disposals := byYear[year]
+	if len(disposals) == 0 {
+		return nil
+	}
+	res.Disposals = disposals
+
+	var gainsInit, lossesInit, gainsLater, lossesLater int64
+	var ids []string
+	for _, d := range disposals {
+		ids = append(ids, d.TradeID)
+		g := d.Gain.Minor
+		switch {
+		case d.Period == "initial" && g >= 0:
+			gainsInit += g
+		case d.Period == "initial":
+			lossesInit -= g
+		case g >= 0:
+			gainsLater += g
+		default:
+			lossesLater -= g
+		}
+	}
+	exempt := rules.CGTExemption.Value
+	rate := rules.CGTRate.Value
+
+	// Tax on net gains above the exemption. The initial-period payment uses
+	// gains and losses up to 30 November; the later payment is the balance.
+	taxOn := func(net int64) money.Amount { return eur(max(0, net-exempt)).MulRate(rate) }
+	taxInit := taxOn(gainsInit - lossesInit - carried)
+	netYear := gainsInit + gainsLater - lossesInit - lossesLater - carried
+	taxYear := taxOn(netYear)
+	taxLater := eur(max(0, taxYear.Minor-taxInit.Minor))
+
+	cgtRules := []string{rules.CGTRate.ID, rules.CGTExemption.ID}
+	res.Figures = append(res.Figures,
+		Figure{ID: "cgt.gains", Label: "Chargeable gains", Form: "CG1", Amount: eur(gainsInit + gainsLater), Sources: ids, Rules: cgtRules},
+		Figure{ID: "cgt.losses", Label: "Allowable losses this year", Form: "CG1", Amount: eur(lossesInit + lossesLater), Sources: ids, Rules: cgtRules},
+		Figure{ID: "cgt.losses.carried", Label: "Losses carried forward from earlier years", Form: "CG1", Amount: eur(carried), Rules: cgtRules},
+		Figure{ID: "cgt.net", Label: "Net gains after losses", Form: "CG1", Amount: eur(netYear), Sources: ids, Rules: cgtRules},
+		Figure{ID: "cgt.tax", Label: "CGT due for the year", Form: "CG1", Amount: taxYear, Sources: ids, Rules: cgtRules},
+	)
+
+	ret := dl["cgt.return"]
+	detail := "Report every disposal, even if no tax is due."
+	if taxYear.Minor == 0 {
+		detail += " Your net gains are covered by the annual exemption, so the tax is €0."
+	}
+	res.Tasks = append(res.Tasks, Task{ID: "file.cg1", Title: fmt.Sprintf("File your %d CGT return", year), Detail: detail, Due: ret.Date, Source: ret.Source})
+	if taxInit.Minor > 0 {
+		d := dl["cgt.pay.initial"]
+		res.Tasks = append(res.Tasks, Task{ID: "pay.cgt.initial", Title: fmt.Sprintf("Pay %s CGT (gains 1 Jan to 30 Nov)", taxInit), Due: d.Date, Source: d.Source})
+	}
+	if taxLater.Minor > 0 {
+		d := dl["cgt.pay.later"]
+		res.Tasks = append(res.Tasks, Task{ID: "pay.cgt.later", Title: fmt.Sprintf("Pay %s CGT (December gains)", taxLater), Due: d.Date, Source: d.Source})
+	}
+	return nil
+}
+
+// LoanLossNote explains why taxfold never claims losses on direct loans.
+const LoanLossNote = "Losses on loans you made directly (for example crowdfunding subordinated loans) are generally not allowable for CGT unless the loan is a 'debt on a security' (TCA 1997 s541). taxfold does not claim them. Source: " + srcDebtsS541
+
+func addDays(date string, n int) string {
+	t, err := time.Parse(model.DateLayout, date)
+	if err != nil {
+		return date
+	}
+	return t.AddDate(0, 0, n).Format(model.DateLayout)
+}
+
+func boughtWithin4Weeks(sorted []model.Trade, sell model.Trade) bool {
+	end := addDays(sell.Date, 28)
+	for _, t := range sorted {
+		if t.Asset == sell.Asset && t.Side == model.Buy && t.Date > sell.Date && t.Date <= end {
+			return true
+		}
+	}
+	return false
+}
+
+func concat(parts ...[]string) []string {
+	var out []string
+	for _, p := range parts {
+		out = append(out, p...)
+	}
+	return out
+}
+
+func sortedKeys(m map[string]bool) []string {
+	var ks []string
+	for k := range m {
+		ks = append(ks, k)
+	}
+	sort.Strings(ks)
+	return ks
+}
+
+func slug(s string) string { return strings.ToLower(strings.ReplaceAll(s, " ", "-")) }

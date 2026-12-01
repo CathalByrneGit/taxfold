@@ -1,0 +1,53 @@
+# Tax year 2026 (Ireland)
+
+> Prepared by taxfold. Not tax advice. Check figures before filing.
+
+## What you need to do
+
+- [ ] **Declare non-PAYE income on your 2026 Form 12**. File through myAccount after the year ends. Enter the untaxed interest and dividends listed under Figures.
+- [ ] **File your 2026 CGT return** (by 2027-10-31). Report every disposal, even if no tax is due. Your net gains are covered by the annual exemption, so the tax is €0.
+
+## Needs your decision
+
+- Does Raisin deduct DIRT from your interest? taxfold has assumed not (so the estimate is on the safe side). Set it in settings.
+- Does Revolut deduct DIRT from your interest? taxfold has assumed not (so the estimate is on the safe side). Set it in settings.
+- Does bunq deduct DIRT from your interest? taxfold has assumed not (so the estimate is on the safe side). Set it in settings.
+- 2 incoming payments are unclassified. Review them: some may be taxable income. (2 items)
+
+## Figures
+
+| Figure | Form | Amount | ID |
+|---|---|---:|---|
+| Deposit interest with DIRT already deducted (no further tax) | - | EUR 0.40 | `interest.dirt_paid` |
+| Deposit interest paid without DIRT (declare) | Form 12 | EUR 22.97 | `interest.untaxed` |
+| Estimated tax on that interest at the DIRT rate | Form 12 | EUR 7.58 | `interest.untaxed.tax` |
+| Irish dividends, gross (before 25% DWT) | Form 12 | EUR 100.00 | `dividends.irish.gross` |
+| Dividend withholding tax already paid (credit) | Form 12 | EUR 25.00 | `dividends.irish.dwt` |
+| Estimated income tax on dividends at 40% less DWT credit (USC and PRSI not included) | Form 12 | EUR 15.00 | `dividends.tax` |
+| Total non-PAYE income (for the Form 12 / Form 11 test) | - | EUR 122.97 | `nonpaye.total` |
+| Chargeable gains | CG1 | EUR 200.00 | `cgt.gains` |
+| Allowable losses this year | CG1 | EUR 50.00 | `cgt.losses` |
+| Losses carried forward from earlier years | CG1 | EUR 0.00 | `cgt.losses.carried` |
+| Net gains after losses | CG1 | EUR 150.00 | `cgt.net` |
+| CGT due for the year | CG1 | EUR 0.00 | `cgt.tax` |
+
+Run `taxfold explain <ID>` to see the records and rules behind a figure.
+
+## Disposals (FIFO)
+
+| Date | Asset | Quantity | Proceeds | Cost | Gain |
+|---|---|---:|---:|---:|---:|
+| 2026-11-20 | BTC | 0.008 | EUR 640.00 | EUR 440.00 | EUR 200.00 |
+| 2026-12-20 | ETH | 0.1 | EUR 250.00 | EUR 300.00 | EUR -50.00 |
+
+## Rules used
+
+- `ie.cgt.rate` Capital gains tax rate: 33% ([source](https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/how-to-calculate-CGT.aspx))
+- `ie.cgt.exemption` Annual CGT personal exemption: €1270.00 ([source](https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/what-is-exempt-from-cgt.aspx))
+- `ie.dirt.rate` DIRT rate (also applies to untaxed EU deposit interest): 33% ([source](https://www.ccpc.ie/consumers/money/saving/saving-in-other-eu-countries/))
+- `ie.dwt.rate` Dividend withholding tax on Irish dividends: 25% ([source](https://revenue.ie/en/additional-incomes/dividend-income/index.aspx))
+- `ie.exit.rate.2026` Exit tax on funds and ETFs (from 1 Jan 2026): 38% ([source](https://www.mccannfitzgerald.com/knowledge/asset-management-and-investment-funds/budget-2027-a-welcome-step-on-deemed-disposal-but-the-job-isnt-finished2))
+- `ie.nonpaye.net` Net non-PAYE income limit for Form 12: €5000.00 ([source](https://revenue.ie/en/additional-incomes/do-you-need-to-submit-a-tax-return/index.aspx))
+- `ie.nonpaye.gross` Gross non-PAYE income limit for Form 12: €30000.00 ([source](https://revenue.ie/en/additional-incomes/do-you-need-to-submit-a-tax-return/index.aspx))
+
+_Losses on loans you made directly (for example crowdfunding subordinated loans) are generally not allowable for CGT unless the loan is a 'debt on a security' (TCA 1997 s541). taxfold does not claim them. Source: https://www.irishstatutebook.ie/1997/en/act/pub/0039/sec0541.html_
