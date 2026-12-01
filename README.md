@@ -8,7 +8,9 @@ by when. It runs on your own computer. Ireland is the first country supported.
 ## What it does
 
 1. **Import** bank and investment statements: Revolut, bunq, Raisin, AIB,
-   Bank of Ireland, PTSB, or the generic cash and trades templates.
+   Bank of Ireland, PTSB, or the generic cash and trades templates. For any
+   other bank, describe its export once in a small JSON *mapping*, test it on a
+   real file and save it (see [docs/formats.md](docs/formats.md)).
 2. **Classify** each payment (interest, dividend, salary, transfer...). Rules
    suggest; you review and confirm changes in one batch.
 3. **Compute** the Irish figures for a tax year: untaxed deposit interest, DIRT,

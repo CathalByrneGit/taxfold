@@ -141,7 +141,11 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
     from public descriptions of each export. Mark a profile `Verified: false`
     until someone confirms it against a real export (shape only, never commit
     the file). Unrecognised headers fall back to the generic profile and are
-    flagged, never silently misread.
+    flagged, never silently misread. A person's own formats are mappings
+    (`ingest.Mapping`, JSON), always unverified, saved only after a test on
+    a real file passes. Agents may test mappings (`test_mapping`), never save
+    them. A built-in cash profile should have a twin in `testdata/mappings/`
+    that `TestMappingsMatchBuiltins` proves gives identical records.
 12. **Scope is PAYE-first, built for more.** Year one is a PAYE employee with
     savings and investments (Form 12 + CG1). Keep self-employed (Form 11),
     rental income and other countries possible: new income types are new

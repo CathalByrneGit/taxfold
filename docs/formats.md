@@ -16,8 +16,9 @@ taxfold detects the format from a CSV's header row. Force one with
 
 **Unverified** means the profile was written from public descriptions of the
 export and has only been tested on synthetic files. If your file is rejected
-or rows look wrong, use the `generic` template and open an issue describing
-the header row (never attach the real file).
+or rows look wrong, describe the file with a [mapping](#your-own-formats-mappings),
+or use the `generic` template, and open an issue describing the header row
+(never attach the real file).
 
 ## Templates
 
@@ -50,9 +51,73 @@ Fund distributions go in a cash file; any payment whose description contains
 For buys, `total_eur` is what you paid including fees. For sells, it is what you
 received after fees.
 
+## Your own formats (mappings)
+
+For a bank taxfold does not read, describe its export in a small JSON file
+(a *mapping*), test it on a real export, and save it. taxfold then reads every
+file with the same columns that way. Nothing is imported while you test.
+
+```sh
+taxfold mapping test mybank.json export.csv   # shows every unreadable row and the first records
+taxfold mapping add  mybank.json export.csv   # saves it, only if the test passes
+taxfold import export.csv                     # now detected as "mybank"
+taxfold mapping list | show NAME | remove NAME
+```
+
+The web app's **Formats** page does the same with a form. A worked example is
+`testdata/mappings/examplebank.json` with its sample
+`testdata/mappings/examplebank_2026.csv`; the same folder has each built-in
+cash format written as a mapping.
+
+```json
+{
+  "name": "examplebank",
+  "institution": "Example Bank",
+  "headers": ["transaction date", "narrative", "paid out", "paid in", "account number"],
+  "date": {"column": "transaction date", "formats": ["D MMM YYYY"]},
+  "amount": {"debit": "paid out", "credit": "paid in"},
+  "currency": {"column": "ccy", "default": "EUR"},
+  "description": ["narrative"],
+  "account": {"column": "account number", "redact": true},
+  "kinds": [{"column": "category", "contains": "interest", "kind": "interest"}]
+}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `name` | yes | 2 to 40 lower-case letters, digits or dashes; not a built-in name |
+| `institution` | yes | Shown on every record |
+| `headers` | yes | Columns that must all be present for the mapping to apply. The date and amount columns must be listed here |
+| `date.column`, `date.formats` | yes | Formats are tried in order. Tokens `YYYY`, `MM`, `M`, `DD`, `D`, `MMM` (Jan), separators `/ - .` and space. A trailing time is ignored |
+| `amount.column` | one of | One signed column, money in positive |
+| `amount.debit`, `amount.credit` | one of | Separate money-out and money-in columns; debits count as money out whatever their sign |
+| `amount.fee` | no | Column subtracted from the amount |
+| `amount.negate` | no | `true` if the export shows money out as positive |
+| `currency.column`, `currency.default` | at least one | The column wins when filled; otherwise the default (an ISO code such as `EUR`) |
+| `description` | yes | Columns joined with spaces, empty cells left out |
+| `account.column`, `account.redact` | no | Kept as the account; `redact` keeps only the last four characters (use it for IBANs) |
+| `keep_if.column`, `keep_if.equals` | no | Only rows whose column equals one of the values (ignoring case) are kept, e.g. completed payments |
+| `kinds` | no | `[{column, contains, kind}]`: set a kind when a column contains a word, first match wins. Use only where the export says so plainly |
+
+Column names are matched ignoring case. A column used outside `headers` that
+is missing from a file reads as empty, with a warning. Unknown fields are an
+error, so a typo cannot silently drop a setting.
+
+A test passes when every row reads, there is at least one record, no date is
+before 1990 or more than a year ahead (a sign that day and month are swapped),
+and not every amount is zero. Your formats are always marked unverified.
+
+**Which format reads a file.** A format you saved against a file with exactly
+the same columns (in any order) always wins. Otherwise the format whose
+required columns all match is chosen, the most specific first, and yours on a
+tie. Removing a format keeps the records it imported.
+
+Mappings cover cash statements. Trade histories still use the `trades` template.
+
 ## Parsing rules
 
 - Delimiter is detected (`,`, `;` or tab). A UTF-8 BOM is ignored.
 - Amounts accept `1,234.56`, `1.234,56`, `3,50`, `€12.00` and `(12.00)`.
 - Dates accept `YYYY-MM-DD` and `DD/MM/YYYY`; a trailing time is ignored.
-- Account numbers are redacted to their last four characters on import.
+- Built-in formats redact account numbers to their last four characters on
+  import; a mapping does so when its account has `"redact": true`.

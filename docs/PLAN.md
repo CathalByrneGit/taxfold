@@ -29,6 +29,10 @@ compute and report, from both the CLI and the web app.
   queue a kind change); agents cannot apply, discard or change settings.
 - Completeness checks (`taxfold check`, Checks page, `run_checks`) and a deadlines
   calendar with `.ics` export (`taxfold deadlines`, Deadlines page, `list_deadlines`).
+- Mappings (AI step A2): JSON descriptions of cash statement formats, tested on a
+  real file before saving (`taxfold mapping`, Formats page, MCP `test_mapping`), with
+  each built-in cash profile proven equivalent in `testdata/mappings/`. Migration
+  0002 stores them.
 
 ### Handoff (2026-12-01, after the SQLite migration)
 
@@ -47,8 +51,12 @@ State:
 - Analytics 2 (completeness, without balances) and 3 (deadlines calendar) are
   also on that branch, with screenshots in docs/screenshots.
 
-First task for the next session: A2, declarative source profiles (plan below),
-or the running-balance check if the person prefers.
+- A2 (mappings) is on the same branch too.
+
+First task for the next session: ask the person to decide invariant #8 (opt-in
+model calls, local by default) before A3. Without it, candidates are the
+running-balance check, XLSX ingest, or moving built-in cash profiles onto their
+mapping twins.
 
 ### Next
 
@@ -58,8 +66,8 @@ or the running-balance check if the person prefers.
 5. XLSX ingest (stdlib `archive/zip` + `encoding/xml`), then text PDFs (Employment Detail Summary).
 6. FX conversion with cached ECB reference rates recorded as evidence.
 7. Form 11 scope: rental income, self-employment, preliminary tax.
-8. AI and analytics: see the next section. A1 (`taxfold mcp`) and analytics 2
-   and 3 are done; next is A2 (declarative profiles).
+8. AI and analytics: see the next section. A1 (`taxfold mcp`), A2 (mappings)
+   and analytics 2 and 3 are done; A3 needs the invariant #8 decision first.
 
 ## AI and analytics plan (agreed 2026-12-01)
 
@@ -73,7 +81,7 @@ flag. It never becomes a tax figure or an applied change. Invariants #2
 | # | Step | Network | Done when |
 |---|------|---------|-----------|
 | A1 (**done**) | `taxfold mcp`: MCP server over stdio. Read tools (years, report, explain, records, files, profiles, settings, review queue) and two write tools (import a file, queue a kind change). No apply, discard or settings tools: those stay with the person. | None: the model lives in the client | An MCP client can import fixtures, compute, explain and queue a change; tests drive the protocol |
-| A2 | Declarative source profiles: a JSON mapping (columns, date format, sign convention, institution) usable instead of Go code, saved per header signature, `Verified: false` | None | A hand-written mapping imports a fixture to the same records as its Go profile |
+| A2 (**done**) | Declarative source profiles: a JSON mapping (columns, date format, sign convention, institution) usable instead of Go code, saved per header signature, `Verified: false` | None | A hand-written mapping imports a fixture to the same records as its Go profile |
 | A3 | Model-proposed mappings for unrecognised files. Redacted headers and a few rows go to a model, which returns an A2 mapping. taxfold parses with it and checks: running balances, every row used, sane dates. The person confirms once, then no model is needed for that layout. | Opt-in (needs the #8 change below) | A wrong mapping is caught by reconciliation in tests (fake model) |
 | A4 | Vision model for scanned PDFs: table rows with page + bounding box as evidence, stored as a derived file linked to the PDF's hash, marked "extracted by <model>", checked against statement totals. Text PDFs get a plain parser first (Next #5). | Opt-in | Extracted rows reconcile with a synthetic statement's totals |
 | A5 | Model suggestions for leftover `unknown` records, as `KindBy: "llm:<model>"` entries in the review queue only | Opt-in | Suggestions never apply without `review apply` |
