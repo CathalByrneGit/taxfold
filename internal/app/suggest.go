@@ -8,10 +8,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 
 	"github.com/CathalByrneGit/taxfold/internal/assist"
 	"github.com/CathalByrneGit/taxfold/internal/ingest"
 	"github.com/CathalByrneGit/taxfold/internal/llm"
+	"github.com/CathalByrneGit/taxfold/internal/model"
 	"github.com/CathalByrneGit/taxfold/internal/store"
 )
 
@@ -125,4 +128,51 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// ModelStatus says whether suggestions can be sent and where they would go.
+type ModelStatus struct {
+	model.ModelSettings
+	ResolvedEndpoint string `json:"resolved_endpoint,omitempty"`
+	Local            bool   `json:"local"`
+	Blocked          string `json:"blocked,omitempty"`
+}
+
+// ModelStatus reports the model settings and whether they allow a call.
+func (a *App) ModelStatus() ModelStatus {
+	cfg := a.S.Settings().Model
+	st := ModelStatus{ModelSettings: cfg}
+	ep, err := llm.Resolve(cfg)
+	if err != nil {
+		st.Blocked = err.Error()
+		return st
+	}
+	st.ResolvedEndpoint = ep
+	if u, err := url.Parse(ep); err == nil {
+		st.Local = llm.IsLocal(u)
+	}
+	return st
+}
+
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// SetModel validates and saves the model settings. Settings that would be
+// blocked (for example a remote endpoint without a cloud opt-in) are saved
+// and ModelStatus explains why; a malformed value is an error.
+func (a *App) SetModel(m model.ModelSettings) error {
+	m.Provider = strings.ToLower(strings.TrimSpace(m.Provider))
+	m.Endpoint, m.Name = strings.TrimSpace(m.Endpoint), strings.TrimSpace(m.Name)
+	m.CloudProvider, m.KeyEnv = strings.TrimSpace(m.CloudProvider), strings.TrimSpace(m.KeyEnv)
+	if m.Provider == "" {
+		m.Provider = "ollama"
+	}
+	if m.Provider != "ollama" && m.Provider != "openai" {
+		return fmt.Errorf("model provider must be ollama or openai, got %q", m.Provider)
+	}
+	if m.KeyEnv != "" && !envName.MatchString(m.KeyEnv) {
+		return fmt.Errorf("key variable must be an environment variable name such as MODEL_API_KEY, got %q (never the key itself)", m.KeyEnv)
+	}
+	set := a.S.Settings()
+	set.Model = m
+	return a.S.UpdateSettings(set)
 }
