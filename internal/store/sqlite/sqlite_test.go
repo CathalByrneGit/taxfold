@@ -108,3 +108,32 @@ func TestRejectsInvalidKind(t *testing.T) {
 		t.Fatal("queued an invalid kind")
 	}
 }
+
+// TestUpgradesOlderSchema simulates a database made before 0002: reopening
+// applies the missing migration and keeps existing data.
+func TestUpgradesOlderSchema(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	if _, err := s.Import("aib.csv", storetest.Fixture(t, "aib_2026.csv"), ""); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	db, err := sql.Open("sqlite", filepath.Join(dir, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"DROP TABLE mappings", "DELETE FROM schema_migrations WHERE version = 2"} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	s = open(t, dir)
+	defer s.Close()
+	if len(s.Records()) == 0 {
+		t.Fatal("data lost in upgrade")
+	}
+	if err := s.SaveMapping(store.Mapping{Name: "x", Signature: "s", Spec: []byte(`{}`)}); err != nil {
+		t.Fatalf("mappings table missing after upgrade: %v", err)
+	}
+}

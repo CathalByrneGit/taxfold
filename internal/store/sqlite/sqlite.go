@@ -53,6 +53,7 @@ type cache struct {
 	queue    []store.Edit
 	history  []store.Edit
 	settings model.Settings
+	mappings []store.Mapping
 }
 
 var _ store.Store = (*Store)(nil)
@@ -139,6 +140,9 @@ func (s *Store) load(ctx context.Context) error {
 	}
 	if c.history, err = loadEdits(ctx, tx, "history"); err != nil {
 		return fmt.Errorf("load history: %w", err)
+	}
+	if c.mappings, err = loadMappings(ctx, tx); err != nil {
+		return fmt.Errorf("load mappings: %w", err)
 	}
 	if c.settings, err = loadSettings(ctx, tx); err != nil {
 		return fmt.Errorf("load settings: %w", err)
@@ -461,6 +465,78 @@ func (s *Store) Settings() model.Settings {
 		cp.DIRTAtSource[k] = v
 	}
 	return cp
+}
+
+// Mappings lists the person's own file formats, oldest first.
+func (s *Store) Mappings() []store.Mapping {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	out := make([]store.Mapping, len(s.c.mappings))
+	for i, m := range s.c.mappings {
+		m.Spec = append(json.RawMessage{}, m.Spec...)
+		out[i] = m
+	}
+	return out
+}
+
+// SaveMapping adds a format. A name already in use is an error.
+func (s *Store) SaveMapping(m store.Mapping) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m.Name == "" || m.Signature == "" || !json.Valid(m.Spec) {
+		return fmt.Errorf("save mapping: name, signature and valid JSON spec are required")
+	}
+	if m.CreatedAt == "" {
+		m.CreatedAt = s.stamp()
+	}
+	return s.write(func(ctx context.Context, tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM mappings WHERE name = ?", m.Name).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return fmt.Errorf("a format named %q already exists; remove it first or choose another name", m.Name)
+		}
+		_, err := tx.ExecContext(ctx, "INSERT INTO mappings (name, signature, spec, created_at) VALUES (?, ?, ?, ?)",
+			m.Name, m.Signature, string(m.Spec), m.CreatedAt)
+		return err
+	})
+}
+
+// RemoveMapping deletes a format. Records it imported are kept.
+func (s *Store) RemoveMapping(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.write(func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "DELETE FROM mappings WHERE name = ?", name)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("no format named %q", name)
+		}
+		return nil
+	})
+}
+
+func loadMappings(ctx context.Context, q querier) ([]store.Mapping, error) {
+	rows, err := q.QueryContext(ctx, "SELECT name, signature, spec, created_at FROM mappings ORDER BY rowid")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []store.Mapping{}
+	for rows.Next() {
+		var m store.Mapping
+		var spec string
+		if err := rows.Scan(&m.Name, &m.Signature, &spec, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+		m.Spec = json.RawMessage(spec)
+		out = append(out, m)
+	}
+	return out, rows.Err()
 }
 
 // UpdateSettings replaces the settings.

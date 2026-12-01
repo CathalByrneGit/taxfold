@@ -4,6 +4,7 @@
 package storetest
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -337,6 +338,45 @@ func Run(t *testing.T, open Opener) {
 		after := Take(reopen(t, s, dir))
 		if !reflect.DeepEqual(before, after) {
 			t.Fatalf("snapshot changed on reopen\nbefore %+v\nafter  %+v", before, after)
+		}
+	})
+
+	t.Run("Mappings", func(t *testing.T) {
+		s, dir := fresh(t)
+		if s.Mappings() == nil || len(s.Mappings()) != 0 {
+			t.Fatal("no mappings must be [], not nil")
+		}
+		a := store.Mapping{Name: "bank-a", Signature: "sig-a", Spec: json.RawMessage(`{"name":"bank-a"}`)}
+		b := store.Mapping{Name: "bank-b", Signature: "sig-b", Spec: json.RawMessage(`{"name":"bank-b"}`), CreatedAt: "2026-01-01T00:00:00Z"}
+		for _, m := range []store.Mapping{a, b} {
+			if err := s.SaveMapping(m); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.SaveMapping(a); err == nil {
+			t.Fatal("saving a name twice must fail")
+		}
+		if err := s.SaveMapping(store.Mapping{Name: "bad", Signature: "x", Spec: json.RawMessage(`{`)}); err == nil {
+			t.Fatal("invalid JSON spec must be refused")
+		}
+		got := s.Mappings()
+		got[0].Spec[2] = 'X' // must not reach the store
+		s = reopen(t, s, dir)
+		got = s.Mappings()
+		if len(got) != 2 || got[0].Name != "bank-a" || got[1].Name != "bank-b" || got[0].CreatedAt == "" || got[1].CreatedAt != b.CreatedAt {
+			t.Fatalf("mappings = %+v", got)
+		}
+		if string(got[0].Spec) != `{"name":"bank-a"}` || got[0].Signature != "sig-a" {
+			t.Fatalf("mapping changed: %s %s", got[0].Spec, got[0].Signature)
+		}
+		if err := s.RemoveMapping("bank-a"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RemoveMapping("bank-a"); err == nil {
+			t.Fatal("removing a missing mapping must fail")
+		}
+		if got := reopen(t, s, dir).Mappings(); len(got) != 1 || got[0].Name != "bank-b" {
+			t.Fatalf("after remove: %+v", got)
 		}
 	})
 

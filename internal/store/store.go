@@ -8,6 +8,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -47,6 +48,12 @@ type Store interface {
 	Settings() model.Settings
 	// UpdateSettings replaces the settings.
 	UpdateSettings(set model.Settings) error
+	// Mappings lists the person's own file formats, oldest first.
+	Mappings() []Mapping
+	// SaveMapping adds a format. A name already in use is an error.
+	SaveMapping(m Mapping) error
+	// RemoveMapping deletes a format. Records it imported are kept.
+	RemoveMapping(name string) error
 	// Close releases the backend.
 	Close() error
 }
@@ -67,6 +74,15 @@ type Edit struct {
 	From     model.Kind `json:"from"`
 	To       model.Kind `json:"to"`
 	At       string     `json:"at"`
+}
+
+// Mapping is a saved file format. Spec is the ingest.Mapping JSON; the store
+// keeps it as given and does not interpret it.
+type Mapping struct {
+	Name      string          `json:"name"`
+	Signature string          `json:"signature"` // header signature of the file it was checked on
+	Spec      json.RawMessage `json:"spec"`
+	CreatedAt string          `json:"created_at"`
 }
 
 // ImportOutcome reports what an import did.
