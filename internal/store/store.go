@@ -55,6 +55,10 @@ type Store interface {
 	SaveMapping(m Mapping) error
 	// RemoveMapping deletes a format. Records it imported are kept.
 	RemoveMapping(name string) error
+	// RecordModelCall appends evidence of a model call (AGENTS.md #8).
+	RecordModelCall(c ModelCall) error
+	// ModelCalls lists every model call, oldest first.
+	ModelCalls() []ModelCall
 	// Close releases the backend.
 	Close() error
 }
@@ -84,6 +88,20 @@ type Mapping struct {
 	Signature string          `json:"signature"` // header signature of the file it was checked on
 	Spec      json.RawMessage `json:"spec"`
 	CreatedAt string          `json:"created_at"`
+}
+
+// ModelCall is evidence that taxfold sent something to a model.
+type ModelCall struct {
+	At           string `json:"at"`
+	Purpose      string `json:"purpose"` // e.g. "suggest_mapping"
+	Provider     string `json:"provider"`
+	Endpoint     string `json:"endpoint"`
+	Model        string `json:"model"`
+	PromptSHA256 string `json:"prompt_sha256"`
+	ReplySHA256  string `json:"reply_sha256"` // empty if no reply
+	FileSHA256   string `json:"file_sha256"`  // the file the rows came from
+	RowsSent     int    `json:"rows_sent"`
+	Outcome      string `json:"outcome"` // "ok" or the error
 }
 
 // ImportOutcome reports what an import did.

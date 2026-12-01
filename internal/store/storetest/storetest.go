@@ -380,6 +380,33 @@ func Run(t *testing.T, open Opener) {
 		}
 	})
 
+	t.Run("ModelCalls", func(t *testing.T) {
+		s, dir := fresh(t)
+		if s.ModelCalls() == nil || len(s.ModelCalls()) != 0 {
+			t.Fatal("no calls must be [], not nil")
+		}
+		ok := store.ModelCall{Purpose: "suggest_mapping", Provider: "ollama", Endpoint: "http://127.0.0.1:11434", Model: "m",
+			PromptSHA256: "p1", ReplySHA256: "r1", FileSHA256: "f1", RowsSent: 8, Outcome: "ok"}
+		failed := ok
+		failed.PromptSHA256, failed.ReplySHA256, failed.Outcome, failed.At = "p2", "", "connection refused", "2026-12-01T10:00:00Z"
+		for _, c := range []store.ModelCall{ok, failed} {
+			if err := s.RecordModelCall(c); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.RecordModelCall(store.ModelCall{Purpose: "x"}); err == nil {
+			t.Fatal("a call without endpoint, prompt hash and outcome must be refused")
+		}
+		got := reopen(t, s, dir).ModelCalls()
+		if len(got) != 2 || got[0].At == "" || got[0].RowsSent != 8 || got[1].Outcome != "connection refused" || got[1].At != failed.At {
+			t.Fatalf("calls = %+v", got)
+		}
+		got[0].At = ""
+		if want := ok; got[0] != want {
+			t.Fatalf("call changed: %+v", got[0])
+		}
+	})
+
 	t.Run("ConcurrentUse", func(t *testing.T) {
 		s, _ := fresh(t)
 		if _, err := s.Import("aib.csv", Fixture(t, "aib_2026.csv"), ""); err != nil {

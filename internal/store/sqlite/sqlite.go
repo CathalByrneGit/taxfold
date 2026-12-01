@@ -54,6 +54,7 @@ type cache struct {
 	history  []store.Edit
 	settings model.Settings
 	mappings []store.Mapping
+	calls    []store.ModelCall
 }
 
 var _ store.Store = (*Store)(nil)
@@ -140,6 +141,9 @@ func (s *Store) load(ctx context.Context) error {
 	}
 	if c.history, err = loadEdits(ctx, tx, "history"); err != nil {
 		return fmt.Errorf("load history: %w", err)
+	}
+	if c.calls, err = loadModelCalls(ctx, tx); err != nil {
+		return fmt.Errorf("load model calls: %w", err)
 	}
 	if c.mappings, err = loadMappings(ctx, tx); err != nil {
 		return fmt.Errorf("load mappings: %w", err)
@@ -518,6 +522,52 @@ func (s *Store) RemoveMapping(name string) error {
 		}
 		return nil
 	})
+}
+
+// RecordModelCall appends evidence of a model call.
+func (s *Store) RecordModelCall(c store.ModelCall) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c.At == "" {
+		c.At = s.stamp()
+	}
+	if c.Purpose == "" || c.Endpoint == "" || c.PromptSHA256 == "" || c.Outcome == "" {
+		return fmt.Errorf("record model call: purpose, endpoint, prompt hash and outcome are required")
+	}
+	return s.write(func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO model_calls
+			(at, purpose, provider, endpoint, model, prompt_sha256, reply_sha256, file_sha256, rows_sent, outcome)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			c.At, c.Purpose, c.Provider, c.Endpoint, c.Model, c.PromptSHA256, c.ReplySHA256, c.FileSHA256, c.RowsSent, c.Outcome)
+		return err
+	})
+}
+
+// ModelCalls lists every model call, oldest first.
+func (s *Store) ModelCalls() []store.ModelCall {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	return append([]store.ModelCall{}, s.c.calls...)
+}
+
+func loadModelCalls(ctx context.Context, q querier) ([]store.ModelCall, error) {
+	rows, err := q.QueryContext(ctx, `SELECT at, purpose, provider, endpoint, model, prompt_sha256, reply_sha256,
+		file_sha256, rows_sent, outcome FROM model_calls ORDER BY seq`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []store.ModelCall{}
+	for rows.Next() {
+		var c store.ModelCall
+		if err := rows.Scan(&c.At, &c.Purpose, &c.Provider, &c.Endpoint, &c.Model, &c.PromptSHA256, &c.ReplySHA256,
+			&c.FileSHA256, &c.RowsSent, &c.Outcome); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 func loadMappings(ctx context.Context, q querier) ([]store.Mapping, error) {

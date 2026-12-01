@@ -51,8 +51,8 @@ func migrations() ([]migration, error) {
 	return out, nil
 }
 
-// migrate applies pending migrations, each in its own transaction, and records
-// them in schema_migrations.
+// migrate applies every migration not yet recorded in schema_migrations, in
+// order, each in its own transaction.
 func migrate(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version    INTEGER PRIMARY KEY,
@@ -65,14 +65,32 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	var current int
-	if err := db.QueryRowContext(ctx, "SELECT COALESCE(MAX(version), 0) FROM schema_migrations").Scan(&current); err != nil {
+	applied := map[int]bool{}
+	rows, err := db.QueryContext(ctx, "SELECT version FROM schema_migrations")
+	if err != nil {
 		return err
 	}
-	if current > len(ms) {
-		return fmt.Errorf("database schema %d is newer than this taxfold (knows %d); upgrade taxfold", current, len(ms))
+	newest := 0
+	for rows.Next() {
+		var v int
+		if err := rows.Scan(&v); err != nil {
+			rows.Close()
+			return err
+		}
+		applied[v], newest = true, max(newest, v)
 	}
-	for _, m := range ms[current:] {
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if newest > len(ms) {
+		return fmt.Errorf("database schema %d is newer than this taxfold (knows %d); upgrade taxfold", newest, len(ms))
+	}
+	// Apply every migration not yet recorded, in order.
+	for _, m := range ms {
+		if applied[m.version] {
+			continue
+		}
 		tx, err := db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
