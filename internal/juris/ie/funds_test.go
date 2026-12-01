@@ -1,6 +1,7 @@
 package ie
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/CathalByrneGit/taxfold/internal/model"
@@ -124,4 +125,39 @@ func TestUnknownDomicileFlagged(t *testing.T) {
 
 func itoa(n int) string {
 	return string(rune('0'+n/1000)) + string(rune('0'+n/100%10)) + string(rune('0'+n/10%10)) + string(rune('0'+n%10))
+}
+
+func TestUpcomingDeemedDisposals(t *testing.T) {
+	trades := []model.Trade{
+		fund("a", "2018-03-12", ieISIN, model.Buy, 2*model.QtyScale, 14000), // 8 years: 2026, 16 years: 2034
+		fund("b", "2024-02-05", ieISIN, model.Buy, 1*model.QtyScale, 11000), // 2032
+		fund("c", "2020-05-01", luISIN, model.Buy, 1*model.QtyScale, 5000),  // sold in full below
+		fund("d", "2027-01-10", luISIN, model.Sell, 1*model.QtyScale, 6000),
+	}
+	cases := []struct {
+		after int
+		want  []string // trade:date
+	}{
+		{2025, []string{"a:2026-03-12", "b:2032-02-05"}},
+		{2026, []string{"b:2032-02-05", "a:2034-03-12"}}, // the 2026 anniversary has passed; next is 16 years
+		{2033, []string{"a:2034-03-12", "b:2040-02-05"}},
+	}
+	for _, c := range cases {
+		var got []string
+		for _, d := range UpcomingDeemedDisposals(trades, c.after) {
+			got = append(got, d.TradeID+":"+d.Date)
+		}
+		if strings.Join(got, ",") != strings.Join(c.want, ",") {
+			t.Errorf("after %d: got %v, want %v", c.after, got, c.want)
+		}
+	}
+	// Partly sold lots keep their remaining quantity and cost.
+	part := append(trades[:2:2], fund("s", "2026-01-05", ieISIN, model.Sell, 1*model.QtyScale, 9000))
+	ds := UpcomingDeemedDisposals(part, 2025)
+	if len(ds) != 2 || ds[0].TradeID != "a" || ds[0].Qty != model.QtyScale || ds[0].Cost.Minor != 7000 {
+		t.Fatalf("after partial sale: %+v", ds)
+	}
+	if out := UpcomingDeemedDisposals(nil, 2026); out == nil || len(out) != 0 {
+		t.Fatal("no trades must give [], not nil")
+	}
 }

@@ -67,13 +67,24 @@ func fundKey(t model.Trade) string {
 	return t.Asset
 }
 
-// computeFunds handles ETF and fund disposals, distributions and deemed
-// disposals at the exit-tax rate. There is no annual exemption and no loss
-// relief for these.
-func computeFunds(res *Result, year int, recs []model.Record, trades []model.Trade, rules Rules, set model.Settings, dl map[string]Deadline) int64 {
-	rate, rateRule := exitRate(rules, set)
-	usedRate := false
+// fundLot is units from one purchase still held after FIFO matching.
+type fundLot struct {
+	t    model.Trade
+	qty  int64
+	cost int64
+}
 
+// fundSale is one sale matched FIFO against earlier purchases.
+type fundSale struct {
+	t         model.Trade
+	cost      int64
+	lots      []string
+	unmatched int64 // units sold with no purchase to match
+}
+
+// matchFunds matches every fund sale FIFO per ISIN (or asset name) across all
+// known trades. It returns the units still held, per fund, and each sale.
+func matchFunds(trades []model.Trade) (map[string][]*fundLot, []fundSale) {
 	var funds []model.Trade
 	for _, t := range trades {
 		if t.IsFund() {
@@ -81,55 +92,94 @@ func computeFunds(res *Result, year int, recs []model.Record, trades []model.Tra
 		}
 	}
 	sort.SliceStable(funds, func(i, j int) bool { return funds[i].Date < funds[j].Date })
-
-	type lot struct {
-		t    model.Trade
-		qty  int64
-		cost int64
-	}
-	pools := map[string][]*lot{}
-	var acquiredEU, acquiredUnknown []string
-
+	pools := map[string][]*fundLot{}
+	var sales []fundSale
 	for _, t := range funds {
 		key := fundKey(t)
 		if t.Side == model.Buy {
-			pools[key] = append(pools[key], &lot{t, t.Qty, t.Total.Minor})
-			if t.Year() == year {
-				switch dom := domicile(t.ISIN); {
-				case dom == "":
-					acquiredUnknown = append(acquiredUnknown, t.ID)
-				case dom != "IE":
-					acquiredEU = append(acquiredEU, t.ID)
-				}
-			}
+			pools[key] = append(pools[key], &fundLot{t, t.Qty, t.Total.Minor})
 			continue
 		}
-		remaining, cost := t.Qty, int64(0)
-		var lots []string
+		m := fundSale{t: t}
+		remaining := t.Qty
 		pool := pools[key]
 		for remaining > 0 && len(pool) > 0 {
 			l := pool[0]
 			take := min(remaining, l.qty)
 			part := l.cost * take / l.qty
-			cost += part
+			m.cost += part
 			l.cost -= part
 			l.qty -= take
 			remaining -= take
-			lots = append(lots, l.t.ID)
+			m.lots = append(m.lots, l.t.ID)
 			if l.qty == 0 {
 				pool = pool[1:]
 			}
 		}
 		pools[key] = pool
+		m.unmatched = remaining
+		sales = append(sales, m)
+	}
+	return pools, sales
+}
+
+// UpcomingDeemedDisposals returns, for each purchase of fund units still
+// held, its next 8-year anniversary falling after tax year afterYear. Held
+// means after every imported sale, so later sales already count.
+func UpcomingDeemedDisposals(trades []model.Trade, afterYear int) []DeemedDisposal {
+	pools, _ := matchFunds(trades)
+	out := []DeemedDisposal{}
+	for _, key := range sortedPoolKeys(pools) {
+		for _, l := range pools[key] {
+			if l.qty == 0 {
+				continue
+			}
+			for n := 1; ; n++ {
+				anniv := addYears(l.t.Date, deemedDisposalYears*n)
+				if yearOf(anniv) > afterYear {
+					out = append(out, DeemedDisposal{TradeID: l.t.ID, Asset: l.t.Asset, ISIN: l.t.ISIN,
+						Bought: l.t.Date, Date: anniv, Qty: l.qty, Cost: eur(l.cost)})
+					break
+				}
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Date < out[j].Date })
+	return out
+}
+
+// computeFunds handles ETF and fund disposals, distributions and deemed
+// disposals at the exit-tax rate. There is no annual exemption and no loss
+// relief for these.
+func computeFunds(res *Result, year int, recs []model.Record, trades []model.Trade, rules Rules, set model.Settings, dl map[string]Deadline) int64 {
+	rate, rateRule := exitRate(rules, set)
+	usedRate := false
+
+	pools, sales := matchFunds(trades)
+	var acquiredEU, acquiredUnknown []string
+	hasFunds := false
+	for _, t := range trades {
+		hasFunds = hasFunds || t.IsFund()
+		if t.IsFund() && t.Side == model.Buy && t.Year() == year {
+			switch dom := domicile(t.ISIN); {
+			case dom == "":
+				acquiredUnknown = append(acquiredUnknown, t.ID)
+			case dom != "IE":
+				acquiredEU = append(acquiredEU, t.ID)
+			}
+		}
+	}
+	for _, m := range sales {
+		t := m.t
 		if t.Year() != year {
 			continue
 		}
-		if remaining > 0 {
+		if m.unmatched > 0 {
 			res.Flags = append(res.Flags, Flag{ID: "fund.unmatched." + t.ID,
 				Message: fmt.Sprintf("Sold more %s on %s than taxfold has purchases for. Import the missing buys.", t.Asset, t.Date), Refs: []string{t.ID}})
 		}
 		res.FundDisposals = append(res.FundDisposals, FundDisposal{TradeID: t.ID, Date: t.Date, Asset: t.Asset, ISIN: t.ISIN,
-			Qty: t.Qty, Proceeds: t.Total, Cost: eur(cost), Gain: eur(t.Total.Minor - cost), Lots: lots})
+			Qty: t.Qty, Proceeds: t.Total, Cost: eur(m.cost), Gain: eur(t.Total.Minor - m.cost), Lots: m.lots})
 	}
 
 	// Deemed disposals: every 8th anniversary of units still held at that date.
@@ -211,7 +261,7 @@ func computeFunds(res *Result, year int, recs []model.Record, trades []model.Tra
 		res.Flags = append(res.Flags, Flag{ID: "fund.unknown-domicile",
 			Message: "Add the ISIN for funds bought this year. Where a fund is based decides whether you must file Form 11.", Refs: acquiredUnknown})
 	}
-	if usedRate || len(funds) > 0 {
+	if usedRate || hasFunds {
 		if set.ExitTaxRateBps > 0 {
 			res.Rules = append(res.Rules, rateRule)
 		}
