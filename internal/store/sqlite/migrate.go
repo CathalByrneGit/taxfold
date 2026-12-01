@@ -2,21 +2,14 @@ package sqlite
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"embed"
-	"encoding/hex"
-	"errors"
 	"fmt"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"time"
-
-	"github.com/CathalByrneGit/taxfold/internal/model"
 )
 
 //go:embed migrations/*.sql
@@ -98,121 +91,4 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	return nil
-}
-
-// importJSON copies a data.json written by the original JSON store into an
-// empty database in one transaction, then renames it data.json.migrated. The
-// file's SHA-256 is recorded in legacy_json in the same transaction, so if the
-// rename is interrupted the next open only finishes the rename.
-func importJSON(ctx context.Context, db *sql.DB, dir string, now func() time.Time) error {
-	path := filepath.Join(dir, "data.json")
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("migrate data.json: %w", err)
-	}
-	sum := sha256.Sum256(raw)
-	hash := hex.EncodeToString(sum[:])
-
-	var seen int
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM legacy_json WHERE sha256 = ?", hash).Scan(&seen); err != nil {
-		return err
-	}
-	if seen == 0 {
-		var n int
-		if err := db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM files) + (SELECT COUNT(*) FROM queue)
-			+ (SELECT COUNT(*) FROM history) + (SELECT COUNT(*) FROM settings)`).Scan(&n); err != nil {
-			return err
-		}
-		if n > 0 {
-			return fmt.Errorf("migrate data.json: %s already holds data; move data.json aside and reopen", FileName)
-		}
-		d, err := decodeLegacy(raw)
-		if err != nil {
-			return fmt.Errorf("migrate data.json: %w", err)
-		}
-		if err := copyLegacy(ctx, db, d, hash, now().UTC().Format(time.RFC3339)); err != nil {
-			return fmt.Errorf("migrate data.json: %w", err)
-		}
-	}
-	dst, err := freeName(path + ".migrated")
-	if err != nil {
-		return err
-	}
-	if err := os.Rename(path, dst); err != nil {
-		return fmt.Errorf("migrate data.json: copied, but could not rename it: %w", err)
-	}
-	return nil
-}
-
-func copyLegacy(ctx context.Context, db *sql.DB, d *legacyData, hash, at string) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	recsByFile := map[string][]model.Record{}
-	for _, r := range d.Records {
-		recsByFile[r.FileHash] = append(recsByFile[r.FileHash], r)
-	}
-	tradesByFile := map[string][]model.Trade{}
-	for _, t := range d.Trades {
-		tradesByFile[t.FileHash] = append(tradesByFile[t.FileHash], t)
-	}
-	files := d.Files
-	known := map[string]bool{}
-	for _, f := range files {
-		known[f.Hash] = true
-		if err := insertFile(ctx, tx, f, recsByFile[f.Hash], tradesByFile[f.Hash], f.ImportedAt); err != nil {
-			return fmt.Errorf("file %s: %w", f.Name, err)
-		}
-	}
-	for h := range recsByFile {
-		if !known[h] {
-			return fmt.Errorf("records refer to file %s, which is not in data.json", h)
-		}
-	}
-	for h := range tradesByFile {
-		if !known[h] {
-			return fmt.Errorf("trades refer to file %s, which is not in data.json", h)
-		}
-	}
-	for _, table := range []string{"queue", "history"} {
-		edits := d.Queue
-		if table == "history" {
-			edits = d.History
-		}
-		for _, e := range edits {
-			if _, err := tx.ExecContext(ctx, "INSERT INTO "+table+" (record_id, from_kind, to_kind, at) VALUES (?, ?, ?, ?)",
-				e.RecordID, string(e.From), string(e.To), e.At); err != nil {
-				return fmt.Errorf("%s edit for %s: %w", table, e.RecordID, err)
-			}
-		}
-	}
-	if err := saveSettings(ctx, tx, d.Settings); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO legacy_json (sha256, imported_at) VALUES (?, ?)", hash, at); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// freeName returns p, or p.2, p.3 ... if p exists, so nothing is overwritten.
-func freeName(p string) (string, error) {
-	for i := 1; i < 1000; i++ {
-		c := p
-		if i > 1 {
-			c = fmt.Sprintf("%s.%d", p, i)
-		}
-		if _, err := os.Stat(c); errors.Is(err, os.ErrNotExist) {
-			return c, nil
-		} else if err != nil {
-			return "", err
-		}
-	}
-	return "", fmt.Errorf("no free name for %s", p)
 }

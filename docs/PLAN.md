@@ -24,8 +24,7 @@ compute and report, from both the CLI and the web app.
   no loss relief, 8-year deemed disposal tasks, Form 11 when an EU (non-IE) fund is bought.
 - SQLite store (`taxfold.db`, pure Go `modernc.org/sqlite`) behind a `store.Store`
   interface, with numbered migrations, record version history, a conformance suite
-  for backends, and automatic migration of an existing `data.json` (kept as
-  `data.json.migrated`). The JSON store itself is gone.
+  for backends. The unreleased JSON store was removed without a migration.
 
 ### Handoff (2026-12-01, after the SQLite migration)
 

@@ -80,10 +80,3 @@ CREATE TABLE settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
-
--- data.json files already copied in, by SHA-256, so an interrupted
--- migration is finished rather than repeated.
-CREATE TABLE legacy_json (
-    sha256      TEXT PRIMARY KEY,
-    imported_at TEXT NOT NULL
-);

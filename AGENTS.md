@@ -32,9 +32,8 @@ add a rule here in the same change that fixes it.
   Before bumping a module, check its `go` directive does not raise ours:
   `curl -s https://proxy.golang.org/<module>/@v/<version>.mod | grep '^go '`.
 - Storage is SQLite (`internal/store/sqlite`, `taxfold.db` per profile) behind
-  the `store.Store` interface. The original JSON store was removed (user,
-  2026-12-01); only a read-only decoder (`sqlite/legacy.go`) remains, to
-  migrate old `data.json` profiles. Every backend must pass
+  the `store.Store` interface. The original JSON store was removed before
+  any release, with no migration path (user, 2026-12-01). Every backend must pass
   `internal/store/storetest`; new store behaviour gets a case there.
 - Commands:
   - `make build` builds `bin/taxfold`
@@ -157,11 +156,6 @@ to every later storage change:
 - Enums (`kind`, `side`, `class`) are TEXT validated in Go, not SQLite CHECKs
   (docbank rule: CHECK and UNIQUE only for permanent invariants). Money is
   INTEGER minor units plus a TEXT currency.
-- Import an existing `data.json` automatically on first open, keep the JSON
-  file as `data.json.migrated`, and test that round trip against
-  `testdata/legacy_data.json` (written by the last JSON-store binary). The JSON file's
-  SHA-256 goes in `legacy_json` in the same transaction, so an interrupted
-  rename is finished, not re-imported.
 - Rule suggestions (`ApplyRules`) refresh the latest `record_versions` row
   while its `kind_by` is not `user` or `profile`; only human corrections add a
   version, so `Record.Version` counts corrections.
