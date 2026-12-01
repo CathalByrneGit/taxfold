@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/taxfold/taxfold/internal/model"
-	"github.com/taxfold/taxfold/internal/money"
+	"github.com/CathalByrneGit/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/money"
 )
 
 func rec(id, inst, date string, minor int64, kind model.Kind) model.Record {

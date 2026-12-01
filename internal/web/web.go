@@ -17,11 +17,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/taxfold/taxfold/internal/app"
-	"github.com/taxfold/taxfold/internal/ingest"
-	"github.com/taxfold/taxfold/internal/juris/ie"
-	"github.com/taxfold/taxfold/internal/model"
-	"github.com/taxfold/taxfold/internal/report"
+	"github.com/CathalByrneGit/taxfold/internal/app"
+	"github.com/CathalByrneGit/taxfold/internal/ingest"
+	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
+	"github.com/CathalByrneGit/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/report"
 )
 
 //go:embed templates/*.html
@@ -53,7 +53,8 @@ func New(a *app.App) (*Server, error) {
 	}
 	s := &Server{a: a, token: hex.EncodeToString(b), tmpl: map[string]*template.Template{}}
 	for _, page := range []string{"dashboard", "records", "review", "import", "settings", "explain"} {
-		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templatesFS, "templates/layout.html", "templates/"+page+".html")
+		files := []string{"templates/layout.html", "templates/inspector.html", "templates/" + page + ".html"}
+		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templatesFS, files...)
 		if err != nil {
 			return nil, fmt.Errorf("template %s: %w", page, err)
 		}
@@ -141,15 +142,17 @@ func (s *Server) eq(t string) bool {
 }
 
 type page struct {
-	Title  string
-	Nav    string
-	Year   int
-	Years  []int
-	Notice string
-	Queued int
-	Error  string
-	Msg    string
-	Data   any
+	Title   string
+	Nav     string
+	Year    int
+	Years   []int
+	Notice  string
+	Queued  int
+	Error   string
+	Msg     string
+	Data    any
+	Sel     string           // selected item shown in the inspector
+	Inspect *app.Explanation // inspector content on the checklist
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, p page) {
@@ -180,6 +183,11 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		p.Error = err.Error()
 	}
+	if id := r.URL.Query().Get("fig"); id != "" && err == nil {
+		if ex, err := s.a.Explain(y, id); err == nil {
+			p.Sel, p.Inspect = id, ex
+		}
+	}
 	s.render(w, r, "dashboard", p)
 }
 
@@ -196,8 +204,13 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 	for _, e := range s.a.S.Queue() {
 		queued[e.RecordID] = e.To
 	}
-	s.render(w, r, "records", page{Title: "Records", Year: y, Data: map[string]any{
-		"Records": recs, "Kinds": model.Kinds, "Kind": kind, "Queued": queued, "Trades": tradesIn(s.a, y),
+	sel := r.URL.Query().Get("sel")
+	var selected any
+	if rec, ok := s.a.S.Record(sel); ok {
+		selected = rec
+	}
+	s.render(w, r, "records", page{Title: fmt.Sprintf("Records %d", y), Year: y, Sel: sel, Data: map[string]any{
+		"Records": recs, "Kinds": model.Kinds, "Kind": kind, "Queued": queued, "Trades": tradesIn(s.a, y), "Selected": selected,
 	}})
 }
 
@@ -224,7 +237,7 @@ func (s *Server) queueKind(w http.ResponseWriter, r *http.Request) {
 	if f := r.FormValue("filter"); f != "" {
 		back += "&kind=" + f
 	}
-	http.Redirect(w, r, back+"#"+r.FormValue("id"), http.StatusSeeOther)
+	http.Redirect(w, r, back+"&sel="+r.FormValue("id")+"#detail", http.StatusSeeOther)
 }
 
 func (s *Server) review(w http.ResponseWriter, r *http.Request) {

@@ -13,12 +13,12 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/taxfold/taxfold/internal/app"
-	"github.com/taxfold/taxfold/internal/ingest"
-	"github.com/taxfold/taxfold/internal/juris/ie"
-	"github.com/taxfold/taxfold/internal/model"
-	"github.com/taxfold/taxfold/internal/report"
-	"github.com/taxfold/taxfold/internal/web"
+	"github.com/CathalByrneGit/taxfold/internal/app"
+	"github.com/CathalByrneGit/taxfold/internal/ingest"
+	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
+	"github.com/CathalByrneGit/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/report"
+	"github.com/CathalByrneGit/taxfold/internal/web"
 )
 
 const version = "0.1.0-dev"

@@ -57,7 +57,7 @@ docs/                 User and contributor docs. docs/PLAN.md is the roadmap.
 testdata/             Synthetic fixtures and golden outputs only.
 ```
 
-The root holds only entry points, `go.mod`, `Makefile`, licence and tool config.
+The root holds only entry points, `go.mod`, `Makefile`, `LICENSE`, `NOTICE`, the README and tool config.
 Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
 
 ## Design invariants
@@ -89,8 +89,24 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
 9. **Agent-native.** Every CLI command supports `--json` with a stable schema.
    Agents and humans use the same commands.
 10. **The web app is local-only.** It binds to 127.0.0.1, requires the random
-    token printed at startup, and calls the same packages as the CLI. No
-    business logic in handlers or templates.
+    token printed at startup, and calls the same packages as the CLI
+    (`internal/app`). No business logic in handlers or templates. Every new
+    feature gets a CLI command and a web route alongside its UI, both calling
+    the same `internal/app` function.
+    - Layout follows docbank: left sidebar (`--nav-width` 232px), 56px top bar,
+      workspace, and a right inspector (`--inspector-width`) that shows the
+      selected figure or record. Pages with nothing to inspect use
+      `.workspace.no-inspector`.
+    - Colours and type follow kit-ui's DESIGN.md: cool-grey neutrals, one blue
+      accent, borders not shadows, toned callouts from the 9% / 30% / 72% mix,
+      13px base that grows on touch. Use the CSS variables in `layout.html`;
+      no hex colours elsewhere.
+    - The CSP forbids inline scripts, so pages must work without JavaScript.
+      Forms submit with a visible button, never `onchange`.
+    - UI text is plain English for someone doing their own taxes. Buttons say
+      what they do ("Queue change", "Apply all").
+    - PRs that change a page include a screenshot of the real page with
+      synthetic data (headless Chrome is fine).
 11. **Bank formats are unverified until proven.** Source profiles are built
     from public descriptions of each export. Mark a profile `Verified: false`
     until someone confirms it against a real export (shape only, never commit
@@ -130,6 +146,24 @@ taken from Revenue guidance where one exists.
 - Logs must never print full IBANs, PPSNs or card numbers. Use `model.Redact`.
 - If a user asks you to run taxfold on their real files, keep the files
   read-only, write output outside the repo, and delete temporary copies after.
+
+## Conventions
+
+- Format with `gofmt`; `make check` must pass before committing.
+- Return errors with context: `fmt.Errorf("import %s: %w", name, err)`. Do not
+  panic in request paths.
+- Table-driven tests. Every threshold (exemption, Form 11 limits) is tested
+  below, on and above its boundary.
+- Golden files (`testdata/*.golden`) change only on purpose; say why in the commit.
+- Don't document unbuilt features as if they exist. AGENTS.md and docs/PLAN.md
+  describe intent; README and docs/formats.md describe what ships.
+
+## Licence and dependencies
+
+- taxfold is Apache 2.0 (`LICENSE`, `NOTICE`), like docbank and Kishtin.
+- Standard library first. Ask before adding any module and explain what it
+  replaces. Only licences compatible with Apache 2.0 (MIT, BSD, ISC, Apache
+  2.0); never GPL or AGPL. Record any new dependency in `NOTICE`.
 
 ## Git rules
 

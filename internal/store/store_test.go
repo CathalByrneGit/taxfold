@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/taxfold/taxfold/internal/classify"
-	"github.com/taxfold/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/classify"
+	"github.com/CathalByrneGit/taxfold/internal/model"
 )
 
 func fixture(t *testing.T, name string) []byte {

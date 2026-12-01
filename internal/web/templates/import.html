@@ -1,19 +1,22 @@
 {{define "content"}}
-<h1>Import</h1>
-<div class="card">
+<div class="workspace no-inspector"><main class="browser">
+{{if .Msg}}<div class="callout ok">{{.Msg}}</div>{{end}}
+{{if .Error}}<div class="callout bad">{{.Error}}</div>{{end}}
+<section class="section">
 <form method="post" action="/import" enctype="multipart/form-data">
-  <p><input type="file" name="files" accept=".csv,text/csv" multiple required></p>
-  <p class="small">Format <select name="profile"><option value="">detect automatically</option>{{range .Data.Profiles}}<option value="{{.Name}}">{{.Name}} ({{.Institution}})</option>{{end}}</select></p>
-  <button>Import</button>
+  <div class="form-row"><label>Statement files (CSV)</label><input type="file" name="files" accept=".csv,text/csv" multiple required></div>
+  <div class="form-row"><label>Format</label><select name="profile"><option value="">Detect automatically</option>{{range .Data.Profiles}}<option value="{{.Name}}">{{.Name}} ({{.Institution}})</option>{{end}}</select></div>
+  <div style="margin-top:12px"><button class="btn primary">Import</button> <span class="small muted">Files stay on this computer. Importing the same file twice changes nothing.</span></div>
 </form>
-<p class="small muted">Files stay on this computer. Importing the same file twice changes nothing.</p>
-</div>
-<h2>Supported formats</h2>
-<div class="card small"><table><tr><th>Format</th><th>Institution</th><th>Status</th><th>Notes</th></tr>
-{{range .Data.Profiles}}<tr><td><code>{{.Name}}</code></td><td>{{.Institution}}</td><td>{{if .Verified}}verified{{else}}<span class="pill queued">unverified</span>{{end}}</td><td>{{.Notes}}</td></tr>{{end}}
-</table></div>
-<h2>Imported files</h2>
-<div class="card small"><table><tr><th>File</th><th>Format</th><th class="num">Records</th><th class="num">Trades</th><th>Imported</th></tr>
+</section>
+<section class="section"><div class="section-head"><h2>Imported files</h2></div>
+<table><thead><tr><th>File</th><th>Format</th><th class="num">Records</th><th class="num">Trades</th><th>Imported</th></tr></thead><tbody>
 {{range .Data.Files}}<tr><td>{{.Name}}</td><td>{{.Profile}}</td><td class="num">{{.Records}}</td><td class="num">{{.Trades}}</td><td>{{.ImportedAt}}</td></tr>{{else}}<tr><td colspan="5" class="muted">None yet.</td></tr>{{end}}
-</table></div>
+</tbody></table></section>
+<section class="section"><div class="section-head"><h2>Supported formats</h2></div>
+<table><thead><tr><th>Format</th><th>Institution</th><th>Status</th><th>Notes</th></tr></thead><tbody>
+{{range .Data.Profiles}}<tr><td class="mono">{{.Name}}</td><td>{{.Institution}}</td><td>{{if .Verified}}<span class="chip">verified</span>{{else}}<span class="chip warn">unverified</span>{{end}}</td><td class="small">{{.Notes}}</td></tr>{{end}}
+</tbody></table></section>
+<p class="notice">{{.Notice}}</p>
+</main></div>
 {{end}}

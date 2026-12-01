@@ -1,14 +1,8 @@
 {{define "content"}}
-{{with .Data}}
-<h1>{{.Figure.Label}}</h1>
-<div class="card"><p style="font-size:1.4rem;margin:.2rem 0">{{.Figure.Amount}}</p>
-<p class="small muted"><code>{{.Figure.ID}}</code>{{if .Figure.Form}} · {{.Figure.Form}}{{end}}</p>{{if .Figure.Note}}<p>{{.Figure.Note}}</p>{{end}}</div>
-{{if .Records}}<h2>Records</h2><div class="card"><table><tr><th>Date</th><th>Institution</th><th>Description</th><th class="num">Amount</th><th>Row</th></tr>
-{{range .Records}}<tr><td>{{.Date}}</td><td>{{.Institution}}</td><td>{{.Description}}</td><td class="num">{{.Amount}}</td><td class="small muted">{{.Row}}</td></tr>{{end}}</table></div>{{end}}
-{{if .Trades}}<h2>Trades</h2><div class="card"><table><tr><th>Date</th><th>Side</th><th>Asset</th><th class="num">Quantity</th><th class="num">Total</th></tr>
-{{range .Trades}}<tr><td>{{.Date}}</td><td>{{.Side}}</td><td>{{.Asset}}</td><td class="num">{{qty .Qty}}</td><td class="num">{{.Total}}</td></tr>{{end}}</table></div>{{end}}
-{{if .Files}}<h2>From files</h2><div class="card small"><table>{{range .Files}}<tr><td>{{.Name}}</td><td>{{.Profile}}</td><td class="muted"><code>{{printf "%.12s" .Hash}}…</code></td><td>{{.ImportedAt}}</td></tr>{{end}}</table></div>{{end}}
-{{if .Rules}}<h2>Rules</h2><div class="card small"><table>{{range .Rules}}<tr><td>{{.Label}}</td><td class="num">{{rule .}}</td><td><a href="{{.Source}}" rel="noreferrer" target="_blank">Source</a></td></tr>{{end}}</table></div>{{end}}
-{{end}}
-<p class="small"><a href="/?year={{.Year}}">Back to checklist</a></p>
+<div class="workspace no-inspector"><main class="browser">
+{{if .Error}}<div class="callout bad">{{.Error}}</div>{{end}}
+{{with .Data}}<div style="max-width:720px">{{template "inspector" .}}</div>{{end}}
+<p class="small" style="margin-top:24px"><a href="/?year={{.Year}}">← Back to checklist</a></p>
+<p class="notice">{{.Notice}}</p>
+</main></div>
 {{end}}

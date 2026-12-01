@@ -1,0 +1,15 @@
+{{define "inspector"}}
+<div class="small muted mono">{{.Figure.ID}}</div>
+<h2>{{.Figure.Label}}</h2>
+<div class="big">{{.Figure.Amount}}</div>
+{{if .Figure.Form}}<span class="chip">{{.Figure.Form}}</span>{{end}}
+{{if .Figure.Note}}<p class="muted">{{.Figure.Note}}</p>{{end}}
+{{if .Records}}<h3>Records ({{len .Records}})</h3>
+<table><tbody>{{range .Records}}<tr><td>{{.Date}}<div class="small muted">{{.Institution}} · {{.Description}}</div></td><td class="num">{{.Amount}}</td></tr>{{end}}</tbody></table>{{end}}
+{{if .Trades}}<h3>Trades ({{len .Trades}})</h3>
+<table><tbody>{{range .Trades}}<tr><td>{{.Date}}<div class="small muted">{{.Side}} {{qty .Qty}} {{.Asset}}</div></td><td class="num">{{.Total}}</td></tr>{{end}}</tbody></table>{{end}}
+{{if .Files}}<h3>From files</h3>
+<dl>{{range .Files}}<dt>{{.Name}}</dt><dd class="mono small">{{printf "%.12s" .Hash}}…</dd>{{end}}</dl>{{end}}
+{{if .Rules}}<h3>Rules</h3>
+<dl>{{range .Rules}}<dt>{{rule .}}</dt><dd>{{.Label}} · <a href="{{.Source}}" target="_blank" rel="noreferrer">source</a></dd>{{end}}</dl>{{end}}
+{{end}}

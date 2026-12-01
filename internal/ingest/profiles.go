@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/taxfold/taxfold/internal/model"
-	"github.com/taxfold/taxfold/internal/money"
+	"github.com/CathalByrneGit/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/money"
 )
 
 // draft is a parsed row before IDs are assigned.

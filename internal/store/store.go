@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/taxfold/taxfold/internal/ingest"
-	"github.com/taxfold/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/ingest"
+	"github.com/CathalByrneGit/taxfold/internal/model"
 )
 
 const schemaVersion = 1

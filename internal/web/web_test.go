@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/taxfold/taxfold/internal/app"
+	"github.com/CathalByrneGit/taxfold/internal/app"
 )
 
 func setup(t *testing.T) (*Server, http.Handler) {

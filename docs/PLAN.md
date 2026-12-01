@@ -2,7 +2,7 @@
 
 Status: **approved 2026-12-01.** Decisions:
 
-- Name: taxfold. GitHub owner still to be chosen; nothing pushed yet.
+- Name: taxfold, at github.com/CathalByrneGit/taxfold. Apache 2.0, following Kishtin.
 - Interfaces: CLI plus a local web app (docbank-style). TUI later.
 - First sources: Revolut, Raisin, bunq, and Irish banks (AIB, Bank of Ireland, PTSB).
 - Scope: PAYE plus investments first (Form 12 + CG1), designed to grow to Form 11.
@@ -78,9 +78,8 @@ type Jurisdiction interface {
 | 7 | Review queue + Bubble Tea TUI | Queue, review, apply edits in one session |
 | 8 | `taxfold mcp` for agents | An agent can import, compute and explain via MCP |
 
-## Open questions for you
+## Later options
 
-1. **Name and module path.** Working name `taxfold`, module `github.com/taxfold/taxfold`. What GitHub owner/repo should it live under?
-2. **Interface.** CLI + TUI (moneyflow-style), or do you also want a local web UI (docbank-style) early?
-3. **First sources.** I've assumed bunq, Revolut, Raisin, Degiro and one crypto exchange. Which ones do you actually use?
-4. **Scope of year one.** PAYE individual with investments (Form 12 + CG1) only, or also self-employed (Form 11) from the start?
+- Move the web app to Svelte with kit-ui (as in docbank and Kishtin) once a
+  Node toolchain is available in development; the CSS variables already use
+  kit-ui's token names and values.

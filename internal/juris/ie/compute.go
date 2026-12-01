@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/taxfold/taxfold/internal/model"
-	"github.com/taxfold/taxfold/internal/money"
+	"github.com/CathalByrneGit/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/money"
 )
 
 // Notice appears on every output.

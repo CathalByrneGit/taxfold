@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/taxfold/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/model"
 )
 
 func load(t *testing.T, name string) []byte {

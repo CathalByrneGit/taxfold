@@ -7,8 +7,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/taxfold/taxfold/internal/juris/ie"
-	"github.com/taxfold/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
+	"github.com/CathalByrneGit/taxfold/internal/model"
 )
 
 // JSON writes the result with a stable schema.

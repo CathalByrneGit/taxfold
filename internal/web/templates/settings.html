@@ -1,19 +1,25 @@
 {{define "content"}}
-<h1>Settings</h1>
-<form method="post" action="/settings" class="card">
-  <p><label><input type="checkbox" name="paye" {{if .Data.Settings.PAYE}}checked{{end}}> I'm a PAYE employee or pensioner</label></p>
-  <p>Marginal income tax rate
-    <select name="marginal">
-      <option value="0" {{if eq .Data.Settings.MarginalRateBps 0}}selected{{end}}>not set</option>
+<div class="workspace no-inspector"><main class="browser">
+{{if .Msg}}<div class="callout ok">{{.Msg}}</div>{{end}}
+<form method="post" action="/settings">
+<section class="section"><div class="section-head"><h2>About you</h2></div>
+  <div class="form-row"><label for="paye">I'm a PAYE employee or pensioner</label><input id="paye" type="checkbox" name="paye" {{if .Data.Settings.PAYE}}checked{{end}}></div>
+  <div class="form-row"><label for="marginal">Marginal income tax rate</label>
+    <select id="marginal" name="marginal">
+      <option value="0" {{if eq .Data.Settings.MarginalRateBps 0}}selected{{end}}>Not set</option>
       <option value="20" {{if eq .Data.Settings.MarginalRateBps 2000}}selected{{end}}>20%</option>
       <option value="40" {{if eq .Data.Settings.MarginalRateBps 4000}}selected{{end}}>40%</option>
-    </select></p>
-  {{if .Data.Institutions}}<h2>Does each institution deduct DIRT from your interest?</h2>
-  <table>{{range .Data.Institutions}}<tr><td>{{.Name}}</td><td><select name="dirt:{{.Name}}">
-    <option value="unknown" {{if eq .Value "unknown"}}selected{{end}}>not sure{{if .AssumeDIRT}} (assumed deducted: Irish bank){{end}}</option>
-    <option value="yes" {{if eq .Value "yes"}}selected{{end}}>yes, deducted</option>
-    <option value="no" {{if eq .Value "no"}}selected{{end}}>no, I declare it</option></select></td></tr>{{end}}</table>
-  <p class="small muted">Irish banks normally deduct DIRT. If you're not sure, taxfold treats interest as untaxed so the estimate errs on the safe side.</p>{{end}}
-  <button>Save</button>
+    </select></div>
+</section>
+{{if .Data.Institutions}}<section class="section"><div class="section-head"><h2>Does each institution deduct DIRT from your interest?</h2></div>
+  {{range .Data.Institutions}}<div class="form-row"><label>{{.Name}}</label><select name="dirt:{{.Name}}" aria-label="DIRT at {{.Name}}">
+    <option value="unknown" {{if eq .Value "unknown"}}selected{{end}}>Not sure{{if .AssumeDIRT}} (assumed deducted: Irish bank){{end}}</option>
+    <option value="yes" {{if eq .Value "yes"}}selected{{end}}>Yes, deducted</option>
+    <option value="no" {{if eq .Value "no"}}selected{{end}}>No, I declare it</option></select></div>{{end}}
+  <p class="small muted">Irish banks normally deduct DIRT. If you're not sure, taxfold treats interest as untaxed so the estimate errs on the safe side.</p>
+</section>{{end}}
+<button class="btn primary">Save</button>
 </form>
+<p class="notice">{{.Notice}}</p>
+</main></div>
 {{end}}

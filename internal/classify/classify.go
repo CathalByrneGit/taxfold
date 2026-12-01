@@ -5,7 +5,7 @@ package classify
 import (
 	"strings"
 
-	"github.com/taxfold/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/model"
 )
 
 // Rule matches a lower-cased description substring and an amount sign.

@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/taxfold/taxfold/internal/classify"
-	"github.com/taxfold/taxfold/internal/juris/ie"
-	"github.com/taxfold/taxfold/internal/model"
-	"github.com/taxfold/taxfold/internal/store"
+	"github.com/CathalByrneGit/taxfold/internal/classify"
+	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
+	"github.com/CathalByrneGit/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/store"
 )
 
 // App wraps a store.
