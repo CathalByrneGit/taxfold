@@ -13,11 +13,11 @@ import (
 )
 
 // App wraps a store.
-type App struct{ S *store.Store }
+type App struct{ S store.Store }
 
 // Open opens the store at dir.
 func Open(dir string) (*App, error) {
-	s, err := store.Open(dir)
+	s, err := store.OpenJSON(dir)
 	if err != nil {
 		return nil, err
 	}
