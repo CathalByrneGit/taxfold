@@ -25,8 +25,10 @@ compute and report, from both the CLI and the web app.
 - SQLite store (`taxfold.db`, pure Go `modernc.org/sqlite`) behind a `store.Store`
   interface, with numbered migrations, record version history, a conformance suite
   for backends. The unreleased JSON store was removed without a migration.
-- `taxfold mcp` (AI step A1): MCP over stdio, 11 tools (9 read, plus import and
+- `taxfold mcp` (AI step A1): MCP over stdio, 13 tools (11 read, plus import and
   queue a kind change); agents cannot apply, discard or change settings.
+- Completeness checks (`taxfold check`, Checks page, `run_checks`) and a deadlines
+  calendar with `.ics` export (`taxfold deadlines`, Deadlines page, `list_deadlines`).
 
 ### Handoff (2026-12-01, after the SQLite migration)
 
@@ -42,8 +44,11 @@ State:
   official-SDK client check was not run (installing the Python `mcp` package
   was blocked in that session).
 
-First task for the next session: analytics 2 and 3 from the plan below
-(completeness checks, deadlines calendar).
+- Analytics 2 (completeness, without balances) and 3 (deadlines calendar) are
+  also on that branch, with screenshots in docs/screenshots.
+
+First task for the next session: A2, declarative source profiles (plan below),
+or the running-balance check if the person prefers.
 
 ### Next
 
@@ -53,8 +58,8 @@ First task for the next session: analytics 2 and 3 from the plan below
 5. XLSX ingest (stdlib `archive/zip` + `encoding/xml`), then text PDFs (Employment Detail Summary).
 6. FX conversion with cached ECB reference rates recorded as evidence.
 7. Form 11 scope: rental income, self-employment, preliminary tax.
-8. AI and analytics: see the next section. A1 (`taxfold mcp`) is done; next are
-   analytics 2 and 3.
+8. AI and analytics: see the next section. A1 (`taxfold mcp`) and analytics 2
+   and 3 are done; next is A2 (declarative profiles).
 
 ## AI and analytics plan (agreed 2026-12-01)
 
@@ -91,9 +96,10 @@ it is also an MCP tool.
 
 1. Tax planning: unused CGT exemption and which sales would use it; selling by
    30 November vs in December (payment date); when the 4-week rule bites.
-2. Completeness checks: missing statement months, running-balance gaps,
-   transfers between own accounts with only one side imported.
-3. Deadlines calendar, including future 8-year deemed disposals; `.ics` export.
+2. Completeness checks (**done**, except balances): late starts, early stops,
+   month gaps and one-sided transfers. Still to do: running-balance gaps, which
+   need `Record.Balance` kept at import (model, profiles and a schema migration).
+3. Deadlines calendar, including future 8-year deemed disposals; `.ics` export (**done**).
 4. Year over year: interest, dividends, gains and fees per institution;
    effective interest rate per account and the DIRT it costs.
 5. Unrealised position: cost basis and holding period per asset, with values

@@ -20,6 +20,13 @@ by when. It runs on your own computer. Ireland is the first country supported.
 4. **Report** a checklist with deadlines, the figures for each form, and a list
    of anything that needs your decision. `explain` traces any figure back to the
    exact rows and the sourced rule behind it.
+5. **Check** that nothing is missing: statements that start late or stop early,
+   months with no records, and transfers between your own accounts where only
+   one side was imported. Accounts with too few records to judge are shown as
+   not checked.
+6. **Plan** with a deadlines calendar: every filing and payment date, plus the
+   8-year deemed disposal of fund units you still hold, years ahead. Export it
+   to your calendar app as an `.ics` file.
 
 It never files anything with Revenue and never logs in to ROS or myAccount.
 
@@ -31,6 +38,8 @@ make build
 ./bin/taxfold settings --marginal 40 --dirt Revolut=yes --exit-rate 35
 ./bin/taxfold report --year 2026
 ./bin/taxfold explain interest.untaxed --year 2026
+./bin/taxfold check --year 2026         # anything missing?
+./bin/taxfold deadlines --ics > taxfold.ics
 ./bin/taxfold serve            # local web app, opens on 127.0.0.1
 ```
 

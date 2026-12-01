@@ -69,6 +69,7 @@ internal/store/       Store interface and shared types.
 internal/store/sqlite SQLite backend (default) and its numbered migrations.
 internal/store/storetest  Conformance suite every backend must pass.
 internal/classify/    Keyword rules that suggest a Kind for each record.
+internal/checks/      Completeness checks (coverage, month gaps, one-sided transfers). Data checks, not tax rules.
 internal/juris/ie/    Ireland: rules by tax year, CGT, DIRT, dividends, checklist.
 internal/report/      Markdown and JSON rendering of a computed result.
 internal/web/         Local web app (net/http + embedded html/template).
