@@ -53,8 +53,8 @@ State:
 
 - A2 (mappings) is on the same branch too.
 
-First task for the next session: ask the person to decide invariant #8 (opt-in
-model calls, local by default) before A3. Without it, candidates are the
+First task for the next session: A3 (model-proposed mappings). Invariant #8
+now allows opt-in model calls, local by default. Other candidates are the
 running-balance check, XLSX ingest, or moving built-in cash profiles onto their
 mapping twins.
 
@@ -67,7 +67,7 @@ mapping twins.
 6. FX conversion with cached ECB reference rates recorded as evidence.
 7. Form 11 scope: rental income, self-employment, preliminary tax.
 8. AI and analytics: see the next section. A1 (`taxfold mcp`), A2 (mappings)
-   and analytics 2 and 3 are done; A3 needs the invariant #8 decision first.
+   and analytics 2 and 3 are done; A3 is next (invariant #8 now allows it).
 
 ## AI and analytics plan (agreed 2026-12-01)
 
@@ -82,7 +82,7 @@ flag. It never becomes a tax figure or an applied change. Invariants #2
 |---|------|---------|-----------|
 | A1 (**done**) | `taxfold mcp`: MCP server over stdio. Read tools (years, report, explain, records, files, profiles, settings, review queue) and two write tools (import a file, queue a kind change). No apply, discard or settings tools: those stay with the person. | None: the model lives in the client | An MCP client can import fixtures, compute, explain and queue a change; tests drive the protocol |
 | A2 (**done**) | Declarative source profiles: a JSON mapping (columns, date format, sign convention, institution) usable instead of Go code, saved per header signature, `Verified: false` | None | A hand-written mapping imports a fixture to the same records as its Go profile |
-| A3 | Model-proposed mappings for unrecognised files. Redacted headers and a few rows go to a model, which returns an A2 mapping. taxfold parses with it and checks: running balances, every row used, sane dates. The person confirms once, then no model is needed for that layout. | Opt-in (needs the #8 change below) | A wrong mapping is caught by reconciliation in tests (fake model) |
+| A3 | Model-proposed mappings for unrecognised files. Redacted headers and a few rows go to a model, which returns an A2 mapping. taxfold parses with it and checks: running balances, every row used, sane dates. The person confirms once, then no model is needed for that layout. | Opt-in (allowed by #8 since 2026-12-01) | A wrong mapping is caught by reconciliation in tests (fake model) |
 | A4 | Vision model for scanned PDFs: table rows with page + bounding box as evidence, stored as a derived file linked to the PDF's hash, marked "extracted by <model>", checked against statement totals. Text PDFs get a plain parser first (Next #5). | Opt-in | Extracted rows reconcile with a synthetic statement's totals |
 | A5 | Model suggestions for leftover `unknown` records, as `KindBy: "llm:<model>"` entries in the review queue only | Opt-in | Suggestions never apply without `review apply` |
 
@@ -90,8 +90,8 @@ flag. It never becomes a tax figure or an applied change. Invariants #2
 (Ollama or llama.cpp, the default) and an opt-in cloud backend. Each call
 shows what will be sent, redacts IBANs, PPSNs and card numbers with
 `model.Redact`, and records the model name and a prompt hash as evidence.
-Before A3, AGENTS.md invariant #8 must change to allow "opt-in model calls,
-local by default". That is the user's decision; A1 and A2 need no change.
+AGENTS.md invariant #8 was changed on 2026-12-01 (user's decision) to allow
+opt-in model calls, local by default, under the conditions listed there.
 
 **MCP privacy note:** `taxfold mcp` sends tool results to whichever model the
 client uses, which may be a cloud model. Account numbers are already redacted
@@ -120,7 +120,7 @@ it is also an MCP tool.
 1. A1 `taxfold mcp`.
 2. Analytics 2 and 3 (completeness, deadlines calendar).
 3. A2 declarative profiles.
-4. A3 model-proposed mappings, after the #8 decision.
+4. A3 model-proposed mappings (#8 decided 2026-12-01).
 5. A4 vision model for PDFs, after the text-PDF parser.
 
 ## Goal

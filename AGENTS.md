@@ -107,9 +107,20 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
 7. **Unknown is a valid answer.** If the engine cannot classify a row or is
    unsure a rule applies (e.g. whether a crowdfunding loan loss is a
    "debt on a security"), it flags the item for a human. It never guesses.
-8. **Local-first.** No network calls except optional, explicit FX-rate fetches
-   (ECB reference rates), which are cached and recorded as evidence. No
-   telemetry.
+8. **Local-first.** Nothing leaves the machine except two kinds of call, both
+   optional and switched on by the person. No telemetry, ever.
+   - **FX rates**: ECB reference-rate fetches, cached and recorded as evidence.
+   - **Model calls** (AI plan A3 to A5; approved by the user 2026-12-01). Off
+     by default, enabled per profile in settings. A local model (Ollama or
+     llama.cpp on 127.0.0.1) is the default; a cloud model needs its own,
+     separate opt-in naming the provider. Before each call taxfold shows what
+     will be sent. It sends the fewest rows needed, redacts IBANs, PPSNs and
+     card numbers with `model.Redact`, and records the model, endpoint and a
+     SHA-256 of the prompt as evidence. A model's output is only ever a
+     proposal (a mapping, a queued suggestion, a flag) that deterministic code
+     checks; never a figure, never an applied change (#2, #6, #7). Tests use a
+     fake model and make no network calls. Providers use `net/http` from the
+     standard library; an SDK module still needs approval.
 9. **Agent-native.** Every CLI command supports `--json` with a stable schema.
    Agents and humans use the same commands. Lists are `[]`, never `null`.
 10. **The web app is local-only.** It binds to 127.0.0.1, requires the random
@@ -256,6 +267,8 @@ taken from Revenue guidance where one exists.
 - Use floats for money.
 - Hard-code a rate, threshold or deadline in calculation code.
 - Submit, upload or send anything to a tax authority.
+- Call a model without the person's opt-in, send it unredacted identifiers, or
+  let its output become a figure or an applied change.
 - Auto-claim a relief or loss the rules mark as uncertain.
 - Commit real personal data or leave real-data copies behind.
 - Commit to `main`, force-push, or merge PRs.
