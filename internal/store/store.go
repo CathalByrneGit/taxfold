@@ -1,7 +1,6 @@
 // Package store defines how a profile's imported files, records, trades,
-// queued edits and settings are kept. Two backends implement Store: SQLite
-// (internal/store/sqlite, the default) and JSON (this package, the reference
-// implementation). Both must pass internal/store/storetest.
+// queued edits and settings are kept. The backend is SQLite
+// (internal/store/sqlite); any backend must pass internal/store/storetest.
 //
 // Invariants (AGENTS.md #5, #6): imported files are kept by SHA-256 and never
 // modified; importing the same file twice is a no-op; user edits are queued and

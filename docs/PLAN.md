@@ -14,7 +14,7 @@ compute and report, from both the CLI and the web app.
 ### Delivered (2026-12-01)
 
 - Import with profiles for Revolut, bunq, Raisin, AIB, BOI, PTSB, plus generic and trades templates.
-- Idempotent, content-addressed JSON store; queued edits with history.
+- Idempotent, content-addressed store; queued edits with history.
 - Ireland 2026 and 2027 rule tables, each value sourced.
 - Interest (DIRT at source vs untaxed), Irish and foreign dividends, Form 12 vs Form 11 test.
 - CGT: FIFO, exemption, loss carry-forward, payment periods, 4-week rule flagged (not applied).
@@ -23,9 +23,9 @@ compute and report, from both the CLI and the web app.
 - Funds and ETFs: exit tax by year (38% 2026, 35% 2027) with a settings override, distributions,
   no loss relief, 8-year deemed disposal tasks, Form 11 when an EU (non-IE) fund is bought.
 - SQLite store (`taxfold.db`, pure Go `modernc.org/sqlite`) behind a `store.Store`
-  interface, with numbered migrations, record version history, a shared conformance
-  suite run against SQLite and the JSON reference store, and automatic migration of
-  an existing `data.json` (kept as `data.json.migrated`).
+  interface, with numbered migrations, record version history, a conformance suite
+  for backends, and automatic migration of an existing `data.json` (kept as
+  `data.json.migrated`). The JSON store itself is gone.
 
 ### Handoff (2026-12-01, after the SQLite migration)
 

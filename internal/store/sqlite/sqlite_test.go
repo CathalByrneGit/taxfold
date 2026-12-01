@@ -1,10 +1,12 @@
 package sqlite
 
 import (
+	"bytes"
 	"database/sql"
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
@@ -26,97 +28,88 @@ func TestSQLiteConformance(t *testing.T) {
 	storetest.Run(t, open)
 }
 
-// TestMatchesJSON feeds both backends the same operations and compares
-// everything except import timestamps.
-func TestMatchesJSON(t *testing.T) {
-	js, err := store.OpenJSON(t.TempDir())
+// legacyProfile puts testdata/legacy_data.json (written by the original
+// JSON store: 7 files, an applied edit, a pending edit, custom settings)
+// into a new profile directory and returns the directory and the raw file.
+func legacyProfile(t *testing.T) (string, []byte) {
+	t.Helper()
+	raw := storetest.Fixture(t, "legacy_data.json")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "data.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir, raw
+}
+
+// wantLegacy is what the migrated store must hold: the file's contents with
+// records and trades in the store's date-then-ID order.
+func wantLegacy(t *testing.T, raw []byte) storetest.Snapshot {
+	t.Helper()
+	d, err := decodeLegacy(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sq := open(t, t.TempDir())
-	defer sq.Close()
-	storetest.Populate(t, js)
-	storetest.Populate(t, sq)
-	a, b := storetest.Take(js), storetest.Take(sq)
-	for _, s := range []*storetest.Snapshot{&a, &b} {
-		for i := range s.Files {
-			s.Files[i].ImportedAt = ""
+	sort.SliceStable(d.Records, func(i, j int) bool {
+		if d.Records[i].Date != d.Records[j].Date {
+			return d.Records[i].Date < d.Records[j].Date
 		}
-		for i := range s.Queue {
-			s.Queue[i].At = ""
+		return d.Records[i].ID < d.Records[j].ID
+	})
+	sort.SliceStable(d.Trades, func(i, j int) bool {
+		if d.Trades[i].Date != d.Trades[j].Date {
+			return d.Trades[i].Date < d.Trades[j].Date
 		}
-		for i := range s.History {
-			s.History[i].At = ""
-		}
-	}
-	if !reflect.DeepEqual(a, b) {
-		t.Fatalf("backends differ\njson   %+v\nsqlite %+v", a, b)
-	}
+		return d.Trades[i].ID < d.Trades[j].ID
+	})
+	return storetest.Snapshot{Files: d.Files, Records: d.Records, Trades: d.Trades, Queue: d.Queue, History: d.History, Settings: d.Settings}
 }
 
 func TestMigratesJSON(t *testing.T) {
-	dir := t.TempDir()
-	js, err := store.OpenJSON(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	storetest.Populate(t, js)
-	want := storetest.Take(js)
-	if len(want.Queue) == 0 || len(want.History) == 0 || len(want.Trades) == 0 {
-		t.Fatalf("fixture snapshot too thin: %+v", want)
+	dir, raw := legacyProfile(t)
+	want := wantLegacy(t, raw)
+	if len(want.Files) != 7 || len(want.Records) != 17 || len(want.Trades) != 10 || len(want.Queue) != 1 || len(want.History) != 1 {
+		t.Fatalf("fixture changed: %d files, %d records, %d trades, %d queued, %d applied",
+			len(want.Files), len(want.Records), len(want.Trades), len(want.Queue), len(want.History))
 	}
 
 	s := open(t, dir)
-	if got := storetest.Take(s); !reflect.DeepEqual(got, want) {
+	got := storetest.Take(s)
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("migrated data differs\nwant %+v\ngot  %+v", want, got)
+	}
+	if got.Settings.MarginalRateBps != 4000 || got.Settings.ExitTaxRateBps != 3500 || got.Settings.DIRTAtSource["AIB"] != model.Yes {
+		t.Fatalf("settings = %+v", got.Settings)
+	}
+	edited, ok := s.Record(got.History[0].RecordID)
+	if !ok || edited.Version != 2 || edited.KindBy != "user" || edited.Kind != got.History[0].To {
+		t.Fatalf("applied edit not carried over: %+v", edited)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "data.json")); !os.IsNotExist(err) {
 		t.Fatalf("data.json should be renamed, stat err = %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "data.json.migrated")); err != nil {
-		t.Fatalf("data.json.migrated missing: %v", err)
+	kept, err := os.ReadFile(filepath.Join(dir, "data.json.migrated"))
+	if err != nil || !bytes.Equal(kept, raw) {
+		t.Fatalf("data.json.migrated missing or changed: %v", err)
 	}
 	s.Close()
 
 	// Reopening does not migrate again, and the store keeps working.
 	s = open(t, dir)
 	defer s.Close()
-	if got := storetest.Take(s); !reflect.DeepEqual(got, want) {
+	if !reflect.DeepEqual(storetest.Take(s), want) {
 		t.Fatal("data changed on reopen")
 	}
 	if n, err := s.ApplyQueue(); err != nil || n != 1 {
 		t.Fatalf("apply migrated queue = %d, %v", n, err)
 	}
-
-	// The kept JSON copy still opens with the reference backend.
-	mig := t.TempDir()
-	b, err := os.ReadFile(filepath.Join(dir, "data.json.migrated"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(mig, "data.json"), b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	back, err := store.OpenJSON(mig)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(storetest.Take(back), want) {
-		t.Fatal("data.json.migrated does not round-trip")
+	r, _ := s.Record(want.Queue[0].RecordID)
+	if r.Version != 2 || r.Kind != want.Queue[0].To {
+		t.Fatalf("migrated queue applied wrongly: %+v", r)
 	}
 }
 
 func TestInterruptedMigrationOnlyRenames(t *testing.T) {
-	dir := t.TempDir()
-	js, err := store.OpenJSON(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	storetest.Populate(t, js)
-	raw, err := os.ReadFile(filepath.Join(dir, "data.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir, raw := legacyProfile(t)
 	s := open(t, dir)
 	want := storetest.Take(s)
 	s.Close()
@@ -141,14 +134,7 @@ func TestRefusesJSONOverExistingData(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
-	other := t.TempDir()
-	js, err := store.OpenJSON(other)
-	if err != nil {
-		t.Fatal(err)
-	}
-	storetest.Populate(t, js)
-	b, _ := os.ReadFile(filepath.Join(other, "data.json"))
-	if err := os.WriteFile(filepath.Join(dir, "data.json"), b, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "data.json"), storetest.Fixture(t, "legacy_data.json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "already holds data") {
@@ -156,6 +142,26 @@ func TestRefusesJSONOverExistingData(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "data.json")); err != nil {
 		t.Fatal("data.json must be left in place when refused")
+	}
+}
+
+func TestRefusesBadJSON(t *testing.T) {
+	for name, body := range map[string]string{
+		"corrupt":     "{not json",
+		"wrongschema": `{"schema": 2}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "data.json"), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Open(dir); err == nil {
+				t.Fatal("opened a profile with a bad data.json")
+			}
+			if _, err := os.Stat(filepath.Join(dir, "data.json")); err != nil {
+				t.Fatal("bad data.json must be left in place")
+			}
+		})
 	}
 }
 

@@ -1,0 +1,591 @@
+{
+  "schema": 1,
+  "files": [
+    {
+      "hash": "172238a9f1786f4ebf4c9754ee6741adb1184b95900eeac6cd1c823da1b26203",
+      "name": "aib_2026.csv",
+      "profile": "aib",
+      "imported_at": "2026-12-01T18:31:38Z",
+      "records": 4,
+      "trades": 0
+    },
+    {
+      "hash": "752b68791acb1dea31e0be33df02c7f11c03e161f0c65e83e2e1667939af8082",
+      "name": "broker_cash_2026.csv",
+      "profile": "generic",
+      "imported_at": "2026-12-01T18:31:38Z",
+      "records": 2,
+      "trades": 0
+    },
+    {
+      "hash": "4a0c64938670aa1f121d91da48003bb891b9441832f9428e1fdfd3aa44082de1",
+      "name": "bunq_2026.csv",
+      "profile": "bunq",
+      "imported_at": "2026-12-01T18:31:38Z",
+      "records": 3,
+      "trades": 0
+    },
+    {
+      "hash": "669eda8b1b9890816705dd29745eff8747c9a501c88c2fe146eca4b06858fbfb",
+      "name": "funds_2026.csv",
+      "profile": "trades",
+      "imported_at": "2026-12-01T18:31:38Z",
+      "records": 0,
+      "trades": 5
+    },
+    {
+      "hash": "dd701e67f5476fd75f9e10248ccd0bb74b9a92666e31ea1db326cc815c41f4c0",
+      "name": "raisin_2026.csv",
+      "profile": "raisin",
+      "imported_at": "2026-12-01T18:31:38Z",
+      "records": 2,
+      "trades": 0
+    },
+    {
+      "hash": "2d8ec1adb95457bdc4200aff855d7ad340b01cf656138c58ed83cfa044b0df7e",
+      "name": "revolut_2026.csv",
+      "profile": "revolut",
+      "imported_at": "2026-12-01T18:31:38Z",
+      "records": 6,
+      "trades": 0
+    },
+    {
+      "hash": "e5c868741e1be736ccfeae8ef2f071d799a4882461369fef7fb560424e15e9bd",
+      "name": "trades_2026.csv",
+      "profile": "trades",
+      "imported_at": "2026-12-01T18:31:38Z",
+      "records": 0,
+      "trades": 5
+    }
+  ],
+  "records": [
+    {
+      "id": "172238a9f178-1",
+      "file_hash": "172238a9f1786f4ebf4c9754ee6741adb1184b95900eeac6cd1c823da1b26203",
+      "row": 1,
+      "profile": "aib",
+      "institution": "AIB",
+      "account": "************0001",
+      "date": "2026-01-25",
+      "amount": {
+        "Minor": 310000,
+        "Currency": "EUR"
+      },
+      "description": "SALARY EXAMPLE EMPLOYER",
+      "kind": "salary",
+      "kind_by": "rule:salary",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 1
+    },
+    {
+      "id": "172238a9f178-2",
+      "file_hash": "172238a9f1786f4ebf4c9754ee6741adb1184b95900eeac6cd1c823da1b26203",
+      "row": 2,
+      "profile": "aib",
+      "institution": "AIB",
+      "account": "************0001",
+      "date": "2026-03-05",
+      "amount": {
+        "Minor": 7500,
+        "Currency": "EUR"
+      },
+      "description": "DIVIDEND EXAMPLE PLC",
+      "kind": "dividend_foreign",
+      "kind_by": "rule:dividend",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 1
+    },
+    {
+      "id": "172238a9f178-3",
+      "file_hash": "172238a9f1786f4ebf4c9754ee6741adb1184b95900eeac6cd1c823da1b26203",
+      "row": 3,
+      "profile": "aib",
+      "institution": "AIB",
+      "account": "************0001",
+      "date": "2026-06-30",
+      "amount": {
+        "Minor": 40,
+        "Currency": "EUR"
+      },
+      "description": "INTEREST",
+      "kind": "interest",
+      "kind_by": "rule:interest",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 1
+    },
+    {
+      "id": "172238a9f178-4",
+      "file_hash": "172238a9f1786f4ebf4c9754ee6741adb1184b95900eeac6cd1c823da1b26203",
+      "row": 4,
+      "profile": "aib",
+      "institution": "AIB",
+      "account": "************0001",
+      "date": "2026-07-01",
+      "amount": {
+        "Minor": -8820,
+        "Currency": "EUR"
+      },
+      "description": "ESB EXAMPLE DIRECT DEBIT",
+      "kind": "spending",
+      "kind_by": "rule:spending-default",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 1
+    },
+    {
+      "id": "752b68791acb-1",
+      "file_hash": "752b68791acb1dea31e0be33df02c7f11c03e161f0c65e83e2e1667939af8082",
+      "row": 1,
+      "profile": "generic",
+      "institution": "Other",
+      "account": "Example Broker",
+      "date": "2026-06-24",
+      "amount": {
+        "Minor": 186,
+        "Currency": "EUR"
+      },
+      "description": "WORLD-DIST distribution",
+      "kind": "fund_distribution",
+      "kind_by": "rule:fund-distribution",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 1
+    },
+    {
+      "id": "752b68791acb-2",
+      "file_hash": "752b68791acb1dea31e0be33df02c7f11c03e161f0c65e83e2e1667939af8082",
+      "row": 2,
+      "profile": "generic",
+      "institution": "Other",
+      "account": "Example Broker",
+      "date": "2026-12-23",
+      "amount": {
+        "Minor": 204,
+        "Currency": "EUR"
+      },
+      "description": "WORLD-DIST distribution",
+      "kind": "fund_distribution",
+      "kind_by": "rule:fund-distribution",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 1
+    },
+    {
+      "id": "4a0c64938670-1",
+      "file_hash": "4a0c64938670aa1f121d91da48003bb891b9441832f9428e1fdfd3aa44082de1",
+      "row": 1,
+      "profile": "bunq",
+      "institution": "bunq",
+      "account": "**************0001",
+      "date": "2026-01-06",
+      "amount": {
+        "Minor": -1250,
+        "Currency": "EUR"
+      },
+      "description": "Example Music Subscription",
+      "kind": "spending",
+      "kind_by": "rule:spending-default",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 1
+    },
+    {
+      "id": "4a0c64938670-2",
+      "file_hash": "4a0c64938670aa1f121d91da48003bb891b9441832f9428e1fdfd3aa44082de1",
+      "row": 2,
+      "profile": "bunq",
+      "institution": "bunq",
+      "account": "**************0001",
+      "date": "2026-06-30",
+      "amount": {
+        "Minor": 321,
+        "Currency": "EUR"
+      },
+      "description": "bunq Interest payout",
+      "kind": "interest",
+      "kind_by": "rule:interest",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 1
+    },
+    {
+      "id": "4a0c64938670-3",
+      "file_hash": "4a0c64938670aa1f121d91da48003bb891b9441832f9428e1fdfd3aa44082de1",
+      "row": 3,
+      "profile": "bunq",
+      "institution": "bunq",
+      "account": "**************0001",
+      "date": "2026-09-30",
+      "amount": {
+        "Minor": 121000,
+        "Currency": "EUR"
+      },
+      "description": "Example Person Savings top-up",
+      "kind": "transfer",
+      "kind_by": "rule:transfer-own",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 1
+    },
+    {
+      "id": "dd701e67f547-1",
+      "file_hash": "dd701e67f5476fd75f9e10248ccd0bb74b9a92666e31ea1db326cc815c41f4c0",
+      "row": 1,
+      "profile": "raisin",
+      "institution": "Raisin",
+      "account": "Example Bank AG",
+      "date": "2026-01-15",
+      "amount": {
+        "Minor": 70000,
+        "Currency": "EUR"
+      },
+      "description": "Deposit Fixed term 12M",
+      "kind": "unknown",
+      "kind_by": "",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 1
+    },
+    {
+      "id": "dd701e67f547-2",
+      "file_hash": "dd701e67f5476fd75f9e10248ccd0bb74b9a92666e31ea1db326cc815c41f4c0",
+      "row": 2,
+      "profile": "raisin",
+      "institution": "Raisin",
+      "account": "Example Bank AG",
+      "date": "2026-12-31",
+      "amount": {
+        "Minor": 1792,
+        "Currency": "EUR"
+      },
+      "description": "Interest payment Fixed term 12M",
+      "kind": "interest",
+      "kind_by": "profile",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 1
+    },
+    {
+      "id": "2d8ec1adb954-1",
+      "file_hash": "2d8ec1adb95457bdc4200aff855d7ad340b01cf656138c58ed83cfa044b0df7e",
+      "row": 1,
+      "profile": "revolut",
+      "institution": "Revolut",
+      "account": "Current",
+      "date": "2026-01-03",
+      "amount": {
+        "Minor": 50000,
+        "Currency": "EUR"
+      },
+      "description": "TOPUP Top-up from Example Bank",
+      "kind": "fee",
+      "kind_by": "user",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 2
+    },
+    {
+      "id": "2d8ec1adb954-2",
+      "file_hash": "2d8ec1adb95457bdc4200aff855d7ad340b01cf656138c58ed83cfa044b0df7e",
+      "row": 2,
+      "profile": "revolut",
+      "institution": "Revolut",
+      "account": "Current",
+      "date": "2026-01-10",
+      "amount": {
+        "Minor": -4215,
+        "Currency": "EUR"
+      },
+      "description": "CARD_PAYMENT Example Grocer",
+      "kind": "spending",
+      "kind_by": "rule:spending-default",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 1
+    },
+    {
+      "id": "2d8ec1adb954-3",
+      "file_hash": "2d8ec1adb95457bdc4200aff855d7ad340b01cf656138c58ed83cfa044b0df7e",
+      "row": 3,
+      "profile": "revolut",
+      "institution": "Revolut",
+      "account": "Current",
+      "date": "2026-02-01",
+      "amount": {
+        "Minor": -30000,
+        "Currency": "EUR"
+      },
+      "description": "TRANSFER To Savings",
+      "kind": "transfer",
+      "kind_by": "rule:transfer-own",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 1
+    },
+    {
+      "id": "2d8ec1adb954-4",
+      "file_hash": "2d8ec1adb95457bdc4200aff855d7ad340b01cf656138c58ed83cfa044b0df7e",
+      "row": 4,
+      "profile": "revolut",
+      "institution": "Revolut",
+      "account": "Savings",
+      "date": "2026-04-01",
+      "amount": {
+        "Minor": 184,
+        "Currency": "EUR"
+      },
+      "description": "INTEREST Interest earned",
+      "kind": "interest",
+      "kind_by": "rule:interest",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 1
+    },
+    {
+      "id": "2d8ec1adb954-6",
+      "file_hash": "2d8ec1adb95457bdc4200aff855d7ad340b01cf656138c58ed83cfa044b0df7e",
+      "row": 6,
+      "profile": "revolut",
+      "institution": "Revolut",
+      "account": "Current",
+      "date": "2026-05-05",
+      "amount": {
+        "Minor": -10050,
+        "Currency": "EUR"
+      },
+      "description": "EXCHANGE Exchanged to NOK",
+      "kind": "transfer",
+      "kind_by": "rule:transfer-own",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 1
+    },
+    {
+      "id": "2d8ec1adb954-7",
+      "file_hash": "2d8ec1adb95457bdc4200aff855d7ad340b01cf656138c58ed83cfa044b0df7e",
+      "row": 7,
+      "profile": "revolut",
+      "institution": "Revolut",
+      "account": "Current",
+      "date": "2026-06-12",
+      "amount": {
+        "Minor": 2500,
+        "Currency": "EUR"
+      },
+      "description": "TRANSFER Payment from A Friend",
+      "kind": "unknown",
+      "kind_by": "",
+      "withheld": {
+        "Minor": 0,
+        "Currency": "EUR"
+      },
+      "version": 1
+    }
+  ],
+  "trades": [
+    {
+      "id": "669eda8b1b98-1",
+      "file_hash": "669eda8b1b9890816705dd29745eff8747c9a501c88c2fe146eca4b06858fbfb",
+      "row": 1,
+      "date": "2018-03-12",
+      "asset": "WORLD-DIST",
+      "side": "buy",
+      "qty": 200000000,
+      "total": {
+        "Minor": 14000,
+        "Currency": "EUR"
+      },
+      "class": "fund",
+      "isin": "IE00SYNTH010"
+    },
+    {
+      "id": "669eda8b1b98-2",
+      "file_hash": "669eda8b1b9890816705dd29745eff8747c9a501c88c2fe146eca4b06858fbfb",
+      "row": 2,
+      "date": "2024-02-05",
+      "asset": "WORLD-DIST",
+      "side": "buy",
+      "qty": 100000000,
+      "total": {
+        "Minor": 11000,
+        "Currency": "EUR"
+      },
+      "class": "fund",
+      "isin": "IE00SYNTH010"
+    },
+    {
+      "id": "669eda8b1b98-3",
+      "file_hash": "669eda8b1b9890816705dd29745eff8747c9a501c88c2fe146eca4b06858fbfb",
+      "row": 3,
+      "date": "2025-07-01",
+      "asset": "TBILL-ACC",
+      "side": "buy",
+      "qty": 100000000,
+      "total": {
+        "Minor": 9800,
+        "Currency": "EUR"
+      },
+      "class": "fund",
+      "isin": "IE00SYNTH020"
+    },
+    {
+      "id": "669eda8b1b98-4",
+      "file_hash": "669eda8b1b9890816705dd29745eff8747c9a501c88c2fe146eca4b06858fbfb",
+      "row": 4,
+      "date": "2026-10-15",
+      "asset": "TBILL-ACC",
+      "side": "sell",
+      "qty": 100000000,
+      "total": {
+        "Minor": 10500,
+        "Currency": "EUR"
+      },
+      "class": "fund",
+      "isin": "IE00SYNTH020"
+    },
+    {
+      "id": "669eda8b1b98-5",
+      "file_hash": "669eda8b1b9890816705dd29745eff8747c9a501c88c2fe146eca4b06858fbfb",
+      "row": 5,
+      "date": "2026-04-20",
+      "asset": "EURO-BOND",
+      "side": "buy",
+      "qty": 100000000,
+      "total": {
+        "Minor": 22000,
+        "Currency": "EUR"
+      },
+      "class": "fund",
+      "isin": "LU00SYNTH030"
+    },
+    {
+      "id": "e5c868741e1b-1",
+      "file_hash": "e5c868741e1be736ccfeae8ef2f071d799a4882461369fef7fb560424e15e9bd",
+      "row": 1,
+      "date": "2024-03-01",
+      "asset": "BTC",
+      "side": "buy",
+      "qty": 1000000,
+      "total": {
+        "Minor": 55000,
+        "Currency": "EUR"
+      },
+      "class": "share"
+    },
+    {
+      "id": "e5c868741e1b-2",
+      "file_hash": "e5c868741e1be736ccfeae8ef2f071d799a4882461369fef7fb560424e15e9bd",
+      "row": 2,
+      "date": "2025-06-10",
+      "asset": "BTC",
+      "side": "buy",
+      "qty": 500000,
+      "total": {
+        "Minor": 42000,
+        "Currency": "EUR"
+      },
+      "class": "share"
+    },
+    {
+      "id": "e5c868741e1b-3",
+      "file_hash": "e5c868741e1be736ccfeae8ef2f071d799a4882461369fef7fb560424e15e9bd",
+      "row": 3,
+      "date": "2026-11-20",
+      "asset": "BTC",
+      "side": "sell",
+      "qty": 800000,
+      "total": {
+        "Minor": 64000,
+        "Currency": "EUR"
+      },
+      "class": "share"
+    },
+    {
+      "id": "e5c868741e1b-4",
+      "file_hash": "e5c868741e1be736ccfeae8ef2f071d799a4882461369fef7fb560424e15e9bd",
+      "row": 4,
+      "date": "2026-12-01",
+      "asset": "ETH",
+      "side": "buy",
+      "qty": 20000000,
+      "total": {
+        "Minor": 60000,
+        "Currency": "EUR"
+      },
+      "class": "share"
+    },
+    {
+      "id": "e5c868741e1b-5",
+      "file_hash": "e5c868741e1be736ccfeae8ef2f071d799a4882461369fef7fb560424e15e9bd",
+      "row": 5,
+      "date": "2026-12-20",
+      "asset": "ETH",
+      "side": "sell",
+      "qty": 10000000,
+      "total": {
+        "Minor": 25000,
+        "Currency": "EUR"
+      },
+      "class": "share"
+    }
+  ],
+  "queue": [
+    {
+      "record_id": "4a0c64938670-1",
+      "from": "spending",
+      "to": "other_income",
+      "at": "2026-12-01T18:31:38Z"
+    }
+  ],
+  "history": [
+    {
+      "record_id": "2d8ec1adb954-1",
+      "from": "transfer",
+      "to": "fee",
+      "at": "2026-12-01T18:31:38Z"
+    }
+  ],
+  "settings": {
+    "marginal_rate_bps": 4000,
+    "dirt_at_source": {
+      "AIB": "yes"
+    },
+    "paye": true,
+    "exit_tax_rate_bps": 3500
+  }
+}

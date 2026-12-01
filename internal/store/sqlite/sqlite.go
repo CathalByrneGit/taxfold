@@ -57,8 +57,8 @@ type cache struct {
 
 var _ store.Store = (*Store)(nil)
 
-// Open opens or creates the profile in dir. If dir holds a data.json from the
-// JSON store and no SQLite data yet, it is copied in and renamed
+// Open opens or creates the profile in dir. If dir holds a data.json from an
+// earlier taxfold and no SQLite data yet, it is copied in and renamed
 // data.json.migrated.
 func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(store.BlobDir(dir), 0o700); err != nil {

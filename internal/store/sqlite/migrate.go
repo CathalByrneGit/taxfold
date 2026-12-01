@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/CathalByrneGit/taxfold/internal/model"
-	"github.com/CathalByrneGit/taxfold/internal/store"
 )
 
 //go:embed migrations/*.sql
@@ -101,10 +100,10 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-// importJSON copies a JSON-store data.json into an empty database in one
-// transaction, then renames it data.json.migrated. The file's SHA-256 is
-// recorded in legacy_json in the same transaction, so if the rename is
-// interrupted the next open only finishes the rename.
+// importJSON copies a data.json written by the original JSON store into an
+// empty database in one transaction, then renames it data.json.migrated. The
+// file's SHA-256 is recorded in legacy_json in the same transaction, so if the
+// rename is interrupted the next open only finishes the rename.
 func importJSON(ctx context.Context, db *sql.DB, dir string, now func() time.Time) error {
 	path := filepath.Join(dir, "data.json")
 	raw, err := os.ReadFile(path)
@@ -130,11 +129,11 @@ func importJSON(ctx context.Context, db *sql.DB, dir string, now func() time.Tim
 		if n > 0 {
 			return fmt.Errorf("migrate data.json: %s already holds data; move data.json aside and reopen", FileName)
 		}
-		js, err := store.OpenJSON(dir)
+		d, err := decodeLegacy(raw)
 		if err != nil {
 			return fmt.Errorf("migrate data.json: %w", err)
 		}
-		if err := copyJSON(ctx, db, js, hash, now().UTC().Format(time.RFC3339)); err != nil {
+		if err := copyLegacy(ctx, db, d, hash, now().UTC().Format(time.RFC3339)); err != nil {
 			return fmt.Errorf("migrate data.json: %w", err)
 		}
 	}
@@ -148,7 +147,7 @@ func importJSON(ctx context.Context, db *sql.DB, dir string, now func() time.Tim
 	return nil
 }
 
-func copyJSON(ctx context.Context, db *sql.DB, js *store.JSON, hash, at string) error {
+func copyLegacy(ctx context.Context, db *sql.DB, d *legacyData, hash, at string) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -156,14 +155,14 @@ func copyJSON(ctx context.Context, db *sql.DB, js *store.JSON, hash, at string) 
 	defer tx.Rollback()
 
 	recsByFile := map[string][]model.Record{}
-	for _, r := range js.Records() {
+	for _, r := range d.Records {
 		recsByFile[r.FileHash] = append(recsByFile[r.FileHash], r)
 	}
 	tradesByFile := map[string][]model.Trade{}
-	for _, t := range js.Trades() {
+	for _, t := range d.Trades {
 		tradesByFile[t.FileHash] = append(tradesByFile[t.FileHash], t)
 	}
-	files := js.Files()
+	files := d.Files
 	known := map[string]bool{}
 	for _, f := range files {
 		known[f.Hash] = true
@@ -182,9 +181,9 @@ func copyJSON(ctx context.Context, db *sql.DB, js *store.JSON, hash, at string) 
 		}
 	}
 	for _, table := range []string{"queue", "history"} {
-		edits := js.Queue()
+		edits := d.Queue
 		if table == "history" {
-			edits = js.History()
+			edits = d.History
 		}
 		for _, e := range edits {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO "+table+" (record_id, from_kind, to_kind, at) VALUES (?, ?, ?, ?)",
@@ -193,7 +192,7 @@ func copyJSON(ctx context.Context, db *sql.DB, js *store.JSON, hash, at string) 
 			}
 		}
 	}
-	if err := saveSettings(ctx, tx, js.Settings()); err != nil {
+	if err := saveSettings(ctx, tx, d.Settings); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO legacy_json (sha256, imported_at) VALUES (?, ?)", hash, at); err != nil {

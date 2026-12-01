@@ -32,10 +32,10 @@ add a rule here in the same change that fixes it.
   Before bumping a module, check its `go` directive does not raise ours:
   `curl -s https://proxy.golang.org/<module>/@v/<version>.mod | grep '^go '`.
 - Storage is SQLite (`internal/store/sqlite`, `taxfold.db` per profile) behind
-  the `store.Store` interface. The JSON store (`store.OpenJSON`) is kept as the
-  reference implementation and for migrating old `data.json` profiles. Both
-  must pass `internal/store/storetest`; new store behaviour gets a case there,
-  not in one backend's tests.
+  the `store.Store` interface. The original JSON store was removed (user,
+  2026-12-01); only a read-only decoder (`sqlite/legacy.go`) remains, to
+  migrate old `data.json` profiles. Every backend must pass
+  `internal/store/storetest`; new store behaviour gets a case there.
 - Commands:
   - `make build` builds `bin/taxfold`
   - `make test` runs `go test ./...` with the race detector off and `-count=1`
@@ -64,7 +64,7 @@ cmd/taxfold/          CLI entry point only. No business logic.
 internal/model/       Core types: Record, Kind, Disposal, Settings, Redact.
 internal/money/       Integer-cent arithmetic and currency.
 internal/ingest/      CSV reader, delimiter/date sniffing, source profiles.
-internal/store/       Store interface, shared types, JSON reference backend.
+internal/store/       Store interface and shared types.
 internal/store/sqlite SQLite backend (default) and its numbered migrations.
 internal/store/storetest  Conformance suite every backend must pass.
 internal/classify/    Keyword rules that suggest a Kind for each record.
@@ -144,8 +144,7 @@ to every later storage change:
   `CGO_ENABLED=0` must still build. Add it to `NOTICE`.
 - Keep the `store` API (`Import`, `Records`, `Trades`, `QueueEdit`,
   `ApplyQueue`, `Settings`, ...) so `internal/app`, the CLI and the web app do
-  not change. Define it as an interface; the JSON store stays as a reference
-  implementation until SQLite has passed the same tests.
+  not change. It is an interface (`store.Store`).
 - One shared conformance test suite (Kishtin pattern) runs against every
   backend. Existing `store_test.go` cases move into it.
 - Schema in `internal/store/sqlite/migrations/NNNN_name.sql`, applied in
@@ -159,12 +158,13 @@ to every later storage change:
   (docbank rule: CHECK and UNIQUE only for permanent invariants). Money is
   INTEGER minor units plus a TEXT currency.
 - Import an existing `data.json` automatically on first open, keep the JSON
-  file as `data.json.migrated`, and test that round trip. The JSON file's
+  file as `data.json.migrated`, and test that round trip against
+  `testdata/legacy_data.json` (written by the last JSON-store binary). The JSON file's
   SHA-256 goes in `legacy_json` in the same transaction, so an interrupted
   rename is finished, not re-imported.
 - Rule suggestions (`ApplyRules`) refresh the latest `record_versions` row
   while its `kind_by` is not `user` or `profile`; only human corrections add a
-  version. This keeps `Record.Version` identical across backends.
+  version, so `Record.Version` counts corrections.
 - Reads come from an in-memory copy reloaded when `PRAGMA data_version`
   changes (another process committed), so `taxfold serve` sees CLI changes.
 - Use WAL mode, one writer, `busy_timeout`; open with `_pragma=foreign_keys(1)`.

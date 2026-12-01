@@ -17,7 +17,7 @@ import (
 type App struct{ S store.Store }
 
 // Open opens the profile at dir with the SQLite backend. A data.json left by
-// the JSON store is migrated on first open.
+// an earlier taxfold is migrated on first open.
 func Open(dir string) (*App, error) {
 	s, err := sqlite.Open(dir)
 	if err != nil {
