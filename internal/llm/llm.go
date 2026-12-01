@@ -1,0 +1,211 @@
+// Package llm talks to a language model for suggestions, under AGENTS.md #8:
+// off by default, local by default, a separate opt-in for anything off this
+// computer, no redirects, and keys only from the environment. It knows
+// nothing about tax; callers decide what to send and check what comes back.
+package llm
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/CathalByrneGit/taxfold/internal/model"
+)
+
+// Providers taxfold can call, with their local default endpoints.
+var defaultEndpoints = map[string]string{
+	"ollama": "http://127.0.0.1:11434",
+	"openai": "http://127.0.0.1:8080", // llama.cpp server's default; LM Studio uses 1234
+}
+
+const (
+	timeout      = 3 * time.Minute // local models on a laptop can be slow
+	maxReplySize = 1 << 20
+)
+
+// Request is one prompt.
+type Request struct {
+	System string
+	User   string
+}
+
+// Client sends a prompt and returns the model's text.
+type Client interface {
+	Complete(ctx context.Context, r Request) (string, error)
+	// Model and Endpoint identify where requests go, for evidence and previews.
+	Model() string
+	Endpoint() string
+}
+
+// Resolve fills defaults and checks the settings allow a call, without
+// making one. It returns the endpoint that would be used.
+func Resolve(cfg model.ModelSettings) (string, error) {
+	if !cfg.Enabled {
+		return "", errors.New("model suggestions are off; turn them on in settings first")
+	}
+	def, ok := defaultEndpoints[cfg.Provider]
+	if !ok {
+		return "", fmt.Errorf("model provider must be ollama or openai, got %q", cfg.Provider)
+	}
+	if strings.TrimSpace(cfg.Name) == "" {
+		return "", errors.New("set the model name in settings, e.g. llama3.1:8b")
+	}
+	ep := strings.TrimRight(strings.TrimSpace(cfg.Endpoint), "/")
+	if ep == "" {
+		ep = def
+	}
+	u, err := url.Parse(ep)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", fmt.Errorf("model endpoint %q must be an http or https URL", ep)
+	}
+	if u.User != nil {
+		return "", errors.New("model endpoint must not contain a username or password; use key_env")
+	}
+	if !IsLocal(u) {
+		if strings.TrimSpace(cfg.CloudProvider) == "" {
+			return "", fmt.Errorf("%s is not on this computer. Sending data there needs its own opt-in: set the cloud provider in settings", u.Host)
+		}
+		if u.Scheme != "https" {
+			return "", fmt.Errorf("%s is not on this computer, so it must use https", u.Host)
+		}
+	}
+	return ep, nil
+}
+
+// IsLocal reports whether a URL points at this computer. Only literal
+// loopback addresses and "localhost" count; other names are treated as remote
+// even if they happen to resolve locally.
+func IsLocal(u *url.URL) bool {
+	h := u.Hostname()
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+// New returns a client for cfg after Resolve's checks. getenv reads the API
+// key named by KeyEnv; hc may be nil.
+func New(cfg model.ModelSettings, getenv func(string) string, hc *http.Client) (Client, error) {
+	ep, err := Resolve(cfg)
+	if err != nil {
+		return nil, err
+	}
+	key := ""
+	if cfg.KeyEnv != "" {
+		if key = getenv(cfg.KeyEnv); key == "" {
+			return nil, fmt.Errorf("environment variable %s (named in settings) is empty", cfg.KeyEnv)
+		}
+	}
+	if hc == nil {
+		hc = &http.Client{Timeout: timeout}
+	}
+	// Never follow redirects: a local server must not forward data elsewhere.
+	safe := *hc
+	safe.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return errors.New("model endpoint tried to redirect; refused")
+	}
+	return &client{provider: cfg.Provider, endpoint: ep, model: cfg.Name, key: key, hc: &safe}, nil
+}
+
+type client struct {
+	provider, endpoint, model, key string
+	hc                             *http.Client
+}
+
+func (c *client) Model() string    { return c.model }
+func (c *client) Endpoint() string { return c.endpoint }
+
+func (c *client) Complete(ctx context.Context, r Request) (string, error) {
+	msgs := []map[string]string{{"role": "system", "content": r.System}, {"role": "user", "content": r.User}}
+	var path string
+	var body map[string]any
+	switch c.provider {
+	case "ollama":
+		path = "/api/chat"
+		body = map[string]any{"model": c.model, "messages": msgs, "stream": false, "format": "json",
+			"options": map[string]any{"temperature": 0}}
+	default:
+		path = "/v1/chat/completions"
+		body = map[string]any{"model": c.model, "messages": msgs, "temperature": 0}
+	}
+	b, _ := json.Marshal(body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+path, bytes.NewReader(b))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if c.key != "" {
+		req.Header.Set("Authorization", "Bearer "+c.key)
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("model at %s: %w", c.endpoint, err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxReplySize+1))
+	if err != nil {
+		return "", fmt.Errorf("model at %s: %w", c.endpoint, err)
+	}
+	if len(raw) > maxReplySize {
+		return "", fmt.Errorf("model at %s: reply over %d bytes", c.endpoint, maxReplySize)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("model at %s: HTTP %d: %s", c.endpoint, resp.StatusCode, firstLine(raw))
+	}
+	var out struct {
+		Message struct {
+			Content string `json:"content"`
+		} `json:"message"` // ollama
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"` // openai
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", fmt.Errorf("model at %s: unreadable reply: %w", c.endpoint, err)
+	}
+	text := out.Message.Content
+	if len(out.Choices) > 0 {
+		text = out.Choices[0].Message.Content
+	}
+	if strings.TrimSpace(text) == "" {
+		return "", fmt.Errorf("model at %s: empty reply", c.endpoint)
+	}
+	return text, nil
+}
+
+func firstLine(b []byte) string {
+	s := strings.TrimSpace(string(b))
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	if len(s) > 200 {
+		s = s[:200]
+	}
+	return s
+}
+
+// ExtractJSON returns the JSON object in a model's reply, tolerating code
+// fences and text around it.
+func ExtractJSON(reply string) (string, error) {
+	start := strings.IndexByte(reply, '{')
+	end := strings.LastIndexByte(reply, '}')
+	if start < 0 || end < start {
+		return "", errors.New("the model's reply has no JSON object")
+	}
+	obj := reply[start : end+1]
+	if !json.Valid([]byte(obj)) {
+		return "", errors.New("the model's reply is not valid JSON")
+	}
+	return obj, nil
+}

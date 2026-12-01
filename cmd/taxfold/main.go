@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -12,10 +13,11 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/CathalByrneGit/taxfold/internal/app"
-	"github.com/CathalByrneGit/taxfold/internal/ingest"
 	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
+	"github.com/CathalByrneGit/taxfold/internal/mcp"
 	"github.com/CathalByrneGit/taxfold/internal/model"
 	"github.com/CathalByrneGit/taxfold/internal/report"
 	"github.com/CathalByrneGit/taxfold/internal/web"
@@ -29,14 +31,25 @@ Usage: taxfold <command> [flags]
 
 Commands:
   import FILE...        import CSV statements (Revolut, bunq, Raisin, AIB, BOI, PTSB, templates)
-  profiles              list supported file formats
+  profiles              list supported file formats (built-in and your own)
+  mapping test MAPPING.json FILE   try a format you described on a sample file
+  mapping add MAPPING.json FILE    save it (only if the test passes)
+  mapping list|show NAME|remove NAME
+  mapping suggest FILE [--send] [--out F]  ask your model to propose a mapping:
+                        shows what would be sent; --send sends it (opt-in in settings)
+  model-calls           every call made to a model: when, where, what (hashes)
   records               list imported records
   set-kind ID KIND      queue a change to a record's classification
   review [apply|discard] show, apply or discard queued changes
   settings              show or change facts taxfold cannot read from files
   report                checklist, figures and deadlines for a tax year
   explain FIGURE-ID     show the records and rules behind a figure
+  check                 look for missing statements and one-sided transfers
+  deadlines [--ics]     every filing, payment and deemed-disposal date;
+                        --ics writes a calendar file to stdout
   serve                 start the local web app
+  mcp                   serve AI agents over MCP (stdio); they can read and
+                        queue changes, never apply them
   version               print version
 
 Common flags: --dir DIR (default $TAXFOLD_DIR or ~/.taxfold/default), --json
@@ -107,20 +120,20 @@ func run(args []string, out io.Writer) error {
 	case "version":
 		fmt.Fprintln(out, "taxfold", version)
 		return nil
-	case "profiles":
-		if _, err := parse(fs, rest); err != nil {
-			return err
-		}
-		return cmdProfiles(out, c)
 	}
 
 	var profile, addr string
 	var marginal int
 	var exitRate float64
 	var dirt, paye string
+	var ics, send bool
+	var outFile string
+	var mf modelFlags
 	switch cmd {
 	case "import":
 		fs.StringVar(&profile, "profile", "", "force a profile instead of detecting it")
+	case "deadlines":
+		fs.BoolVar(&ics, "ics", false, "write an iCalendar (.ics) file to stdout")
 	case "serve":
 		fs.StringVar(&addr, "addr", "127.0.0.1:8765", "listen address (loopback only)")
 	case "settings":
@@ -128,6 +141,15 @@ func run(args []string, out io.Writer) error {
 		fs.Float64Var(&exitRate, "exit-rate", -1, "override the exit-tax rate on funds/ETFs in percent (e.g. 35); 0 = use the rate in law")
 		fs.StringVar(&dirt, "dirt", "", "INSTITUTION=yes|no|unknown: does it deduct DIRT from interest?")
 		fs.StringVar(&paye, "paye", "", "true if you are a PAYE employee or pensioner")
+		fs.StringVar(&mf.on, "model", "", "on or off: allow model suggestions (off by default)")
+		fs.StringVar(&mf.provider, "model-provider", "", "ollama or openai (any OpenAI-compatible server)")
+		fs.StringVar(&mf.endpoint, "model-endpoint", "", "base URL; 'default' for the provider's local address")
+		fs.StringVar(&mf.name, "model-name", "", "model name, e.g. llama3.1:8b")
+		fs.StringVar(&mf.cloud, "model-cloud", "", "opt in to a model not on this computer by naming its provider; 'none' to opt out")
+		fs.StringVar(&mf.keyEnv, "model-key-env", "", "name of the environment variable holding an API key; 'none' to clear")
+	case "mapping":
+		fs.BoolVar(&send, "send", false, "suggest: send the shown prompt to your model")
+		fs.StringVar(&outFile, "out", "", "suggest: also write the proposed mapping to this file")
 	}
 	pos, err := parse(fs, rest)
 	if err != nil {
@@ -137,11 +159,21 @@ func run(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	defer a.Close()
 	if c.year == 0 {
 		c.year = a.Years()[0]
 	}
 
 	switch cmd {
+	case "profiles":
+		return cmdProfiles(out, a, c)
+	case "mapping":
+		if len(pos) > 0 && pos[0] == "suggest" {
+			return cmdSuggest(out, a, c, pos, send, outFile)
+		}
+		return cmdMapping(out, a, c, pos)
+	case "model-calls":
+		return cmdModelCalls(out, a, c)
 	case "import":
 		return cmdImport(out, a, c, pos, profile)
 	case "records":
@@ -150,18 +182,17 @@ func run(args []string, out io.Writer) error {
 		if len(pos) != 2 {
 			return errors.New("usage: taxfold set-kind RECORD-ID KIND")
 		}
-		k, err := model.ParseKind(pos[1])
-		if err != nil {
+		if err := a.QueueKind(pos[0], pos[1]); err != nil {
 			return err
 		}
-		if err := a.S.QueueEdit(pos[0], k); err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "Queued: %s -> %s. Run `taxfold review apply` to commit.\n", pos[0], k)
+		fmt.Fprintf(out, "Queued: %s -> %s. Run `taxfold review apply` to commit.\n", pos[0], pos[1])
 		return nil
 	case "review":
 		return cmdReview(out, a, c, pos)
 	case "settings":
+		if err := mf.apply(a); err != nil {
+			return err
+		}
 		return cmdSettings(out, a, c, marginal, exitRate, dirt, paye)
 	case "report":
 		res, err := a.Report(c.year)
@@ -177,8 +208,17 @@ func run(args []string, out io.Writer) error {
 			return errors.New("usage: taxfold explain FIGURE-ID [--year Y]")
 		}
 		return cmdExplain(out, a, c, pos[0])
+	case "deadlines":
+		return cmdDeadlines(out, a, c, ics)
+	case "check":
+		return cmdCheck(out, a, c)
 	case "serve":
 		return web.Serve(a, addr, out)
+	case "mcp":
+		if len(pos) != 0 {
+			return errors.New("usage: taxfold mcp [--dir DIR]")
+		}
+		return mcp.New(a, version, os.Stderr).Serve(os.Stdin, out)
 	}
 	return fmt.Errorf("unknown command %q (run `taxfold help`)", cmd)
 }
@@ -189,26 +229,140 @@ func writeJSON(out io.Writer, v any) error {
 	return enc.Encode(v)
 }
 
-func cmdProfiles(out io.Writer, c common) error {
+func cmdProfiles(out io.Writer, a *app.App, c common) error {
 	type p struct {
 		Name, Institution string
 		Verified          bool
+		Custom            bool `json:"custom"`
 		Columns           []string
 		Notes             string
 	}
-	var ps []p
-	for _, x := range ingest.Profiles() {
-		ps = append(ps, p{x.Name, x.Institution, x.Verified, x.Headers, x.Notes})
+	ps := []p{}
+	for _, x := range a.Profiles() {
+		ps = append(ps, p{x.Name, x.Institution, x.Verified, x.Custom, x.Headers, x.Notes})
 	}
 	if c.json {
 		return writeJSON(out, ps)
 	}
 	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(tw, "PROFILE\tINSTITUTION\tVERIFIED\tNOTES")
+	fmt.Fprintln(tw, "PROFILE\tINSTITUTION\tVERIFIED\tYOURS\tNOTES")
 	for _, x := range ps {
-		fmt.Fprintf(tw, "%s\t%s\t%v\t%s\n", x.Name, x.Institution, x.Verified, x.Notes)
+		yours := ""
+		if x.Custom {
+			yours = "yes"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%v\t%s\t%s\n", x.Name, x.Institution, x.Verified, yours, x.Notes)
 	}
 	return tw.Flush()
+}
+
+const mappingUsage = "usage: taxfold mapping test|add MAPPING.json FILE, mapping list, mapping show NAME, mapping remove NAME"
+
+func cmdMapping(out io.Writer, a *app.App, c common, pos []string) error {
+	if len(pos) == 0 {
+		return errors.New(mappingUsage)
+	}
+	switch pos[0] {
+	case "test", "add":
+		if len(pos) != 3 {
+			return errors.New(mappingUsage)
+		}
+		spec, err := os.ReadFile(pos[1])
+		if err != nil {
+			return err
+		}
+		raw, err := os.ReadFile(pos[2])
+		if err != nil {
+			return err
+		}
+		var res *app.MappingTest
+		var saveErr error
+		if pos[0] == "test" {
+			if res, err = a.TestMapping(spec, pos[2], raw); err != nil {
+				return err
+			}
+		} else if res, saveErr = a.SaveMapping(spec, pos[2], raw); res == nil {
+			return saveErr
+		}
+		if c.json {
+			if err := writeJSON(out, res); err != nil {
+				return err
+			}
+			return saveErr
+		}
+		printMappingTest(out, res)
+		switch {
+		case saveErr != nil:
+			return saveErr
+		case pos[0] == "add":
+			fmt.Fprintf(out, "\nSaved %s. Files with these columns now import with it: taxfold import %s\n", res.Mapping, filepath.Base(pos[2]))
+		case res.OK:
+			fmt.Fprintf(out, "\nLooks right? Save it with: taxfold mapping add %s %s\n", pos[1], pos[2])
+		}
+		return nil
+	case "list":
+		ms := a.Mappings()
+		if c.json {
+			return writeJSON(out, ms)
+		}
+		if len(ms) == 0 {
+			fmt.Fprintln(out, "No formats of your own yet. See `taxfold mapping test`.")
+			return nil
+		}
+		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "NAME\tINSTITUTION\tSAVED\tPROBLEM")
+		for _, m := range ms {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", m.Name, m.Institution, m.CreatedAt, m.Problem)
+		}
+		return tw.Flush()
+	case "show":
+		if len(pos) != 2 {
+			return errors.New(mappingUsage)
+		}
+		for _, m := range a.Mappings() {
+			if m.Name == pos[1] {
+				_, err := fmt.Fprintf(out, "%s\n", m.Spec)
+				return err
+			}
+		}
+		return fmt.Errorf("no format named %q", pos[1])
+	case "remove":
+		if len(pos) != 2 {
+			return errors.New(mappingUsage)
+		}
+		if err := a.RemoveMapping(pos[1]); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Removed %s. Records it imported are kept.\n", pos[1])
+		return nil
+	}
+	return errors.New(mappingUsage)
+}
+
+func printMappingTest(out io.Writer, t *app.MappingTest) {
+	fmt.Fprintf(out, "%s on %s: %d row(s), %d record(s), %d skipped, %d unreadable\n", t.Mapping, t.File, t.Rows, t.Records, t.Skipped, len(t.RowErrors))
+	for _, e := range t.RowErrors {
+		fmt.Fprintf(out, "  row %d: %s\n", e.Row, e.Message)
+	}
+	for _, p := range t.Problems {
+		fmt.Fprintf(out, "  problem: %s\n", p)
+	}
+	for _, w := range t.Warnings {
+		fmt.Fprintf(out, "  warning: %s\n", w)
+	}
+	if len(t.Preview) > 0 {
+		fmt.Fprintln(out, "\nFirst records:")
+		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+		for _, r := range t.Preview {
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n", r.Date, r.Amount, r.Kind, r.Account, r.Description)
+		}
+		tw.Flush()
+	}
+	if t.OK {
+		fmt.Fprintln(out, "\nResult: every row read and nothing looks wrong.")
+	} else {
+		fmt.Fprintln(out, "\nResult: not ready to save. Fix the problems above and test again.")
+	}
 }
 
 func cmdImport(out io.Writer, a *app.App, c common, files []string, profile string) error {
@@ -247,12 +401,7 @@ func cmdImport(out io.Writer, a *app.App, c common, files []string, profile stri
 }
 
 func cmdRecords(out io.Writer, a *app.App, c common) error {
-	var recs []model.Record
-	for _, r := range a.S.Records() {
-		if r.Year() == c.year {
-			recs = append(recs, r)
-		}
-	}
+	recs := a.RecordsIn(c.year, "")
 	if c.json {
 		return writeJSON(out, recs)
 	}
@@ -302,6 +451,145 @@ func cmdReview(out io.Writer, a *app.App, c common, pos []string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown review action %q", action)
+}
+
+type modelFlags struct{ on, provider, endpoint, name, cloud, keyEnv string }
+
+// apply saves any model flags that were given.
+func (f modelFlags) apply(a *app.App) error {
+	if f == (modelFlags{}) {
+		return nil
+	}
+	m := a.S.Settings().Model
+	switch strings.ToLower(f.on) {
+	case "":
+	case "on", "true", "yes":
+		m.Enabled = true
+	case "off", "false", "no":
+		m.Enabled = false
+	default:
+		return fmt.Errorf("--model wants on or off, got %q", f.on)
+	}
+	clear := func(v string) string {
+		if v == "none" || v == "default" {
+			return ""
+		}
+		return v
+	}
+	if f.provider != "" {
+		m.Provider = f.provider
+	}
+	if f.endpoint != "" {
+		m.Endpoint = clear(f.endpoint)
+	}
+	if f.name != "" {
+		m.Name = f.name
+	}
+	if f.cloud != "" {
+		m.CloudProvider = clear(f.cloud)
+	}
+	if f.keyEnv != "" {
+		m.KeyEnv = clear(f.keyEnv)
+	}
+	return a.SetModel(m)
+}
+
+func cmdSuggest(out io.Writer, a *app.App, c common, pos []string, send bool, outFile string) error {
+	if len(pos) != 2 {
+		return errors.New("usage: taxfold mapping suggest FILE [--send] [--out MAPPING.json]")
+	}
+	raw, err := os.ReadFile(pos[1])
+	if err != nil {
+		return err
+	}
+	if !send {
+		sg, err := a.PrepareSuggestion(pos[1], raw)
+		if err != nil {
+			return err
+		}
+		if c.json {
+			return writeJSON(out, sg)
+		}
+		printSuggestionPreview(out, sg)
+		if sg.Blocked == "" {
+			fmt.Fprintf(out, "\nNothing has been sent. To send exactly this: taxfold mapping suggest %s --send\n", pos[1])
+		}
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sg, err := a.SendSuggestion(ctx, pos[1], raw)
+	if sg == nil {
+		return err
+	}
+	if c.json {
+		if werr := writeJSON(out, sg); werr != nil {
+			return werr
+		}
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Sent %d row(s) of %s to %s at %s (logged: taxfold model-calls).\n\n", sg.Prompt.Rows, sg.File, sg.Model, sg.Endpoint)
+	if sg.Invalid != "" {
+		fmt.Fprintf(out, "The model's reply is not a usable mapping: %s\n", sg.Invalid)
+		if sg.Reply != "" {
+			fmt.Fprintf(out, "\nReply:\n%s\n", sg.Reply)
+		} else if sg.Spec != "" {
+			fmt.Fprintf(out, "\nProposed:\n%s\n", sg.Spec)
+		}
+		return nil
+	}
+	fmt.Fprintf(out, "Proposed mapping:\n%s\n\n", sg.Spec)
+	printMappingTest(out, sg.Test)
+	if outFile != "" {
+		if err := os.WriteFile(outFile, []byte(sg.Spec+"\n"), 0o600); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "\nWrote %s. ", outFile)
+		if sg.Test.OK {
+			fmt.Fprintf(out, "Save it with: taxfold mapping add %s %s\n", outFile, pos[1])
+		} else {
+			fmt.Fprintf(out, "Edit it, then: taxfold mapping test %s %s\n", outFile, pos[1])
+		}
+	} else {
+		fmt.Fprintf(out, "\n%s Run again with --out FILE to keep it, then: taxfold mapping add FILE %s\n", sg.NextSteps, pos[1])
+	}
+	return nil
+}
+
+func printSuggestionPreview(out io.Writer, sg *app.Suggestion) {
+	if sg.Blocked != "" {
+		fmt.Fprintf(out, "Cannot send: %s\n", sg.Blocked)
+		fmt.Fprintln(out, "Turn model suggestions on with e.g.: taxfold settings --model on --model-provider ollama --model-name llama3.1:8b")
+		fmt.Fprintln(out, "\nThis is what would be sent:")
+	} else {
+		where := "on this computer"
+		if !sg.Local {
+			where = "NOT on this computer: " + sg.Cloud + " (you opted in)"
+		}
+		fmt.Fprintf(out, "Would send to %s at %s (%s).\n", sg.Model, sg.Endpoint, where)
+	}
+	fmt.Fprintf(out, "%d row(s) of %s, %d cell(s) redacted. Prompt SHA-256 %s\n", sg.Prompt.Rows, sg.File, sg.Prompt.Redacted, sg.Prompt.SHA256)
+	fmt.Fprintf(out, "\n--- instructions ---\n%s\n\n--- data ---\n%s", sg.Prompt.System, sg.Prompt.User)
+}
+
+func cmdModelCalls(out io.Writer, a *app.App, c common) error {
+	calls := a.S.ModelCalls()
+	if c.json {
+		return writeJSON(out, calls)
+	}
+	if len(calls) == 0 {
+		fmt.Fprintln(out, "No model calls. taxfold only calls a model when you send a suggestion.")
+		return nil
+	}
+	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "WHEN\tPURPOSE\tMODEL\tENDPOINT\tROWS\tOUTCOME\tPROMPT SHA-256")
+	for _, m := range calls {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s…\n", m.At, m.Purpose, m.Model, m.Endpoint, m.RowsSent, m.Outcome, m.PromptSHA256[:12])
+	}
+	return tw.Flush()
 }
 
 func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate float64, dirt, paye string) error {
@@ -354,7 +642,19 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate flo
 	if set.ExitTaxRateBps > 0 {
 		exit = app.BpsToPercent(set.ExitTaxRateBps) + " (your override)"
 	}
-	fmt.Fprintf(out, "PAYE: %v\nMarginal rate: %s\nExit tax on funds/ETFs: %s\nDIRT deducted at source:\n", set.PAYE, rate, exit)
+	fmt.Fprintf(out, "PAYE: %v\nMarginal rate: %s\nExit tax on funds/ETFs: %s\n", set.PAYE, rate, exit)
+	st := a.ModelStatus()
+	switch {
+	case !st.Enabled:
+		fmt.Fprintln(out, "Model suggestions: off")
+	case st.Blocked != "":
+		fmt.Fprintf(out, "Model suggestions: on, but blocked: %s\n", st.Blocked)
+	case st.Local:
+		fmt.Fprintf(out, "Model suggestions: on, %s via %s at %s (this computer)\n", st.Name, st.Provider, st.ResolvedEndpoint)
+	default:
+		fmt.Fprintf(out, "Model suggestions: on, %s at %s (%s, not this computer)\n", st.Name, st.ResolvedEndpoint, st.CloudProvider)
+	}
+	fmt.Fprintln(out, "DIRT deducted at source:")
 	for _, inst := range a.Institutions() {
 		v := string(set.DIRTAtSource[inst])
 		if v == "" || v == string(model.TriUnknown) {
@@ -365,6 +665,65 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate flo
 		}
 		fmt.Fprintf(out, "  %s: %s\n", inst, v)
 	}
+	return nil
+}
+
+func cmdCheck(out io.Writer, a *app.App, c common) error {
+	res := a.Checks(c.year)
+	if c.json {
+		return writeJSON(out, res)
+	}
+	if len(res.Accounts) == 0 {
+		fmt.Fprintf(out, "No records in %d. Import some statements first.\n", c.year)
+		return nil
+	}
+	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "ACCOUNT\tRECORDS\tFIRST\tLAST\tCHECKED")
+	for _, ac := range res.Accounts {
+		checked := "yes"
+		if !ac.Checked {
+			checked = "no: " + ac.Reason
+		}
+		fmt.Fprintf(tw, "%s\t%d\t%s\t%s\t%s\n", ac.Name, ac.Records, ac.First, ac.Last, checked)
+	}
+	tw.Flush()
+	if len(res.Findings) == 0 {
+		fmt.Fprintf(out, "\nNothing looks missing for %d (as of %s).\n", c.year, res.AsOf)
+		return nil
+	}
+	fmt.Fprintf(out, "\n%d thing(s) to look at for %d (as of %s):\n", len(res.Findings), c.year, res.AsOf)
+	for _, f := range res.Findings {
+		fmt.Fprintf(out, "- [%s] %s\n", f.Check, f.Message)
+	}
+	return nil
+}
+
+func cmdDeadlines(out io.Writer, a *app.App, c common, ics bool) error {
+	cal, err := a.Deadlines()
+	if err != nil {
+		return err
+	}
+	if ics {
+		return cal.ICS(out, time.Now())
+	}
+	if c.json {
+		return writeJSON(out, cal)
+	}
+	if len(cal.Deadlines) == 0 {
+		fmt.Fprintln(out, "No deadlines yet. Import some statements first.")
+	} else {
+		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "DATE\tTAX YEAR\tWHAT\t")
+		for _, d := range cal.Deadlines {
+			past := ""
+			if d.Past {
+				past = "(past)"
+			}
+			fmt.Fprintf(tw, "%s\t%d\t%s\t%s\n", d.Date, d.TaxYear, d.Title, past)
+		}
+		tw.Flush()
+	}
+	fmt.Fprintf(out, "\nAs of %s. Save to your calendar: taxfold deadlines --ics > taxfold.ics\n%s\n", cal.AsOf, cal.Notice)
 	return nil
 }
 

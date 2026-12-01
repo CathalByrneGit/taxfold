@@ -1,0 +1,12 @@
+{
+  "name": "examplebank",
+  "institution": "Example Bank",
+  "headers": ["transaction date", "narrative", "paid out", "paid in", "account number"],
+  "notes": "Synthetic bank used to test mappings. Money out and in are separate columns.",
+  "date": {"column": "transaction date", "formats": ["D MMM YYYY"]},
+  "amount": {"debit": "paid out", "credit": "paid in"},
+  "currency": {"column": "ccy", "default": "EUR"},
+  "description": ["narrative"],
+  "account": {"column": "account number", "redact": true},
+  "kinds": [{"column": "category", "contains": "interest", "kind": "interest"}]
+}

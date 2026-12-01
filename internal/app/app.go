@@ -5,28 +5,45 @@ package app
 import (
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/CathalByrneGit/taxfold/internal/checks"
 	"github.com/CathalByrneGit/taxfold/internal/classify"
 	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
 	"github.com/CathalByrneGit/taxfold/internal/model"
 	"github.com/CathalByrneGit/taxfold/internal/store"
+	"github.com/CathalByrneGit/taxfold/internal/store/sqlite"
 )
 
 // App wraps a store.
-type App struct{ S *store.Store }
+type App struct {
+	S store.Store
+	// Now is the clock, for "today" in deadlines and checks. Tests set it.
+	Now func() time.Time
+}
 
-// Open opens the store at dir.
+func (a *App) now() time.Time {
+	if a.Now == nil {
+		return time.Now()
+	}
+	return a.Now()
+}
+
+// Open opens the profile at dir with the SQLite backend.
 func Open(dir string) (*App, error) {
-	s, err := store.Open(dir)
+	s, err := sqlite.Open(dir)
 	if err != nil {
 		return nil, err
 	}
 	return &App{S: s}, nil
 }
 
+// Close closes the store.
+func (a *App) Close() error { return a.S.Close() }
+
 // Import stores a file and re-runs classification rules on untouched records.
 func (a *App) Import(name string, raw []byte, profile string) (*store.ImportOutcome, error) {
-	out, err := a.S.Import(name, raw, profile)
+	out, err := a.S.Import(name, raw, profile, a.customProfiles()...)
 	if err != nil {
 		return nil, err
 	}
@@ -36,6 +53,39 @@ func (a *App) Import(name string, raw []byte, profile string) (*store.ImportOutc
 		}
 	}
 	return out, nil
+}
+
+// RecordsIn returns a tax year's records, all kinds if kind is empty.
+// The result is never nil (AGENTS.md #9).
+func (a *App) RecordsIn(year int, kind model.Kind) []model.Record {
+	out := []model.Record{}
+	for _, r := range a.S.Records() {
+		if r.Year() == year && (kind == "" || r.Kind == kind) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// TradesIn returns a tax year's trades. The result is never nil.
+func (a *App) TradesIn(year int) []model.Trade {
+	out := []model.Trade{}
+	for _, t := range a.S.Trades() {
+		if t.Year() == year {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// QueueKind validates kind and queues a change to a record's classification.
+// Nothing changes until the person applies the queue (AGENTS.md #6).
+func (a *App) QueueKind(id, kind string) error {
+	k, err := model.ParseKind(kind)
+	if err != nil {
+		return err
+	}
+	return a.S.QueueEdit(id, k)
 }
 
 // Report computes a tax year.
@@ -164,4 +214,9 @@ func BpsToPercent(bps int64) string {
 		return fmt.Sprintf("%d%%", bps/100)
 	}
 	return fmt.Sprintf("%d.%02d%%", bps/100, bps%100)
+}
+
+// Checks looks for signs that a year's records are incomplete, as of today.
+func (a *App) Checks(year int) checks.Result {
+	return checks.Run(year, a.now().Format(model.DateLayout), a.S.Records())
 }

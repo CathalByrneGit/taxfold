@@ -38,38 +38,85 @@ func Hash(data []byte) string {
 }
 
 // Parse reads a CSV export. If profile is empty the profile is detected from
-// the header row.
-func Parse(data []byte, profile string) (*Result, error) {
+// the header row. extra adds the person's own mappings to the built-in formats.
+func Parse(data []byte, profile string, extra ...*Profile) (*Result, error) {
 	header, rows, err := readCSV(data)
 	if err != nil {
 		return nil, err
 	}
 	var p *Profile
 	if profile != "" {
-		if p = Lookup(profile); p == nil {
+		if p = Lookup(profile, extra...); p == nil {
 			return nil, fmt.Errorf("unknown profile %q (see `taxfold profiles`)", profile)
 		}
 		if missing := p.missing(header); len(missing) > 0 {
 			return nil, fmt.Errorf("profile %s: file is missing columns %v", p.Name, missing)
 		}
-	} else if p = Detect(header); p == nil {
-		return nil, fmt.Errorf("no profile matches columns %v; use --profile or the generic template (see docs/formats.md)", header)
+	} else if p = Detect(header, extra...); p == nil {
+		return nil, fmt.Errorf("no format matches columns %v; use --profile, the generic template, or describe the file with a mapping (see docs/formats.md)", header)
 	}
 
+	return parse(data, header, rows, p, nil)
+}
+
+// RowError is a row a profile could not read.
+type RowError struct {
+	Row     int    `json:"row"`
+	Message string `json:"message"`
+}
+
+// maxRowErrors bounds how many bad rows Try reports.
+const maxRowErrors = 50
+
+// Try reads a file with one profile, collecting bad rows instead of stopping
+// at the first, so a new mapping can be checked before it is saved.
+func Try(data []byte, p *Profile) (*Result, []RowError, error) {
+	header, rows, err := readCSV(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	if missing := p.missing(header); len(missing) > 0 {
+		return nil, nil, fmt.Errorf("profile %s: file is missing columns %v", p.Name, missing)
+	}
+	errs := []RowError{}
+	res, err := parse(data, header, rows, p, &errs)
+	return res, errs, err
+}
+
+// parse maps rows with p. With errs nil the first bad row is an error;
+// otherwise bad rows are collected (up to maxRowErrors) and skipped.
+func parse(data []byte, header []string, rows [][]string, p *Profile, errs *[]RowError) (*Result, error) {
 	hash := Hash(data)
 	res := &Result{FileHash: hash, Profile: p.Name, Institution: p.Institution, Verified: p.Verified}
+	idx := index(header)
 	if !p.Verified {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("profile %q is unverified against a real export; check the imported rows", p.Name))
 	}
-	idx := index(header)
+	for _, c := range p.reads {
+		if _, ok := idx[c]; !ok {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("column %q used by %s is not in this file; it is read as empty", c, p.Name))
+		}
+	}
 	for i, cells := range rows {
 		rowNo := i + 1
 		r := row{idx: idx, cells: cells}
 		id := fmt.Sprintf("%s-%d", hash[:12], rowNo)
+		fail := func(err error) error {
+			if errs == nil {
+				return fmt.Errorf("row %d: %w", rowNo, err)
+			}
+			if len(*errs) < maxRowErrors {
+				*errs = append(*errs, RowError{Row: rowNo, Message: err.Error()})
+			}
+			return nil
+		}
 		if p.Trade != nil {
 			t, err := p.Trade(r)
 			if err != nil {
-				return nil, fmt.Errorf("row %d: %w", rowNo, err)
+				if ferr := fail(err); ferr != nil {
+					return nil, ferr
+				}
+				continue
 			}
 			if t == nil {
 				res.Skipped++
@@ -81,7 +128,10 @@ func Parse(data []byte, profile string) (*Result, error) {
 		}
 		d, err := p.Record(r)
 		if err != nil {
-			return nil, fmt.Errorf("row %d: %w", rowNo, err)
+			if ferr := fail(err); ferr != nil {
+				return nil, ferr
+			}
+			continue
 		}
 		if d == nil {
 			res.Skipped++

@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="workspace no-inspector"><main class="browser">
 {{if .Msg}}<div class="callout ok">{{.Msg}}</div>{{end}}
-{{if .Error}}<div class="callout bad">{{.Error}}</div>{{end}}
+{{if .Error}}<div class="callout bad"><span>{{.Error}}{{if contains .Error "no format matches"}} <a href="/formats">Describe this file's format</a>{{end}}</span></div>{{end}}
 <section class="section">
 <form method="post" action="/import" enctype="multipart/form-data">
   <div class="form-row"><label>Statement files (CSV)</label><input type="file" name="files" accept=".csv,text/csv" multiple required></div>
@@ -15,7 +15,7 @@
 </tbody></table></section>
 <section class="section"><div class="section-head"><h2>Supported formats</h2></div>
 <table><thead><tr><th>Format</th><th>Institution</th><th>Status</th><th>Notes</th></tr></thead><tbody>
-{{range .Data.Profiles}}<tr><td class="mono">{{.Name}}</td><td>{{.Institution}}</td><td>{{if .Verified}}<span class="chip">verified</span>{{else}}<span class="chip warn">unverified</span>{{end}}</td><td class="small">{{.Notes}}</td></tr>{{end}}
+{{range .Data.Profiles}}<tr><td class="mono">{{.Name}}</td><td>{{.Institution}}</td><td>{{if .Verified}}<span class="chip">verified</span>{{else}}<span class="chip warn">unverified</span>{{end}}{{if .Custom}} <span class="chip info">yours</span>{{end}}</td><td class="small">{{.Notes}}</td></tr>{{end}}
 </tbody></table></section>
 <p class="notice">{{.Notice}}</p>
 </main></div>

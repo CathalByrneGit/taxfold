@@ -26,8 +26,16 @@ type Profile struct {
 	Verified    bool     // true only once checked against a real export
 	Headers     []string // lower-case columns that must all be present
 	Notes       string
-	Record      func(r row) (*draft, error)       // cash statements
-	Trade       func(r row) (*model.Trade, error) // trade histories
+	// Custom is true for a person's own mapping rather than a built-in format.
+	Custom bool
+	// Signature, if set, is the header signature of the file the mapping was
+	// saved with; a file with exactly those columns uses it first.
+	Signature string
+	// reads lists columns a mapping uses beyond Headers, to warn when absent.
+	reads []string
+
+	Record func(r row) (*draft, error)       // cash statements
+	Trade  func(r row) (*model.Trade, error) // trade histories
 }
 
 func (p *Profile) missing(header []string) []string {
@@ -52,9 +60,9 @@ func Profiles() []*Profile {
 	return out
 }
 
-// Lookup finds a profile by name.
-func Lookup(name string) *Profile {
-	for _, p := range registry {
+// Lookup finds a built-in profile, or one of extra, by name.
+func Lookup(name string, extra ...*Profile) *Profile {
+	for _, p := range append(extra, registry...) {
 		if p.Name == name {
 			return p
 		}
@@ -62,12 +70,20 @@ func Lookup(name string) *Profile {
 	return nil
 }
 
-// Detect picks the profile whose required headers all match, preferring the
-// most specific (most required headers). Generic templates only win when
-// nothing more specific matches.
-func Detect(header []string) *Profile {
+// Detect picks a profile for a header row. A mapping saved for exactly these
+// columns wins. Otherwise the profile whose required headers all match is
+// chosen, preferring the most specific (most required headers) and, on a tie,
+// the person's own mapping. Generic templates only win when nothing more
+// specific matches.
+func Detect(header []string, extra ...*Profile) *Profile {
+	sig := Signature(header)
+	for _, p := range extra {
+		if p.Signature != "" && p.Signature == sig {
+			return p
+		}
+	}
 	var best *Profile
-	for _, p := range registry {
+	for _, p := range append(extra, registry...) {
 		if len(p.missing(header)) > 0 {
 			continue
 		}

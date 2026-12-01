@@ -25,18 +25,26 @@ add a rule here in the same change that fixes it.
 
 - Go version: `go.mod` is the authority (currently Go 1.24). Check unfamiliar
   syntax against the installed toolchain before calling it an error.
-- Pure Go, **standard library only** for now. `CGO_ENABLED=0` must always build.
-  Adding a third-party module needs the user's approval and a note here. (The
-  dev sandbox cannot reach proxy.golang.org, so a new dependency will not even
-  download there.)
-- Storage is an append-only JSON store (`internal/store`), one file per
-  profile. Moving to SQLite is a planned, explicit migration, not a drive-by
-  (see "Storage: SQLite migration" below).
+- Pure Go, standard library plus **one approved module**: `modernc.org/sqlite`
+  (approved 2026-12-01, pinned to v1.45.0, the newest release whose `go.mod`
+  still says Go 1.24; v1.46+ needs Go 1.25+). `CGO_ENABLED=0` must always
+  build. Adding any other module needs the user's approval and a note here.
+  Before bumping a module, check its `go` directive does not raise ours:
+  `curl -s https://proxy.golang.org/<module>/@v/<version>.mod | grep '^go '`.
+- Storage is SQLite (`internal/store/sqlite`, `taxfold.db` per profile) behind
+  the `store.Store` interface. The original JSON store was removed before
+  any release, with no migration path (user, 2026-12-01). Every backend must pass
+  `internal/store/storetest`; new store behaviour gets a case there.
 - Commands:
   - `make build` builds `bin/taxfold`
   - `make test` runs `go test ./...` with the race detector off and `-count=1`
   - `make lint` runs `go vet ./...` and `gofmt -l` (must print nothing)
-  - `make check` runs lint and test. Run it before every commit.
+  - `make check` runs lint and test. Run it before every commit, chained:
+    `make check && git commit ...`. Piping its output (`make check | grep`)
+    hides a failure and lets a broken commit through (happened 2026-12-01).
+- Every `testdata/*.csv` must import with the built-in formats: several tests
+  import them all by glob. A fixture that needs a mapping lives beside it in
+  `testdata/mappings/`.
 - Golden files: `go test ./... -update` rewrites `testdata/*.golden`. Review
   every golden diff by hand before committing it.
 - Never call work done until `make check` passes and you have run the CLI on a
@@ -60,11 +68,17 @@ cmd/taxfold/          CLI entry point only. No business logic.
 internal/model/       Core types: Record, Kind, Disposal, Settings, Redact.
 internal/money/       Integer-cent arithmetic and currency.
 internal/ingest/      CSV reader, delimiter/date sniffing, source profiles.
-internal/store/       Append-only JSON store: files, records, queued edits.
+internal/store/       Store interface and shared types.
+internal/store/sqlite SQLite backend (default) and its numbered migrations.
+internal/store/storetest  Conformance suite every backend must pass.
 internal/classify/    Keyword rules that suggest a Kind for each record.
+internal/checks/      Completeness checks (coverage, month gaps, one-sided transfers). Data checks, not tax rules.
 internal/juris/ie/    Ireland: rules by tax year, CGT, DIRT, dividends, checklist.
 internal/report/      Markdown and JSON rendering of a computed result.
 internal/web/         Local web app (net/http + embedded html/template).
+internal/mcp/         `taxfold mcp`: MCP server (JSON-RPC over stdio) for AI agents.
+internal/llm/         Opt-in model client (Ollama, OpenAI-compatible); enforces #8 before any request.
+internal/assist/      Builds the redacted prompt for a model; no calls, no tax logic.
 docs/                 User and contributor docs. docs/PLAN.md is the roadmap.
 testdata/             Synthetic fixtures and golden outputs only.
 ```
@@ -95,9 +109,20 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
 7. **Unknown is a valid answer.** If the engine cannot classify a row or is
    unsure a rule applies (e.g. whether a crowdfunding loan loss is a
    "debt on a security"), it flags the item for a human. It never guesses.
-8. **Local-first.** No network calls except optional, explicit FX-rate fetches
-   (ECB reference rates), which are cached and recorded as evidence. No
-   telemetry.
+8. **Local-first.** Nothing leaves the machine except two kinds of call, both
+   optional and switched on by the person. No telemetry, ever.
+   - **FX rates**: ECB reference-rate fetches, cached and recorded as evidence.
+   - **Model calls** (AI plan A3 to A5; approved by the user 2026-12-01). Off
+     by default, enabled per profile in settings. A local model (Ollama or
+     llama.cpp on 127.0.0.1) is the default; a cloud model needs its own,
+     separate opt-in naming the provider. Before each call taxfold shows what
+     will be sent. It sends the fewest rows needed, redacts IBANs, PPSNs and
+     card numbers with `model.Redact`, and records the model, endpoint and a
+     SHA-256 of the prompt as evidence. A model's output is only ever a
+     proposal (a mapping, a queued suggestion, a flag) that deterministic code
+     checks; never a figure, never an applied change (#2, #6, #7). Tests use a
+     fake model and make no network calls. Providers use `net/http` from the
+     standard library; an SDK module still needs approval.
 9. **Agent-native.** Every CLI command supports `--json` with a stable schema.
    Agents and humans use the same commands. Lists are `[]`, never `null`.
 10. **The web app is local-only.** It binds to 127.0.0.1, requires the random
@@ -119,11 +144,21 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
       what they do ("Queue change", "Apply all").
     - PRs that change a page include a screenshot of the real page with
       synthetic data (headless Chrome is fine).
+    - MCP (`internal/mcp`) is a third surface over the same `internal/app`
+      functions. Agents may read anything and may only import files and
+      queue kind changes. Never add an MCP tool that applies or discards the
+      queue, changes settings or deletes data: those stay with the person.
+      `TestToolList` pins the set of write tools. Tool errors use
+      `isError` results; tool output never carries absolute paths.
 11. **Bank formats are unverified until proven.** Source profiles are built
     from public descriptions of each export. Mark a profile `Verified: false`
     until someone confirms it against a real export (shape only, never commit
     the file). Unrecognised headers fall back to the generic profile and are
-    flagged, never silently misread.
+    flagged, never silently misread. A person's own formats are mappings
+    (`ingest.Mapping`, JSON), always unverified, saved only after a test on
+    a real file passes. Agents may test mappings (`test_mapping`), never save
+    them. A built-in cash profile should have a twin in `testdata/mappings/`
+    that `TestMappingsMatchBuiltins` proves gives identical records.
 12. **Scope is PAYE-first, built for more.** Year one is a PAYE employee with
     savings and investments (Form 12 + CG1). Keep self-employed (Form 11),
     rental income and other countries possible: new income types are new
@@ -131,15 +166,14 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
 
 ## Storage: SQLite migration
 
-Approved direction (user, 2026-12-01): move from the JSON store to SQLite once
-modules can be downloaded. Rules for that change:
+Done 2026-12-01 (approved by the user the same day). These rules still apply
+to every later storage change:
 
 - Driver: `modernc.org/sqlite` (pure Go, BSD-3), through `database/sql`.
   `CGO_ENABLED=0` must still build. Add it to `NOTICE`.
 - Keep the `store` API (`Import`, `Records`, `Trades`, `QueueEdit`,
   `ApplyQueue`, `Settings`, ...) so `internal/app`, the CLI and the web app do
-  not change. Define it as an interface; the JSON store stays as a reference
-  implementation until SQLite has passed the same tests.
+  not change. It is an interface (`store.Store`).
 - One shared conformance test suite (Kishtin pattern) runs against every
   backend. Existing `store_test.go` cases move into it.
 - Schema in `internal/store/sqlite/migrations/NNNN_name.sql`, applied in
@@ -152,15 +186,18 @@ modules can be downloaded. Rules for that change:
 - Enums (`kind`, `side`, `class`) are TEXT validated in Go, not SQLite CHECKs
   (docbank rule: CHECK and UNIQUE only for permanent invariants). Money is
   INTEGER minor units plus a TEXT currency.
-- Import an existing `data.json` automatically on first open, keep the JSON
-  file as `data.json.migrated`, and test that round trip.
+- Rule suggestions (`ApplyRules`) refresh the latest `record_versions` row
+  while its `kind_by` is not `user` or `profile`; only human corrections add a
+  version, so `Record.Version` counts corrections.
+- Reads come from an in-memory copy reloaded when `PRAGMA data_version`
+  changes (another process committed), so `taxfold serve` sees CLI changes.
 - Use WAL mode, one writer, `busy_timeout`; open with `_pragma=foreign_keys(1)`.
 
 ## Candidate dependencies (ask before adding each)
 
 | Need | Module | Licence | Replaces |
 |---|---|---|---|
-| Storage | `modernc.org/sqlite` | BSD-3 | JSON store |
+| Storage (added) | `modernc.org/sqlite` | BSD-3 | JSON store |
 | Excel import | `github.com/xuri/excelize/v2` | BSD-3 | hand-rolled zip/xml reader |
 | PDF text (Employment Detail Summary, statements) | check licence first; prefer pure Go | - | nothing yet |
 | Web UI (later) | Svelte + kit-ui (as docbank/Kishtin) | Apache-2.0 | html/template pages |
@@ -232,6 +269,8 @@ taken from Revenue guidance where one exists.
 - Use floats for money.
 - Hard-code a rate, threshold or deadline in calculation code.
 - Submit, upload or send anything to a tax authority.
+- Call a model without the person's opt-in, send it unredacted identifiers, or
+  let its output become a figure or an applied change.
 - Auto-claim a relief or loss the rules mark as uncertain.
 - Commit real personal data or leave real-data copies behind.
 - Commit to `main`, force-push, or merge PRs.

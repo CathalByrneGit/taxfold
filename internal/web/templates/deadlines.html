@@ -1,0 +1,23 @@
+{{define "actions"}}<div class="top-actions"><a class="btn" href="/deadlines.ics">Download calendar (.ics)</a></div>{{end}}
+{{define "content"}}
+<div class="workspace no-inspector"><main class="browser">
+{{if .Error}}<div class="callout bad">{{.Error}}</div>{{end}}
+{{with .Data}}
+{{if .Deadlines}}
+<section class="section">
+<div class="section-head"><h2>Filing, payment and fund dates</h2><span class="hint">as of {{.AsOf}}</span></div>
+<table><thead><tr><th>Date</th><th>Tax year</th><th>What</th><th></th></tr></thead><tbody>
+{{range .Deadlines}}<tr{{if .Past}} class="muted"{{end}}>
+  <td class="num">{{.Date}}</td>
+  <td>{{.TaxYear}}</td>
+  <td><div>{{.Title}}</div>{{if .Detail}}<div class="muted small">{{.Detail}}</div>{{end}}</td>
+  <td>{{if .Past}}<span class="chip">Past</span>{{else if eq .Kind "deemed_disposal"}}<span class="chip info">Fund anniversary</span>{{else}}<span class="chip warn">Due</span>{{end}}</td>
+</tr>{{end}}
+</tbody></table>
+</section>
+<p class="muted small">The calendar file has the same dates. Import it into your calendar app; downloading it again later updates the same events.</p>
+{{else}}<div class="empty"><div>No deadlines yet. Import some statements first.</div></div>{{end}}
+{{end}}
+<p class="notice">{{.Notice}}</p>
+</main></div>
+{{end}}

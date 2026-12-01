@@ -155,6 +155,21 @@ type Settings struct {
 	// ExitTaxRateBps overrides the exit-tax rate for funds and ETFs (e.g. 3500).
 	// 0 means use the rate in law for the tax year.
 	ExitTaxRateBps int64 `json:"exit_tax_rate_bps,omitempty"`
+	// Model configures optional model calls (AGENTS.md #8). Off unless Enabled.
+	Model ModelSettings `json:"model"`
+}
+
+// ModelSettings says which model, if any, taxfold may ask for suggestions.
+// A model on this computer is the default; anything else needs CloudProvider
+// set, which is the person's explicit opt-in naming where data goes. API keys
+// are never stored: KeyEnv names the environment variable that holds one.
+type ModelSettings struct {
+	Enabled       bool   `json:"enabled"`
+	Provider      string `json:"provider,omitempty"` // "ollama" or "openai" (any OpenAI-compatible server)
+	Endpoint      string `json:"endpoint,omitempty"` // base URL; empty means the provider's local default
+	Name          string `json:"name,omitempty"`     // model name, e.g. "llama3.1:8b"
+	CloudProvider string `json:"cloud_provider,omitempty"`
+	KeyEnv        string `json:"key_env,omitempty"`
 }
 
 // DefaultSettings returns settings with sensible, explicitly unknown values.

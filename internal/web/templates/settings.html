@@ -24,6 +24,26 @@
 </section>{{end}}
 <button class="btn primary">Save</button>
 </form>
+
+<form method="post" action="/settings/model" id="model">
+<section class="section" style="margin-top:32px"><div class="section-head"><h2>Model suggestions</h2><span class="hint">optional; off unless you turn it on</span></div>
+  {{with .Data.Model}}
+  {{if not .Enabled}}<div class="callout ok"><span>Off. taxfold sends nothing to any model.</span></div>
+  {{else if .Blocked}}<div class="callout"><span>On, but blocked: {{.Blocked}}</span></div>
+  {{else if .Local}}<div class="callout ok"><span>On: {{.Name}} at {{.ResolvedEndpoint}}, on this computer.</span></div>
+  {{else}}<div class="callout"><span>On: {{.Name}} at {{.ResolvedEndpoint}}. This is <strong>not on this computer</strong>; you opted in to {{.CloudProvider}}.</span></div>{{end}}
+  <p class="small muted">A model can propose a format for a bank taxfold does not read. You always see exactly what would be sent first: the column names and up to 8 rows, with account numbers redacted. Every call is logged. A proposal is tested like any format and saved only if you choose to.</p>
+  <div class="form-row"><label for="model_enabled">Allow model suggestions</label><input id="model_enabled" type="checkbox" name="model_enabled" {{if .Enabled}}checked{{end}}></div>
+  <div class="form-row"><label for="model_provider">Kind of server<div class="small muted">Ollama, or any OpenAI-compatible server (llama.cpp, LM Studio, or a cloud API)</div></label>
+    <select id="model_provider" name="model_provider"><option value="ollama" {{if ne .Provider "openai"}}selected{{end}}>Ollama</option><option value="openai" {{if eq .Provider "openai"}}selected{{end}}>OpenAI-compatible</option></select></div>
+  <div class="form-row"><label for="model_name">Model name</label><input class="input" id="model_name" name="model_name" value="{{.Name}}" placeholder="llama3.1:8b"></div>
+  <div class="form-row"><label for="model_endpoint">Address<div class="small muted">Leave empty for the local default (Ollama 127.0.0.1:11434, OpenAI-compatible 127.0.0.1:8080)</div></label><input class="input" id="model_endpoint" name="model_endpoint" value="{{.Endpoint}}" placeholder="local default"></div>
+  <div class="form-row"><label for="model_cloud">Cloud provider<div class="small muted">Only for an address that is not on this computer. Naming the provider is your opt-in to sending the sample there.</div></label><input class="input" id="model_cloud" name="model_cloud" value="{{.CloudProvider}}" placeholder="none"></div>
+  <div class="form-row"><label for="model_key_env">API key variable<div class="small muted">The name of an environment variable that holds the key, e.g. MODEL_API_KEY. taxfold never stores the key.</div></label><input class="input" id="model_key_env" name="model_key_env" value="{{.KeyEnv}}" placeholder="none"></div>
+  {{end}}
+  <div style="margin-top:12px"><button class="btn primary">Save model settings</button></div>
+</section>
+</form>
 <p class="notice">{{.Notice}}</p>
 </main></div>
 {{end}}

@@ -1,0 +1,10 @@
+{
+  "name": "generic-mapped",
+  "institution": "Other",
+  "headers": ["date", "description", "amount", "currency"],
+  "date": {"column": "date", "formats": ["YYYY-MM-DD", "DD/MM/YYYY", "D/M/YYYY", "DD-MM-YYYY", "DD MMM YYYY"]},
+  "amount": {"column": "amount"},
+  "currency": {"column": "currency"},
+  "description": ["description"],
+  "account": {"column": "institution"}
+}

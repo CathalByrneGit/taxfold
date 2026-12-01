@@ -8,7 +8,9 @@ by when. It runs on your own computer. Ireland is the first country supported.
 ## What it does
 
 1. **Import** bank and investment statements: Revolut, bunq, Raisin, AIB,
-   Bank of Ireland, PTSB, or the generic cash and trades templates.
+   Bank of Ireland, PTSB, or the generic cash and trades templates. For any
+   other bank, describe its export once in a small JSON *mapping*, test it on a
+   real file and save it (see [docs/formats.md](docs/formats.md)).
 2. **Classify** each payment (interest, dividend, salary, transfer...). Rules
    suggest; you review and confirm changes in one batch.
 3. **Compute** the Irish figures for a tax year: untaxed deposit interest, DIRT,
@@ -20,6 +22,13 @@ by when. It runs on your own computer. Ireland is the first country supported.
 4. **Report** a checklist with deadlines, the figures for each form, and a list
    of anything that needs your decision. `explain` traces any figure back to the
    exact rows and the sourced rule behind it.
+5. **Check** that nothing is missing: statements that start late or stop early,
+   months with no records, and transfers between your own accounts where only
+   one side was imported. Accounts with too few records to judge are shown as
+   not checked.
+6. **Plan** with a deadlines calendar: every filing and payment date, plus the
+   8-year deemed disposal of fund units you still hold, years ahead. Export it
+   to your calendar app as an `.ics` file.
 
 It never files anything with Revenue and never logs in to ROS or myAccount.
 
@@ -31,11 +40,62 @@ make build
 ./bin/taxfold settings --marginal 40 --dirt Revolut=yes --exit-rate 35
 ./bin/taxfold report --year 2026
 ./bin/taxfold explain interest.untaxed --year 2026
+./bin/taxfold check --year 2026         # anything missing?
+./bin/taxfold deadlines --ics > taxfold.ics
 ./bin/taxfold serve            # local web app, opens on 127.0.0.1
 ```
 
-Data lives in `~/.taxfold/default` (override with `--dir` or `TAXFOLD_DIR`).
+Data lives in `~/.taxfold/default` (override with `--dir` or `TAXFOLD_DIR`):
+a SQLite database, `taxfold.db`, plus a `blobs/` folder holding each imported
+file unchanged, named by its SHA-256.
+
 Every command accepts `--json` for scripts and agents.
+
+## Use it from an AI assistant (MCP)
+
+`taxfold mcp` serves your profile to an AI assistant over the Model Context
+Protocol (stdio). There is no AI inside taxfold; the assistant brings its own.
+It can import files, read the report, explain any figure, list records and
+**queue** a reclassification. It cannot apply or discard queued changes or
+change your settings: you review and apply with `taxfold review apply` or the
+Review page.
+
+Claude Code:
+
+```
+claude mcp add taxfold -- /path/to/bin/taxfold mcp --dir ~/.taxfold/default
+```
+
+Claude Desktop (`claude_desktop_config.json`), or any MCP client that runs a
+local command:
+
+```json
+{"mcpServers": {"taxfold": {"command": "/path/to/bin/taxfold", "args": ["mcp", "--dir", "/home/you/.taxfold/default"]}}}
+```
+
+Privacy: whatever the tools return goes to the assistant's model, which may
+run in the cloud. Account numbers are stored redacted, but dates, amounts and
+descriptions are sent as they are. Use a local model if that matters to you.
+
+## Model suggestions (optional, off by default)
+
+For a bank taxfold does not read, a language model can propose the mapping.
+Use a model on your own computer (Ollama, llama.cpp, LM Studio) or, with a
+separate opt-in that names the provider, a cloud API.
+
+```sh
+taxfold settings --model on --model-provider ollama --model-name llama3.1:8b
+taxfold mapping suggest export.csv                    # shows exactly what would be sent; sends nothing
+taxfold mapping suggest export.csv --send --out mybank.json
+taxfold mapping add mybank.json export.csv            # you save it, after checking
+taxfold model-calls                                   # every call: when, where, rows, prompt hash
+```
+
+What is sent: the column names and at most 8 rows, with IBANs, account,
+card and PPS numbers reduced to their last four characters. The proposal is
+tested on the whole file like any mapping and is never saved or used without
+you. The web app's Settings and Formats pages do the same. An API key is read
+from an environment variable you name; taxfold never stores it.
 
 ## Status
 

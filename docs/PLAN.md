@@ -6,7 +6,7 @@ Status: **approved 2026-12-01.** Decisions:
 - Interfaces: CLI plus a local web app (docbank-style). TUI later.
 - First sources: Revolut, Raisin, bunq, and Irish banks (AIB, Bank of Ireland, PTSB).
 - Scope: PAYE plus investments first (Form 12 + CG1), designed to grow to Form 11.
-- Standard library only for now (see AGENTS.md); JSON store instead of SQLite.
+- Standard library plus `modernc.org/sqlite` (see AGENTS.md); SQLite store since 2026-12-01.
 
 Milestones 1 to 5 are delivered as one vertical slice: import, classify,
 compute and report, from both the CLI and the web app.
@@ -14,7 +14,7 @@ compute and report, from both the CLI and the web app.
 ### Delivered (2026-12-01)
 
 - Import with profiles for Revolut, bunq, Raisin, AIB, BOI, PTSB, plus generic and trades templates.
-- Idempotent, content-addressed JSON store; queued edits with history.
+- Idempotent, content-addressed store; queued edits with history.
 - Ireland 2026 and 2027 rule tables, each value sourced.
 - Interest (DIRT at source vs untaxed), Irish and foreign dividends, Form 12 vs Form 11 test.
 - CGT: FIFO, exemption, loss carry-forward, payment periods, 4-week rule flagged (not applied).
@@ -22,25 +22,49 @@ compute and report, from both the CLI and the web app.
 - Local web app: checklist, records with queued reclassification, review, import, settings, explain.
 - Funds and ETFs: exit tax by year (38% 2026, 35% 2027) with a settings override, distributions,
   no loss relief, 8-year deemed disposal tasks, Form 11 when an EU (non-IE) fund is bought.
+- SQLite store (`taxfold.db`, pure Go `modernc.org/sqlite`) behind a `store.Store`
+  interface, with numbered migrations, record version history, a conformance suite
+  for backends. The unreleased JSON store was removed without a migration.
+- `taxfold mcp` (AI step A1): MCP over stdio, 13 tools (11 read, plus import and
+  queue a kind change); agents cannot apply, discard or change settings.
+- Completeness checks (`taxfold check`, Checks page, `run_checks`) and a deadlines
+  calendar with `.ics` export (`taxfold deadlines`, Deadlines page, `list_deadlines`).
+- Model-suggested mappings (AI step A3): opt-in model settings (Ollama or
+  OpenAI-compatible; local by default, cloud only with a named opt-in, keys from
+  the environment), a redacted 8-row prompt shown before sending, every call
+  logged in `model_calls` (migration 0003), proposals tested like any mapping and
+  never saved automatically (`taxfold mapping suggest`, Formats and Settings pages).
+- Mappings (AI step A2): JSON descriptions of cash statement formats, tested on a
+  real file before saving (`taxfold mapping`, Formats page, MCP `test_mapping`), with
+  each built-in cash profile proven equivalent in `testdata/mappings/`. Migration
+  0002 stores them.
 
-### Handoff (2026-12-01)
+### Handoff (2026-12-01, after the SQLite migration)
 
 State:
-- PR #1 `first-slice` (into `main`): the vertical slice, docbank layout, Apache 2.0.
-- PR #2 `etf-exit-tax` (into `first-slice`, stacked): funds and ETFs under exit tax.
-- `main` holds only `.gitignore` until #1 is merged. If the PRs are still open,
-  branch from `etf-exit-tax`.
-- Previous session could not download Go modules (egress proxy refused
-  proxy.golang.org; disabling checksums was correctly blocked). The user is
-  starting a new session with `proxy.golang.org` and `sum.golang.org` allowed.
+- `main` holds PRs #1 and #2. The SQLite migration is on branch
+  `claude/sqlite-migration-qj790j` with its own PR; branch from it if that PR
+  is still open.
+- Go modules download in this sandbox (proxy.golang.org and sum.golang.org are
+  allowed). `modernc.org/sqlite` is pinned to v1.45.0 to stay on Go 1.24.
 
-First tasks for the next session, in order:
-1. Confirm modules download: `go list -m -versions modernc.org/sqlite`. If it
-   fails, stop and tell the user; do not work around it.
-2. SQLite migration as described in AGENTS.md ("Storage: SQLite migration"),
-   on a new branch with its own PR. Update AGENTS.md's "standard library only"
-   line and NOTICE in the same change.
-3. Then continue the list below.
+- The same branch also carries the AI/analytics plan and `taxfold mcp` (A1).
+  MCP was checked with raw JSON-RPC sessions against the real binary; an
+  official-SDK client check was not run (installing the Python `mcp` package
+  was blocked in that session).
+
+- Analytics 2 (completeness, without balances) and 3 (deadlines calendar) are
+  also on that branch, with screenshots in docs/screenshots.
+
+- A2 (mappings) and A3 (model-suggested mappings) are on the same branch too.
+  A3 was tested against fake model servers only; no real model was run.
+
+First task for the next session: try A3 with a real local model (Ollama) on
+the synthetic example bank and tune the prompt if needed. Then A5 (queued
+suggestions for unknown records) or A4 (after a text-PDF parser). Other
+candidates are the
+running-balance check, XLSX ingest, or moving built-in cash profiles onto their
+mapping twins.
 
 ### Next
 
@@ -50,7 +74,62 @@ First tasks for the next session, in order:
 5. XLSX ingest (stdlib `archive/zip` + `encoding/xml`), then text PDFs (Employment Detail Summary).
 6. FX conversion with cached ECB reference rates recorded as evidence.
 7. Form 11 scope: rental income, self-employment, preliminary tax.
-8. `taxfold mcp` for agents.
+8. AI and analytics: see the next section. A1 (`taxfold mcp`), A2 (mappings)
+   A3 (model-suggested mappings) and analytics 2 and 3 are done.
+
+## AI and analytics plan (agreed 2026-12-01)
+
+The rule for every AI feature: **the model proposes, deterministic code
+decides.** Model output becomes a parser mapping, a queued suggestion or a
+flag. It never becomes a tax figure or an applied change. Invariants #2
+(traceable), #6 (queued) and #7 (never guess) hold unchanged.
+
+### AI steps, in order
+
+| # | Step | Network | Done when |
+|---|------|---------|-----------|
+| A1 (**done**) | `taxfold mcp`: MCP server over stdio. Read tools (years, report, explain, records, files, profiles, settings, review queue) and two write tools (import a file, queue a kind change). No apply, discard or settings tools: those stay with the person. | None: the model lives in the client | An MCP client can import fixtures, compute, explain and queue a change; tests drive the protocol |
+| A2 (**done**) | Declarative source profiles: a JSON mapping (columns, date format, sign convention, institution) usable instead of Go code, saved per header signature, `Verified: false` | None | A hand-written mapping imports a fixture to the same records as its Go profile |
+| A3 (**done**) | Model-proposed mappings for unrecognised files. Redacted headers and a few rows go to a model, which returns an A2 mapping. taxfold parses with it and checks: every row used, sane dates, non-zero amounts (running balances not yet: they need `Record.Balance` kept at import). The person confirms once, then no model is needed for that layout. | Opt-in (allowed by #8 since 2026-12-01) | A wrong mapping is caught by reconciliation in tests (fake model) |
+| A4 | Vision model for scanned PDFs: table rows with page + bounding box as evidence, stored as a derived file linked to the PDF's hash, marked "extracted by <model>", checked against statement totals. Text PDFs get a plain parser first (Next #5). | Opt-in | Extracted rows reconcile with a synthetic statement's totals |
+| A5 | Model suggestions for leftover `unknown` records, as `KindBy: "llm:<model>"` entries in the review queue only | Opt-in | Suggestions never apply without `review apply` |
+
+**Model provider (A3 to A5):** one small interface with a local backend
+(Ollama or llama.cpp, the default) and an opt-in cloud backend. Each call
+shows what will be sent, redacts IBANs, PPSNs and card numbers with
+`model.Redact`, and records the model name and a prompt hash as evidence.
+AGENTS.md invariant #8 was changed on 2026-12-01 (user's decision) to allow
+opt-in model calls, local by default, under the conditions listed there.
+
+**MCP privacy note:** `taxfold mcp` sends tool results to whichever model the
+client uses, which may be a cloud model. Account numbers are already redacted
+at import; descriptions, amounts and dates are not. The docs must say so plainly.
+
+### Analytics, by value
+
+Each one is an `internal/app` function with a CLI command and a web page, so
+it is also an MCP tool.
+
+1. Tax planning: unused CGT exemption and which sales would use it; selling by
+   30 November vs in December (payment date); when the 4-week rule bites.
+2. Completeness checks (**done**, except balances): late starts, early stops,
+   month gaps and one-sided transfers. Still to do: running-balance gaps, which
+   need `Record.Balance` kept at import (model, profiles and a schema migration).
+3. Deadlines calendar, including future 8-year deemed disposals; `.ics` export (**done**).
+4. Year over year: interest, dividends, gains and fees per institution;
+   effective interest rate per account and the DIRT it costs.
+5. Unrealised position: cost basis and holding period per asset, with values
+   the person types in until prices and FX exist.
+6. Fees report: broker fees, FX spread, fund fees (some allowable for CGT).
+7. Preliminary tax estimate (with Form 11 scope).
+
+### Order of work
+
+1. A1 `taxfold mcp`.
+2. Analytics 2 and 3 (completeness, deadlines calendar).
+3. A2 declarative profiles.
+4. A3 model-proposed mappings (#8 decided 2026-12-01).
+5. A4 vision model for PDFs, after the text-PDF parser.
 
 ## Goal
 
@@ -96,7 +175,7 @@ type Jurisdiction interface {
 | 5 | Report: checklist + deadlines + evidence index (Markdown, CSV, JSON) | `taxfold report --year 2026` reads correctly end to end |
 | 6 | XLSX (excelize) and text-PDF (statements, P60/Employment Detail Summary) ingest | Fixtures parse to the same records as their CSV twins |
 | 7 | Review queue + Bubble Tea TUI | Queue, review, apply edits in one session |
-| 8 | `taxfold mcp` for agents | An agent can import, compute and explain via MCP |
+| 8 | `taxfold mcp` for agents (step A1) | An agent can import, compute and explain via MCP (**done**) |
 
 ## Later options
 

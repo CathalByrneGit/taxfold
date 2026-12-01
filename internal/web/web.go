@@ -4,9 +4,11 @@
 package web
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -14,11 +16,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/CathalByrneGit/taxfold/internal/app"
-	"github.com/CathalByrneGit/taxfold/internal/ingest"
 	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
 	"github.com/CathalByrneGit/taxfold/internal/model"
 	"github.com/CathalByrneGit/taxfold/internal/report"
@@ -47,12 +50,13 @@ func New(a *app.App) (*Server, error) {
 		return nil, err
 	}
 	funcs := template.FuncMap{
-		"rule": report.Value,
-		"qty":  report.Qty,
-		"neg":  func(m model.Record) bool { return m.Amount.Minor < 0 },
+		"rule":     report.Value,
+		"qty":      report.Qty,
+		"neg":      func(m model.Record) bool { return m.Amount.Minor < 0 },
+		"contains": strings.Contains,
 	}
 	s := &Server{a: a, token: hex.EncodeToString(b), tmpl: map[string]*template.Template{}}
-	for _, page := range []string{"dashboard", "records", "review", "import", "settings", "explain"} {
+	for _, page := range []string{"dashboard", "records", "review", "import", "settings", "explain", "deadlines", "checks", "formats"} {
 		files := []string{"templates/layout.html", "templates/inspector.html", "templates/" + page + ".html"}
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templatesFS, files...)
 		if err != nil {
@@ -96,7 +100,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /import", s.importPost)
 	mux.HandleFunc("GET /settings", s.settings)
 	mux.HandleFunc("POST /settings", s.settingsPost)
+	mux.HandleFunc("POST /settings/model", s.settingsModelPost)
 	mux.HandleFunc("GET /explain", s.explain)
+	mux.HandleFunc("GET /deadlines", s.deadlines)
+	mux.HandleFunc("GET /checks", s.checks)
+	mux.HandleFunc("GET /formats", s.formats)
+	mux.HandleFunc("POST /formats", s.formatsPost)
+	mux.HandleFunc("POST /formats/remove", s.formatsRemove)
+	mux.HandleFunc("GET /deadlines.ics", s.deadlinesICS)
 	mux.HandleFunc("GET /api/report", s.apiReport)
 	return s.guard(mux)
 }
@@ -169,6 +180,36 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, p p
 	}
 }
 
+func (s *Server) deadlines(w http.ResponseWriter, r *http.Request) {
+	cal, err := s.a.Deadlines()
+	p := page{Title: "Deadlines", Year: s.year(r), Data: cal}
+	if err != nil {
+		p.Error = err.Error()
+	}
+	s.render(w, r, "deadlines", p)
+}
+
+func (s *Server) checks(w http.ResponseWriter, r *http.Request) {
+	y := s.year(r)
+	s.render(w, r, "checks", page{Title: fmt.Sprintf("Checks %d", y), Year: y, Data: s.a.Checks(y)})
+}
+
+func (s *Server) deadlinesICS(w http.ResponseWriter, r *http.Request) {
+	cal, err := s.a.Deadlines()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	var buf bytes.Buffer
+	if err := cal.ICS(&buf, time.Now()); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="taxfold-deadlines.ics"`)
+	w.Write(buf.Bytes())
+}
+
 func (s *Server) year(r *http.Request) int {
 	if y, err := strconv.Atoi(r.URL.Query().Get("year")); err == nil && y > 0 {
 		return y
@@ -194,12 +235,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 	y := s.year(r)
 	kind := r.URL.Query().Get("kind")
-	var recs []model.Record
-	for _, rec := range s.a.S.Records() {
-		if rec.Year() == y && (kind == "" || string(rec.Kind) == kind) {
-			recs = append(recs, rec)
-		}
-	}
+	recs := s.a.RecordsIn(y, model.Kind(kind))
 	queued := map[string]model.Kind{}
 	for _, e := range s.a.S.Queue() {
 		queued[e.RecordID] = e.To
@@ -210,26 +246,12 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 		selected = rec
 	}
 	s.render(w, r, "records", page{Title: fmt.Sprintf("Records %d", y), Year: y, Sel: sel, Data: map[string]any{
-		"Records": recs, "Kinds": model.Kinds, "Kind": kind, "Queued": queued, "Trades": tradesIn(s.a, y), "Selected": selected,
+		"Records": recs, "Kinds": model.Kinds, "Kind": kind, "Queued": queued, "Trades": s.a.TradesIn(y), "Selected": selected,
 	}})
 }
 
-func tradesIn(a *app.App, y int) []model.Trade {
-	var out []model.Trade
-	for _, t := range a.S.Trades() {
-		if t.Year() == y {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
 func (s *Server) queueKind(w http.ResponseWriter, r *http.Request) {
-	k, err := model.ParseKind(r.FormValue("kind"))
-	if err == nil {
-		err = s.a.S.QueueEdit(r.FormValue("id"), k)
-	}
-	if err != nil {
+	if err := s.a.QueueKind(r.FormValue("id"), r.FormValue("kind")); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -271,14 +293,14 @@ func (s *Server) reviewDiscard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) importPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, "import", page{Title: "Import", Data: map[string]any{"Profiles": ingest.Profiles(), "Files": s.a.S.Files()}})
+	s.render(w, r, "import", page{Title: "Import", Data: map[string]any{"Profiles": s.a.Profiles(), "Files": s.a.S.Files()}})
 }
 
 func (s *Server) importPost(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
 	if err := r.ParseMultipartForm(maxUpload); err != nil {
 		s.render(w, r, "import", page{Title: "Import", Error: "Upload too large or malformed: " + err.Error(),
-			Data: map[string]any{"Profiles": ingest.Profiles(), "Files": s.a.S.Files()}})
+			Data: map[string]any{"Profiles": s.a.Profiles(), "Files": s.a.S.Files()}})
 		return
 	}
 	var msgs []string
@@ -314,7 +336,111 @@ func (s *Server) importPost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.render(w, r, "import", page{Title: "Import", Msg: strings.Join(msgs, " · "), Error: strings.Join(errs, " · "),
-		Data: map[string]any{"Profiles": ingest.Profiles(), "Files": s.a.S.Files()}})
+		Data: map[string]any{"Profiles": s.a.Profiles(), "Files": s.a.S.Files()}})
+}
+
+// maxCarriedSample is the largest sample file carried in the page between
+// "Test" and "Save format", so the person need not attach it again.
+const maxCarriedSample = 1 << 20
+
+type formatsData struct {
+	Mappings   []app.MappingInfo
+	Spec       string
+	SampleName string
+	SampleB64  string // set after a test when the sample is small enough to carry
+	Test       *app.MappingTest
+	Saved      bool
+	Suggestion *app.Suggestion
+	Model      app.ModelStatus
+}
+
+func (s *Server) formats(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, "formats", page{Title: "Formats", Year: s.year(r), Data: formatsData{Mappings: s.a.Mappings(), Model: s.a.ModelStatus()}})
+}
+
+func (s *Server) formatsPost(w http.ResponseWriter, r *http.Request) {
+	d := formatsData{}
+	p := page{Title: "Formats", Year: s.year(r)}
+	defer func() {
+		d.Mappings, d.Model = s.a.Mappings(), s.a.ModelStatus()
+		p.Data = d
+		s.render(w, r, "formats", p)
+	}()
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+	if err := r.ParseMultipartForm(maxUpload); err != nil {
+		p.Error = "Upload too large or malformed: " + err.Error()
+		return
+	}
+	d.Spec = r.FormValue("spec")
+	raw, name, err := sampleFile(r)
+	if err != nil {
+		p.Error = err.Error()
+		return
+	}
+	d.SampleName = name
+	if len(raw) <= maxCarriedSample {
+		d.SampleB64 = base64.StdEncoding.EncodeToString(raw)
+	}
+	switch action := r.FormValue("action"); action {
+	case "preview":
+		d.Suggestion, err = s.a.PrepareSuggestion(name, raw)
+	case "suggest":
+		d.Suggestion, err = s.a.SendSuggestion(r.Context(), name, raw)
+		if d.Suggestion != nil && d.Suggestion.Spec != "" {
+			d.Spec, d.Test = d.Suggestion.Spec, d.Suggestion.Test
+		}
+	default:
+		if strings.TrimSpace(d.Spec) == "" {
+			p.Error = "paste or write a mapping first, or ask your model to suggest one"
+			return
+		}
+		if action == "save" {
+			d.Test, err = s.a.SaveMapping([]byte(d.Spec), name, raw)
+			if err == nil {
+				d.Saved = true
+				p.Msg = fmt.Sprintf("Saved %s. Files with these columns now import with it.", d.Test.Mapping)
+				return
+			}
+		} else {
+			d.Test, err = s.a.TestMapping([]byte(d.Spec), name, raw)
+		}
+	}
+	if err != nil {
+		p.Error = err.Error()
+	}
+}
+
+// sampleFile returns the uploaded sample, or the one carried from a test.
+func sampleFile(r *http.Request) ([]byte, string, error) {
+	if fhs := r.MultipartForm.File["sample"]; len(fhs) > 0 && fhs[0].Size > 0 {
+		if fhs[0].Size > maxFileSize {
+			return nil, "", fmt.Errorf("%s: file too large", fhs[0].Filename)
+		}
+		f, err := fhs[0].Open()
+		if err != nil {
+			return nil, "", err
+		}
+		defer f.Close()
+		raw, err := io.ReadAll(f)
+		return raw, fhs[0].Filename, err
+	}
+	if b64 := r.FormValue("sample_b64"); b64 != "" {
+		raw, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			return nil, "", fmt.Errorf("attach the sample file again")
+		}
+		return raw, r.FormValue("sample_name"), nil
+	}
+	return nil, "", fmt.Errorf("attach a sample file from the bank to test the format on")
+}
+
+func (s *Server) formatsRemove(w http.ResponseWriter, r *http.Request) {
+	name := r.FormValue("name")
+	if err := s.a.RemoveMapping(name); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	http.Redirect(w, r, "/formats?msg="+url.QueryEscape("Removed "+name+". Records it imported are kept."), http.StatusSeeOther)
 }
 
 func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
@@ -342,7 +468,28 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			lawRates = append(lawRates, r.ExitTaxRate)
 		}
 	}
-	s.render(w, r, "settings", page{Title: "Settings", Data: map[string]any{"Settings": set, "Institutions": insts, "ExitRate": exit, "LawRates": lawRates}})
+	s.render(w, r, "settings", page{Title: "Settings", Data: map[string]any{"Settings": set, "Institutions": insts, "ExitRate": exit,
+		"LawRates": lawRates, "Model": s.a.ModelStatus()}})
+}
+
+func (s *Server) settingsModelPost(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	m := model.ModelSettings{
+		Enabled:       r.FormValue("model_enabled") == "on",
+		Provider:      r.FormValue("model_provider"),
+		Endpoint:      r.FormValue("model_endpoint"),
+		Name:          r.FormValue("model_name"),
+		CloudProvider: r.FormValue("model_cloud"),
+		KeyEnv:        r.FormValue("model_key_env"),
+	}
+	if err := s.a.SetModel(m); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	http.Redirect(w, r, "/settings?msg=Saved+model+settings#model", http.StatusSeeOther)
 }
 
 func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
