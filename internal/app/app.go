@@ -43,7 +43,7 @@ func (a *App) Close() error { return a.S.Close() }
 
 // Import stores a file and re-runs classification rules on untouched records.
 func (a *App) Import(name string, raw []byte, profile string) (*store.ImportOutcome, error) {
-	out, err := a.S.Import(name, raw, profile)
+	out, err := a.S.Import(name, raw, profile, a.customProfiles()...)
 	if err != nil {
 		return nil, err
 	}

@@ -20,8 +20,9 @@ import (
 
 // Store is a profile's data. Read methods never return nil slices.
 type Store interface {
-	// Import parses and stores a file. Re-importing identical bytes changes nothing.
-	Import(name string, raw []byte, profile string) (*ImportOutcome, error)
+	// Import parses and stores a file. Re-importing identical bytes changes
+	// nothing. extra adds the person's own formats to the built-in ones.
+	Import(name string, raw []byte, profile string, extra ...*ingest.Profile) (*ImportOutcome, error)
 	// Files lists imported files in import order.
 	Files() []File
 	// Records returns all records sorted by date then ID.

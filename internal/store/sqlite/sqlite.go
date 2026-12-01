@@ -177,7 +177,7 @@ func (s *Store) write(fn func(ctx context.Context, tx *sql.Tx) error) error {
 }
 
 // Import parses and stores a file. Re-importing identical bytes changes nothing.
-func (s *Store) Import(name string, raw []byte, profile string) (*store.ImportOutcome, error) {
+func (s *Store) Import(name string, raw []byte, profile string, extra ...*ingest.Profile) (*store.ImportOutcome, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	hash := ingest.Hash(raw)
@@ -189,7 +189,7 @@ func (s *Store) Import(name string, raw []byte, profile string) (*store.ImportOu
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("import %s: %w", filepath.Base(name), err)
 	}
-	res, err := ingest.Parse(raw, profile)
+	res, err := ingest.Parse(raw, profile, extra...)
 	if err != nil {
 		return nil, err
 	}

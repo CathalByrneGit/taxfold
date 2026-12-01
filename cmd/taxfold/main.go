@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/CathalByrneGit/taxfold/internal/app"
-	"github.com/CathalByrneGit/taxfold/internal/ingest"
 	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
 	"github.com/CathalByrneGit/taxfold/internal/mcp"
 	"github.com/CathalByrneGit/taxfold/internal/model"
@@ -31,7 +30,10 @@ Usage: taxfold <command> [flags]
 
 Commands:
   import FILE...        import CSV statements (Revolut, bunq, Raisin, AIB, BOI, PTSB, templates)
-  profiles              list supported file formats
+  profiles              list supported file formats (built-in and your own)
+  mapping test MAPPING.json FILE   try a format you described on a sample file
+  mapping add MAPPING.json FILE    save it (only if the test passes)
+  mapping list|show NAME|remove NAME
   records               list imported records
   set-kind ID KIND      queue a change to a record's classification
   review [apply|discard] show, apply or discard queued changes
@@ -114,11 +116,6 @@ func run(args []string, out io.Writer) error {
 	case "version":
 		fmt.Fprintln(out, "taxfold", version)
 		return nil
-	case "profiles":
-		if _, err := parse(fs, rest); err != nil {
-			return err
-		}
-		return cmdProfiles(out, c)
 	}
 
 	var profile, addr string
@@ -153,6 +150,10 @@ func run(args []string, out io.Writer) error {
 	}
 
 	switch cmd {
+	case "profiles":
+		return cmdProfiles(out, a, c)
+	case "mapping":
+		return cmdMapping(out, a, c, pos)
 	case "import":
 		return cmdImport(out, a, c, pos, profile)
 	case "records":
@@ -205,26 +206,140 @@ func writeJSON(out io.Writer, v any) error {
 	return enc.Encode(v)
 }
 
-func cmdProfiles(out io.Writer, c common) error {
+func cmdProfiles(out io.Writer, a *app.App, c common) error {
 	type p struct {
 		Name, Institution string
 		Verified          bool
+		Custom            bool `json:"custom"`
 		Columns           []string
 		Notes             string
 	}
-	var ps []p
-	for _, x := range ingest.Profiles() {
-		ps = append(ps, p{x.Name, x.Institution, x.Verified, x.Headers, x.Notes})
+	ps := []p{}
+	for _, x := range a.Profiles() {
+		ps = append(ps, p{x.Name, x.Institution, x.Verified, x.Custom, x.Headers, x.Notes})
 	}
 	if c.json {
 		return writeJSON(out, ps)
 	}
 	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(tw, "PROFILE\tINSTITUTION\tVERIFIED\tNOTES")
+	fmt.Fprintln(tw, "PROFILE\tINSTITUTION\tVERIFIED\tYOURS\tNOTES")
 	for _, x := range ps {
-		fmt.Fprintf(tw, "%s\t%s\t%v\t%s\n", x.Name, x.Institution, x.Verified, x.Notes)
+		yours := ""
+		if x.Custom {
+			yours = "yes"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%v\t%s\t%s\n", x.Name, x.Institution, x.Verified, yours, x.Notes)
 	}
 	return tw.Flush()
+}
+
+const mappingUsage = "usage: taxfold mapping test|add MAPPING.json FILE, mapping list, mapping show NAME, mapping remove NAME"
+
+func cmdMapping(out io.Writer, a *app.App, c common, pos []string) error {
+	if len(pos) == 0 {
+		return errors.New(mappingUsage)
+	}
+	switch pos[0] {
+	case "test", "add":
+		if len(pos) != 3 {
+			return errors.New(mappingUsage)
+		}
+		spec, err := os.ReadFile(pos[1])
+		if err != nil {
+			return err
+		}
+		raw, err := os.ReadFile(pos[2])
+		if err != nil {
+			return err
+		}
+		var res *app.MappingTest
+		var saveErr error
+		if pos[0] == "test" {
+			if res, err = a.TestMapping(spec, pos[2], raw); err != nil {
+				return err
+			}
+		} else if res, saveErr = a.SaveMapping(spec, pos[2], raw); res == nil {
+			return saveErr
+		}
+		if c.json {
+			if err := writeJSON(out, res); err != nil {
+				return err
+			}
+			return saveErr
+		}
+		printMappingTest(out, res)
+		switch {
+		case saveErr != nil:
+			return saveErr
+		case pos[0] == "add":
+			fmt.Fprintf(out, "\nSaved %s. Files with these columns now import with it: taxfold import %s\n", res.Mapping, filepath.Base(pos[2]))
+		case res.OK:
+			fmt.Fprintf(out, "\nLooks right? Save it with: taxfold mapping add %s %s\n", pos[1], pos[2])
+		}
+		return nil
+	case "list":
+		ms := a.Mappings()
+		if c.json {
+			return writeJSON(out, ms)
+		}
+		if len(ms) == 0 {
+			fmt.Fprintln(out, "No formats of your own yet. See `taxfold mapping test`.")
+			return nil
+		}
+		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "NAME\tINSTITUTION\tSAVED\tPROBLEM")
+		for _, m := range ms {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", m.Name, m.Institution, m.CreatedAt, m.Problem)
+		}
+		return tw.Flush()
+	case "show":
+		if len(pos) != 2 {
+			return errors.New(mappingUsage)
+		}
+		for _, m := range a.Mappings() {
+			if m.Name == pos[1] {
+				_, err := fmt.Fprintf(out, "%s\n", m.Spec)
+				return err
+			}
+		}
+		return fmt.Errorf("no format named %q", pos[1])
+	case "remove":
+		if len(pos) != 2 {
+			return errors.New(mappingUsage)
+		}
+		if err := a.RemoveMapping(pos[1]); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Removed %s. Records it imported are kept.\n", pos[1])
+		return nil
+	}
+	return errors.New(mappingUsage)
+}
+
+func printMappingTest(out io.Writer, t *app.MappingTest) {
+	fmt.Fprintf(out, "%s on %s: %d row(s), %d record(s), %d skipped, %d unreadable\n", t.Mapping, t.File, t.Rows, t.Records, t.Skipped, len(t.RowErrors))
+	for _, e := range t.RowErrors {
+		fmt.Fprintf(out, "  row %d: %s\n", e.Row, e.Message)
+	}
+	for _, p := range t.Problems {
+		fmt.Fprintf(out, "  problem: %s\n", p)
+	}
+	for _, w := range t.Warnings {
+		fmt.Fprintf(out, "  warning: %s\n", w)
+	}
+	if len(t.Preview) > 0 {
+		fmt.Fprintln(out, "\nFirst records:")
+		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+		for _, r := range t.Preview {
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n", r.Date, r.Amount, r.Kind, r.Account, r.Description)
+		}
+		tw.Flush()
+	}
+	if t.OK {
+		fmt.Fprintln(out, "\nResult: every row read and nothing looks wrong.")
+	} else {
+		fmt.Fprintln(out, "\nResult: not ready to save. Fix the problems above and test again.")
+	}
 }
 
 func cmdImport(out io.Writer, a *app.App, c common, files []string, profile string) error {
