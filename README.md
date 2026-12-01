@@ -34,7 +34,12 @@ make build
 ./bin/taxfold serve            # local web app, opens on 127.0.0.1
 ```
 
-Data lives in `~/.taxfold/default` (override with `--dir` or `TAXFOLD_DIR`).
+Data lives in `~/.taxfold/default` (override with `--dir` or `TAXFOLD_DIR`):
+a SQLite database, `taxfold.db`, plus a `blobs/` folder holding each imported
+file unchanged, named by its SHA-256. A profile made by an earlier taxfold
+(`data.json`) is copied into `taxfold.db` the first time you open it; the old
+file is kept as `data.json.migrated`.
+
 Every command accepts `--json` for scripts and agents.
 
 ## Status

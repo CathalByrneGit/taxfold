@@ -25,13 +25,17 @@ add a rule here in the same change that fixes it.
 
 - Go version: `go.mod` is the authority (currently Go 1.24). Check unfamiliar
   syntax against the installed toolchain before calling it an error.
-- Pure Go, **standard library only** for now. `CGO_ENABLED=0` must always build.
-  Adding a third-party module needs the user's approval and a note here. (The
-  dev sandbox cannot reach proxy.golang.org, so a new dependency will not even
-  download there.)
-- Storage is an append-only JSON store (`internal/store`), one file per
-  profile. Moving to SQLite is a planned, explicit migration, not a drive-by
-  (see "Storage: SQLite migration" below).
+- Pure Go, standard library plus **one approved module**: `modernc.org/sqlite`
+  (approved 2026-12-01, pinned to v1.45.0, the newest release whose `go.mod`
+  still says Go 1.24; v1.46+ needs Go 1.25+). `CGO_ENABLED=0` must always
+  build. Adding any other module needs the user's approval and a note here.
+  Before bumping a module, check its `go` directive does not raise ours:
+  `curl -s https://proxy.golang.org/<module>/@v/<version>.mod | grep '^go '`.
+- Storage is SQLite (`internal/store/sqlite`, `taxfold.db` per profile) behind
+  the `store.Store` interface. The JSON store (`store.OpenJSON`) is kept as the
+  reference implementation and for migrating old `data.json` profiles. Both
+  must pass `internal/store/storetest`; new store behaviour gets a case there,
+  not in one backend's tests.
 - Commands:
   - `make build` builds `bin/taxfold`
   - `make test` runs `go test ./...` with the race detector off and `-count=1`
@@ -60,7 +64,9 @@ cmd/taxfold/          CLI entry point only. No business logic.
 internal/model/       Core types: Record, Kind, Disposal, Settings, Redact.
 internal/money/       Integer-cent arithmetic and currency.
 internal/ingest/      CSV reader, delimiter/date sniffing, source profiles.
-internal/store/       Append-only JSON store: files, records, queued edits.
+internal/store/       Store interface, shared types, JSON reference backend.
+internal/store/sqlite SQLite backend (default) and its numbered migrations.
+internal/store/storetest  Conformance suite every backend must pass.
 internal/classify/    Keyword rules that suggest a Kind for each record.
 internal/juris/ie/    Ireland: rules by tax year, CGT, DIRT, dividends, checklist.
 internal/report/      Markdown and JSON rendering of a computed result.
@@ -131,8 +137,8 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
 
 ## Storage: SQLite migration
 
-Approved direction (user, 2026-12-01): move from the JSON store to SQLite once
-modules can be downloaded. Rules for that change:
+Done 2026-12-01 (approved by the user the same day). These rules still apply
+to every later storage change:
 
 - Driver: `modernc.org/sqlite` (pure Go, BSD-3), through `database/sql`.
   `CGO_ENABLED=0` must still build. Add it to `NOTICE`.
@@ -153,14 +159,21 @@ modules can be downloaded. Rules for that change:
   (docbank rule: CHECK and UNIQUE only for permanent invariants). Money is
   INTEGER minor units plus a TEXT currency.
 - Import an existing `data.json` automatically on first open, keep the JSON
-  file as `data.json.migrated`, and test that round trip.
+  file as `data.json.migrated`, and test that round trip. The JSON file's
+  SHA-256 goes in `legacy_json` in the same transaction, so an interrupted
+  rename is finished, not re-imported.
+- Rule suggestions (`ApplyRules`) refresh the latest `record_versions` row
+  while its `kind_by` is not `user` or `profile`; only human corrections add a
+  version. This keeps `Record.Version` identical across backends.
+- Reads come from an in-memory copy reloaded when `PRAGMA data_version`
+  changes (another process committed), so `taxfold serve` sees CLI changes.
 - Use WAL mode, one writer, `busy_timeout`; open with `_pragma=foreign_keys(1)`.
 
 ## Candidate dependencies (ask before adding each)
 
 | Need | Module | Licence | Replaces |
 |---|---|---|---|
-| Storage | `modernc.org/sqlite` | BSD-3 | JSON store |
+| Storage (added) | `modernc.org/sqlite` | BSD-3 | JSON store |
 | Excel import | `github.com/xuri/excelize/v2` | BSD-3 | hand-rolled zip/xml reader |
 | PDF text (Employment Detail Summary, statements) | check licence first; prefer pure Go | - | nothing yet |
 | Web UI (later) | Svelte + kit-ui (as docbank/Kishtin) | Apache-2.0 | html/template pages |

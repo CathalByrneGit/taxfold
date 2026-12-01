@@ -6,7 +6,7 @@ Status: **approved 2026-12-01.** Decisions:
 - Interfaces: CLI plus a local web app (docbank-style). TUI later.
 - First sources: Revolut, Raisin, bunq, and Irish banks (AIB, Bank of Ireland, PTSB).
 - Scope: PAYE plus investments first (Form 12 + CG1), designed to grow to Form 11.
-- Standard library only for now (see AGENTS.md); JSON store instead of SQLite.
+- Standard library plus `modernc.org/sqlite` (see AGENTS.md); SQLite store since 2026-12-01.
 
 Milestones 1 to 5 are delivered as one vertical slice: import, classify,
 compute and report, from both the CLI and the web app.
@@ -22,25 +22,21 @@ compute and report, from both the CLI and the web app.
 - Local web app: checklist, records with queued reclassification, review, import, settings, explain.
 - Funds and ETFs: exit tax by year (38% 2026, 35% 2027) with a settings override, distributions,
   no loss relief, 8-year deemed disposal tasks, Form 11 when an EU (non-IE) fund is bought.
+- SQLite store (`taxfold.db`, pure Go `modernc.org/sqlite`) behind a `store.Store`
+  interface, with numbered migrations, record version history, a shared conformance
+  suite run against SQLite and the JSON reference store, and automatic migration of
+  an existing `data.json` (kept as `data.json.migrated`).
 
-### Handoff (2026-12-01)
+### Handoff (2026-12-01, after the SQLite migration)
 
 State:
-- PR #1 `first-slice` (into `main`): the vertical slice, docbank layout, Apache 2.0.
-- PR #2 `etf-exit-tax` (into `first-slice`, stacked): funds and ETFs under exit tax.
-- `main` holds only `.gitignore` until #1 is merged. If the PRs are still open,
-  branch from `etf-exit-tax`.
-- Previous session could not download Go modules (egress proxy refused
-  proxy.golang.org; disabling checksums was correctly blocked). The user is
-  starting a new session with `proxy.golang.org` and `sum.golang.org` allowed.
+- `main` holds PRs #1 and #2. The SQLite migration is on branch
+  `claude/sqlite-migration-qj790j` with its own PR; branch from it if that PR
+  is still open.
+- Go modules download in this sandbox (proxy.golang.org and sum.golang.org are
+  allowed). `modernc.org/sqlite` is pinned to v1.45.0 to stay on Go 1.24.
 
-First tasks for the next session, in order:
-1. Confirm modules download: `go list -m -versions modernc.org/sqlite`. If it
-   fails, stop and tell the user; do not work around it.
-2. SQLite migration as described in AGENTS.md ("Storage: SQLite migration"),
-   on a new branch with its own PR. Update AGENTS.md's "standard library only"
-   line and NOTICE in the same change.
-3. Then continue the list below.
+First task for the next session: continue the list below.
 
 ### Next
 

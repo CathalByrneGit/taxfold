@@ -5,7 +5,15 @@ taxfold organises personal tax records and compiles what to file. It is not
 tax advice.
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
-It uses only the Go standard library. The web app's layout follows docbank
+It uses the Go standard library and modernc.org/sqlite (Copyright The Sqlite
+Authors, BSD 3-Clause License), a pure-Go translation of SQLite (public
+domain). modernc.org/sqlite brings in, under BSD 3-Clause or MIT licences:
+modernc.org/libc, modernc.org/mathutil, modernc.org/memory, golang.org/x/sys,
+golang.org/x/exp, github.com/google/uuid, github.com/dustin/go-humanize,
+github.com/mattn/go-isatty, github.com/ncruces/go-strftime and
+github.com/remyoudompheng/bigfft. Their licence texts ship with each module.
+
+The web app's layout follows docbank
 (Copyright 2026 Kenn Software LLC, Apache License 2.0) and its colour and type
 tokens follow the published kit-ui design guidelines (Copyright 2026 Kenn
 Software LLC, Apache License 2.0); no code from either project is included.

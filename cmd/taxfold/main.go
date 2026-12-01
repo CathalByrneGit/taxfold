@@ -137,6 +137,7 @@ func run(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	defer a.Close()
 	if c.year == 0 {
 		c.year = a.Years()[0]
 	}

@@ -10,19 +10,24 @@ import (
 	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
 	"github.com/CathalByrneGit/taxfold/internal/model"
 	"github.com/CathalByrneGit/taxfold/internal/store"
+	"github.com/CathalByrneGit/taxfold/internal/store/sqlite"
 )
 
 // App wraps a store.
 type App struct{ S store.Store }
 
-// Open opens the store at dir.
+// Open opens the profile at dir with the SQLite backend. A data.json left by
+// the JSON store is migrated on first open.
 func Open(dir string) (*App, error) {
-	s, err := store.OpenJSON(dir)
+	s, err := sqlite.Open(dir)
 	if err != nil {
 		return nil, err
 	}
 	return &App{S: s}, nil
 }
+
+// Close closes the store.
+func (a *App) Close() error { return a.S.Close() }
 
 // Import stores a file and re-runs classification rules on untouched records.
 func (a *App) Import(name string, raw []byte, profile string) (*store.ImportOutcome, error) {

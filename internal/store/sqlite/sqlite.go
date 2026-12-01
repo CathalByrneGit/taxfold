@@ -1,0 +1,629 @@
+// Package sqlite is the default store backend: one SQLite database per
+// profile (taxfold.db) next to the content-addressed blobs/ directory.
+//
+// It uses modernc.org/sqlite (pure Go), so CGO_ENABLED=0 builds work. The
+// database runs in WAL mode with foreign keys on and a busy timeout; one
+// connection is used, so this process has a single writer.
+//
+// Reads are served from an in-memory copy loaded once and reloaded whenever
+// another process commits (PRAGMA data_version), so the read methods of
+// store.Store cannot fail mid-request. Every write is one transaction; the copy
+// is reloaded after it commits.
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/CathalByrneGit/taxfold/internal/ingest"
+	"github.com/CathalByrneGit/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/money"
+	"github.com/CathalByrneGit/taxfold/internal/store"
+
+	_ "modernc.org/sqlite" // registers the "sqlite" database/sql driver
+)
+
+// FileName is the database file inside a profile directory.
+const FileName = "taxfold.db"
+
+// Store is a profile backed by SQLite.
+type Store struct {
+	dir string
+	db  *sql.DB
+	now func() time.Time
+
+	mu      sync.Mutex
+	version int64 // PRAGMA data_version when the copy was loaded
+	c       cache
+}
+
+type cache struct {
+	files    []store.File
+	records  []model.Record
+	byID     map[string]int
+	trades   []model.Trade
+	queue    []store.Edit
+	history  []store.Edit
+	settings model.Settings
+}
+
+var _ store.Store = (*Store)(nil)
+
+// Open opens or creates the profile in dir. If dir holds a data.json from the
+// JSON store and no SQLite data yet, it is copied in and renamed
+// data.json.migrated.
+func Open(dir string) (*Store, error) {
+	if err := os.MkdirAll(store.BlobDir(dir), 0o700); err != nil {
+		return nil, err
+	}
+	abs, err := filepath.Abs(filepath.Join(dir, FileName))
+	if err != nil {
+		return nil, err
+	}
+	q := url.Values{}
+	q.Add("_pragma", "busy_timeout(5000)")
+	q.Add("_pragma", "foreign_keys(1)")
+	q.Add("_pragma", "journal_mode(WAL)")
+	q.Add("_pragma", "synchronous(FULL)")
+	q.Set("_txlock", "immediate")
+	dsn := (&url.URL{Scheme: "file", Path: filepath.ToSlash(abs), RawQuery: q.Encode()}).String()
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", abs, err)
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	db.SetConnMaxLifetime(0)
+	db.SetConnMaxIdleTime(0)
+	s := &Store{dir: dir, db: db, now: time.Now}
+	if err := s.open(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("open %s: %w", abs, err)
+	}
+	return s, nil
+}
+
+func (s *Store) open() error {
+	ctx := context.Background()
+	if err := migrate(ctx, s.db); err != nil {
+		return err
+	}
+	if err := importJSON(ctx, s.db, s.dir, s.now); err != nil {
+		return err
+	}
+	return s.load(ctx)
+}
+
+// Close closes the database.
+func (s *Store) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.db.Close()
+}
+
+func (s *Store) stamp() string { return s.now().UTC().Format(time.RFC3339) }
+
+// refresh reloads the copy if another connection has committed since it was
+// loaded. On error the last good copy is kept.
+func (s *Store) refresh() {
+	ctx := context.Background()
+	var v int64
+	if err := s.db.QueryRowContext(ctx, "PRAGMA data_version").Scan(&v); err != nil || v == s.version {
+		return
+	}
+	_ = s.load(ctx)
+}
+
+// load reads the whole profile in one read transaction.
+func (s *Store) load(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var c cache
+	if c.files, err = loadFiles(ctx, tx); err != nil {
+		return fmt.Errorf("load files: %w", err)
+	}
+	if c.records, err = loadRecords(ctx, tx); err != nil {
+		return fmt.Errorf("load records: %w", err)
+	}
+	if c.trades, err = loadTrades(ctx, tx); err != nil {
+		return fmt.Errorf("load trades: %w", err)
+	}
+	if c.queue, err = loadEdits(ctx, tx, "queue"); err != nil {
+		return fmt.Errorf("load queue: %w", err)
+	}
+	if c.history, err = loadEdits(ctx, tx, "history"); err != nil {
+		return fmt.Errorf("load history: %w", err)
+	}
+	if c.settings, err = loadSettings(ctx, tx); err != nil {
+		return fmt.Errorf("load settings: %w", err)
+	}
+	var v int64
+	if err := tx.QueryRowContext(ctx, "PRAGMA data_version").Scan(&v); err != nil {
+		return err
+	}
+	c.byID = make(map[string]int, len(c.records))
+	for i, r := range c.records {
+		c.byID[r.ID] = i
+	}
+	s.c, s.version = c, v
+	return nil
+}
+
+// write runs fn in one immediate transaction and reloads the copy.
+func (s *Store) write(fn func(ctx context.Context, tx *sql.Tx) error) error {
+	ctx := context.Background()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := fn(ctx, tx); err != nil {
+		tx.Rollback()
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return s.load(ctx)
+}
+
+// Import parses and stores a file. Re-importing identical bytes changes nothing.
+func (s *Store) Import(name string, raw []byte, profile string) (*store.ImportOutcome, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	hash := ingest.Hash(raw)
+	var existing string
+	err := s.db.QueryRow("SELECT profile FROM files WHERE hash = ?", hash).Scan(&existing)
+	if err == nil {
+		return &store.ImportOutcome{Duplicate: true, Result: &ingest.Result{FileHash: hash, Profile: existing}}, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("import %s: %w", filepath.Base(name), err)
+	}
+	res, err := ingest.Parse(raw, profile)
+	if err != nil {
+		return nil, err
+	}
+	if err := store.WriteBlob(s.dir, hash, raw); err != nil {
+		return nil, err
+	}
+	f := store.File{
+		Hash: hash, Name: filepath.Base(name), Profile: res.Profile,
+		ImportedAt: s.stamp(), Records: len(res.Records), Trades: len(res.Trades),
+	}
+	err = s.write(func(ctx context.Context, tx *sql.Tx) error {
+		return insertFile(ctx, tx, f, res.Records, res.Trades, f.ImportedAt)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("import %s: %w", f.Name, err)
+	}
+	return &store.ImportOutcome{Result: res}, nil
+}
+
+// insertFile adds a file with its records (at their current version) and trades.
+func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Record, trades []model.Trade, at string) error {
+	if _, err := tx.ExecContext(ctx,
+		"INSERT INTO files (hash, name, profile, imported_at, records, trades) VALUES (?, ?, ?, ?, ?, ?)",
+		f.Hash, f.Name, f.Profile, f.ImportedAt, f.Records, f.Trades); err != nil {
+		return err
+	}
+	rec, err := tx.PrepareContext(ctx, `INSERT INTO records
+		(id, file_hash, row, profile, institution, account, date, amount_minor, amount_currency, description, withheld_minor, withheld_currency)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer rec.Close()
+	ver, err := tx.PrepareContext(ctx, "INSERT INTO record_versions (record_id, version, kind, kind_by, at) VALUES (?, ?, ?, ?, ?)")
+	if err != nil {
+		return err
+	}
+	defer ver.Close()
+	for _, r := range recs {
+		if err := validKind(r.Kind); err != nil {
+			return fmt.Errorf("record %s: %w", r.ID, err)
+		}
+		if _, err := rec.ExecContext(ctx, r.ID, f.Hash, r.Row, r.Profile, r.Institution, r.Account, r.Date,
+			r.Amount.Minor, r.Amount.Currency, r.Description, r.Withheld.Minor, r.Withheld.Currency); err != nil {
+			return fmt.Errorf("record %s: %w", r.ID, err)
+		}
+		v := r.Version
+		if v < 1 {
+			v = 1
+		}
+		if _, err := ver.ExecContext(ctx, r.ID, v, string(r.Kind), r.KindBy, at); err != nil {
+			return fmt.Errorf("record %s: %w", r.ID, err)
+		}
+	}
+	tr, err := tx.PrepareContext(ctx, `INSERT INTO trades
+		(id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer tr.Close()
+	for _, t := range trades {
+		if t.Side != model.Buy && t.Side != model.Sell {
+			return fmt.Errorf("trade %s: unknown side %q", t.ID, t.Side)
+		}
+		if t.Class != "" {
+			if _, err := model.ParseClass(string(t.Class)); err != nil {
+				return fmt.Errorf("trade %s: %w", t.ID, err)
+			}
+		}
+		if _, err := tr.ExecContext(ctx, t.ID, f.Hash, t.Row, t.Date, t.Asset, string(t.Side), t.Qty,
+			t.Total.Minor, t.Total.Currency, string(t.Class), t.ISIN); err != nil {
+			return fmt.Errorf("trade %s: %w", t.ID, err)
+		}
+	}
+	return nil
+}
+
+func validKind(k model.Kind) error {
+	if k == "" {
+		return nil // not yet classified
+	}
+	_, err := model.ParseKind(string(k))
+	return err
+}
+
+// Files lists imported files in import order.
+func (s *Store) Files() []store.File {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	return append([]store.File{}, s.c.files...)
+}
+
+// Records returns all records sorted by date then ID.
+func (s *Store) Records() []model.Record {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	return append([]model.Record{}, s.c.records...)
+}
+
+// Trades returns all trades sorted by date then ID.
+func (s *Store) Trades() []model.Trade {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	return append([]model.Trade{}, s.c.trades...)
+}
+
+// Record finds one record.
+func (s *Store) Record(id string) (model.Record, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	i, ok := s.c.byID[id]
+	if !ok {
+		return model.Record{}, false
+	}
+	return s.c.records[i], true
+}
+
+// ApplyRules sets Kind from a classifier for records no human has touched.
+// It never overrides KindBy == "user" or "profile" (AGENTS.md #6).
+func (s *Store) ApplyRules(suggest func(model.Record) (model.Kind, string)) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	type change struct {
+		id      string
+		version int
+		kind    model.Kind
+		by      string
+	}
+	var changes []change
+	for _, r := range s.c.records {
+		if r.KindBy == "user" || r.KindBy == "profile" {
+			continue
+		}
+		k, rule := suggest(r)
+		by := "rule:" + rule
+		if rule == "" {
+			by = ""
+		}
+		if k != r.Kind || by != r.KindBy {
+			if err := validKind(k); err != nil {
+				return 0, fmt.Errorf("rule %s on %s: %w", rule, r.ID, err)
+			}
+			changes = append(changes, change{r.ID, r.Version, k, by})
+		}
+	}
+	if len(changes) == 0 {
+		return 0, nil
+	}
+	at := s.stamp()
+	err := s.write(func(ctx context.Context, tx *sql.Tx) error {
+		st, err := tx.PrepareContext(ctx, `UPDATE record_versions SET kind = ?, kind_by = ?, at = ?
+			WHERE record_id = ? AND version = ? AND kind_by NOT IN ('user', 'profile')`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		for _, c := range changes {
+			res, err := st.ExecContext(ctx, string(c.kind), c.by, at, c.id, c.version)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n != 1 {
+				return fmt.Errorf("record %s changed while rules ran; try again", c.id)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("apply rules: %w", err)
+	}
+	return len(changes), nil
+}
+
+// QueueEdit adds a pending change. A later edit to the same record replaces
+// the earlier one and keeps its place in the queue.
+func (s *Store) QueueEdit(id string, to model.Kind) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	i, ok := s.c.byID[id]
+	if !ok {
+		return fmt.Errorf("no record %q", id)
+	}
+	if err := validKind(to); err != nil {
+		return err
+	}
+	from := s.c.records[i].Kind
+	return s.write(func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO queue (record_id, from_kind, to_kind, at) VALUES (?, ?, ?, ?)
+			ON CONFLICT (record_id) DO UPDATE SET from_kind = excluded.from_kind, to_kind = excluded.to_kind, at = excluded.at`,
+			id, string(from), string(to), s.stamp())
+		return err
+	})
+}
+
+// Queue lists pending edits in the order they were first queued.
+func (s *Store) Queue() []store.Edit {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	return append([]store.Edit{}, s.c.queue...)
+}
+
+// ApplyQueue commits all pending edits: each adds a record version and a
+// history entry.
+func (s *Store) ApplyQueue() (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	n := 0
+	err := s.write(func(ctx context.Context, tx *sql.Tx) error {
+		n = 0
+		edits, err := loadEdits(ctx, tx, "queue")
+		if err != nil {
+			return err
+		}
+		for _, e := range edits {
+			var v int
+			if err := tx.QueryRowContext(ctx, "SELECT MAX(version) FROM record_versions WHERE record_id = ?", e.RecordID).Scan(&v); err != nil {
+				return fmt.Errorf("record %s: %w", e.RecordID, err)
+			}
+			if _, err := tx.ExecContext(ctx, "INSERT INTO record_versions (record_id, version, kind, kind_by, at) VALUES (?, ?, ?, 'user', ?)",
+				e.RecordID, v+1, string(e.To), e.At); err != nil {
+				return fmt.Errorf("record %s: %w", e.RecordID, err)
+			}
+			if _, err := tx.ExecContext(ctx, "INSERT INTO history (record_id, from_kind, to_kind, at) VALUES (?, ?, ?, ?)",
+				e.RecordID, string(e.From), string(e.To), e.At); err != nil {
+				return err
+			}
+			n++
+		}
+		_, err = tx.ExecContext(ctx, "DELETE FROM queue")
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("apply queue: %w", err)
+	}
+	return n, nil
+}
+
+// DiscardQueue drops all pending edits.
+func (s *Store) DiscardQueue() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.write(func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM queue")
+		return err
+	})
+}
+
+// History lists applied edits, oldest first.
+func (s *Store) History() []store.Edit {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	return append([]store.Edit{}, s.c.history...)
+}
+
+// Settings returns a copy of the profile settings.
+func (s *Store) Settings() model.Settings {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	cp := s.c.settings
+	cp.DIRTAtSource = make(map[string]model.Tri, len(s.c.settings.DIRTAtSource))
+	for k, v := range s.c.settings.DIRTAtSource {
+		cp.DIRTAtSource[k] = v
+	}
+	return cp
+}
+
+// UpdateSettings replaces the settings.
+func (s *Store) UpdateSettings(set model.Settings) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.write(func(ctx context.Context, tx *sql.Tx) error {
+		return saveSettings(ctx, tx, set)
+	})
+}
+
+// saveSettings stores each JSON field of set as one row.
+func saveSettings(ctx context.Context, tx *sql.Tx, set model.Settings) error {
+	if set.DIRTAtSource == nil {
+		set.DIRTAtSource = map[string]model.Tri{}
+	}
+	b, err := json.Marshal(set)
+	if err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(b, &fields); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM settings"); err != nil {
+		return err
+	}
+	for k, v := range fields {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?)", k, string(v)); err != nil {
+			return fmt.Errorf("setting %s: %w", k, err)
+		}
+	}
+	return nil
+}
+
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func loadSettings(ctx context.Context, q querier) (model.Settings, error) {
+	set := model.DefaultSettings()
+	rows, err := q.QueryContext(ctx, "SELECT key, value FROM settings")
+	if err != nil {
+		return set, err
+	}
+	defer rows.Close()
+	fields := map[string]json.RawMessage{}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return set, err
+		}
+		fields[k] = json.RawMessage(v)
+	}
+	if err := rows.Err(); err != nil {
+		return set, err
+	}
+	if len(fields) == 0 {
+		return set, nil
+	}
+	b, err := json.Marshal(fields)
+	if err != nil {
+		return set, err
+	}
+	if err := json.Unmarshal(b, &set); err != nil {
+		return set, fmt.Errorf("settings are corrupt: %w", err)
+	}
+	if set.DIRTAtSource == nil {
+		set.DIRTAtSource = map[string]model.Tri{}
+	}
+	return set, nil
+}
+
+func loadFiles(ctx context.Context, q querier) ([]store.File, error) {
+	rows, err := q.QueryContext(ctx, "SELECT hash, name, profile, imported_at, records, trades FROM files ORDER BY rowid")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []store.File{}
+	for rows.Next() {
+		var f store.File
+		if err := rows.Scan(&f.Hash, &f.Name, &f.Profile, &f.ImportedAt, &f.Records, &f.Trades); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+func loadRecords(ctx context.Context, q querier) ([]model.Record, error) {
+	rows, err := q.QueryContext(ctx, `SELECT r.id, r.file_hash, r.row, r.profile, r.institution, r.account, r.date,
+			r.amount_minor, r.amount_currency, r.description, r.withheld_minor, r.withheld_currency,
+			v.kind, v.kind_by, v.version
+		FROM records r
+		JOIN record_versions v ON v.record_id = r.id
+			AND v.version = (SELECT MAX(version) FROM record_versions WHERE record_id = r.id)
+		ORDER BY r.date, r.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Record{}
+	for rows.Next() {
+		var r model.Record
+		var kind string
+		if err := rows.Scan(&r.ID, &r.FileHash, &r.Row, &r.Profile, &r.Institution, &r.Account, &r.Date,
+			&r.Amount.Minor, &r.Amount.Currency, &r.Description, &r.Withheld.Minor, &r.Withheld.Currency,
+			&kind, &r.KindBy, &r.Version); err != nil {
+			return nil, err
+		}
+		r.Kind = model.Kind(kind)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func loadTrades(ctx context.Context, q querier) ([]model.Trade, error) {
+	rows, err := q.QueryContext(ctx, `SELECT id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin
+		FROM trades ORDER BY date, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Trade{}
+	for rows.Next() {
+		var t model.Trade
+		var side, class string
+		var total money.Amount
+		if err := rows.Scan(&t.ID, &t.FileHash, &t.Row, &t.Date, &t.Asset, &side, &t.Qty,
+			&total.Minor, &total.Currency, &class, &t.ISIN); err != nil {
+			return nil, err
+		}
+		t.Side, t.Class, t.Total = model.Side(side), model.AssetClass(class), total
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// loadEdits reads the queue or history table in order.
+func loadEdits(ctx context.Context, q querier, table string) ([]store.Edit, error) {
+	if table != "queue" && table != "history" {
+		return nil, fmt.Errorf("no edit table %q", table)
+	}
+	rows, err := q.QueryContext(ctx, "SELECT record_id, from_kind, to_kind, at FROM "+table+" ORDER BY seq")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []store.Edit{}
+	for rows.Next() {
+		var e store.Edit
+		var from, to string
+		if err := rows.Scan(&e.RecordID, &from, &to, &e.At); err != nil {
+			return nil, err
+		}
+		e.From, e.To = model.Kind(from), model.Kind(to)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}

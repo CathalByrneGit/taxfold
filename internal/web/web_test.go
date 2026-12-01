@@ -19,6 +19,7 @@ func setup(t *testing.T) (*Server, http.Handler) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { a.Close() })
 	s, err := New(a)
 	if err != nil {
 		t.Fatal(err)
