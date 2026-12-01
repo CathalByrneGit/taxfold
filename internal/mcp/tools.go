@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 
 	"github.com/CathalByrneGit/taxfold/internal/app"
-	"github.com/CathalByrneGit/taxfold/internal/ingest"
 	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
 	"github.com/CathalByrneGit/taxfold/internal/model"
 	"github.com/CathalByrneGit/taxfold/internal/report"
@@ -227,11 +226,12 @@ func (s *Server) toolList() []tool {
 			},
 		},
 		{
-			Name:        "list_profiles",
-			Title:       "Supported file formats",
-			Description: "List the bank and broker export formats taxfold can read, the columns each needs, and whether each has been verified against a real export.",
-			Input:       object(nil),
-			ReadOnly:    true, Idempotent: true,
+			Name:  "list_profiles",
+			Title: "Supported file formats",
+			Description: "List the bank and broker export formats taxfold can read, the columns each needs, whether each has been verified against a real export, " +
+				"and whether it is one the person added themselves (custom).",
+			Input:    object(nil),
+			ReadOnly: true, Idempotent: true,
 			run: func(args json.RawMessage) (any, error) {
 				if err := decode(args, &struct{}{}); err != nil {
 					return nil, err
@@ -240,12 +240,13 @@ func (s *Server) toolList() []tool {
 					Name        string   `json:"name"`
 					Institution string   `json:"institution"`
 					Verified    bool     `json:"verified"`
+					Custom      bool     `json:"custom"`
 					Columns     []string `json:"columns"`
 					Notes       string   `json:"notes"`
 				}
 				out := []profile{}
-				for _, p := range ingest.Profiles() {
-					out = append(out, profile{p.Name, p.Institution, p.Verified, append([]string{}, p.Headers...), p.Notes})
+				for _, p := range s.a.Profiles() {
+					out = append(out, profile{p.Name, p.Institution, p.Verified, p.Custom, append([]string{}, p.Headers...), p.Notes})
 				}
 				return map[string]any{"profiles": out}, nil
 			},
@@ -306,6 +307,38 @@ func (s *Server) toolList() []tool {
 					return nil, err
 				}
 				return s.a.Checks(s.year(a.Year)), nil
+			},
+		},
+		{
+			Name:  "test_mapping",
+			Title: "Test a file format description",
+			Description: "For a bank export no format in list_profiles reads: try a mapping (a JSON description of the file's columns) on a sample file, without saving or importing anything. " +
+				"Returns every unreadable row, problems (no records, implausible dates, all-zero amounts) and the first records. ok=true means it can be saved. " +
+				"You cannot save it: show the person the mapping and ask them to run `taxfold mapping add MAPPING.json FILE` or use the Formats page. " +
+				"Mapping fields: name (lower-case, dashes), institution, headers (columns that identify the file), date {column, formats e.g. [\"DD/MM/YYYY\"]}, " +
+				"amount {column} or {debit, credit}, optional fee and negate, currency {column and/or default e.g. \"EUR\"}, description [columns], " +
+				"optional account {column, redact}, keep_if {column, equals[]}, kinds [{column, contains, kind}]. Column names are matched ignoring case.",
+			Input: object(map[string]any{
+				"path":    map[string]any{"type": "string", "description": "Path to a sample export from the bank."},
+				"mapping": map[string]any{"type": "object", "description": "The mapping to test."},
+			}, "path", "mapping"),
+			ReadOnly: true, Idempotent: true,
+			run: func(args json.RawMessage) (any, error) {
+				var a struct {
+					Path    string          `json:"path"`
+					Mapping json.RawMessage `json:"mapping"`
+				}
+				if err := decode(args, &a); err != nil {
+					return nil, err
+				}
+				if a.Path == "" || len(a.Mapping) == 0 {
+					return nil, invalidParams("path and mapping are required")
+				}
+				raw, err := readSample(a.Path)
+				if err != nil {
+					return nil, err
+				}
+				return s.a.TestMapping(a.Mapping, a.Path, raw)
 			},
 		},
 		{
@@ -407,26 +440,35 @@ func plainErr(err error) error {
 	return err
 }
 
-func importFile(a *app.App, path, profile string) (any, error) {
+// readSample reads a local file for a tool, with the same limits as import.
+func readSample(path string) ([]byte, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
 	fi, err := os.Stat(abs)
 	if err != nil {
-		return nil, fmt.Errorf("import %s: %w", filepath.Base(path), plainErr(err))
+		return nil, fmt.Errorf("read %s: %w", filepath.Base(path), plainErr(err))
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("import %s: not a regular file", filepath.Base(path))
+		return nil, fmt.Errorf("read %s: not a regular file", filepath.Base(path))
 	}
 	if fi.Size() > maxImport {
-		return nil, fmt.Errorf("import %s: %d bytes is over the %d MB limit", filepath.Base(path), fi.Size(), maxImport>>20)
+		return nil, fmt.Errorf("read %s: %d bytes is over the %d MB limit", filepath.Base(path), fi.Size(), maxImport>>20)
 	}
 	raw, err := os.ReadFile(abs)
 	if err != nil {
-		return nil, fmt.Errorf("import %s: %w", filepath.Base(path), plainErr(err))
+		return nil, fmt.Errorf("read %s: %w", filepath.Base(path), plainErr(err))
 	}
-	o, err := a.Import(abs, raw, profile)
+	return raw, nil
+}
+
+func importFile(a *app.App, path, profile string) (any, error) {
+	raw, err := readSample(path)
+	if err != nil {
+		return nil, err
+	}
+	o, err := a.Import(filepath.Base(path), raw, profile)
 	if err != nil {
 		return nil, fmt.Errorf("import %s: %w", filepath.Base(path), plainErr(err))
 	}

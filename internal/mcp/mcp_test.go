@@ -192,7 +192,7 @@ func TestToolList(t *testing.T) {
 	}
 	sort.Strings(names)
 	want := []string{"explain_figure", "get_report", "get_review_queue", "get_settings", "import_file",
-		"list_deadlines", "list_files", "list_profiles", "list_records", "list_trades", "list_years", "queue_kind_change", "run_checks"}
+		"list_deadlines", "list_files", "list_profiles", "list_records", "list_trades", "list_years", "queue_kind_change", "run_checks", "test_mapping"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("tools = %v\nwant    %v", names, want)
 	}
@@ -405,4 +405,55 @@ func ExampleServer_Serve() {
 	New(a, "dev", nil).Serve(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n"), &out)
 	fmt.Print(out.String())
 	// Output: {"jsonrpc":"2.0","id":1,"result":{}}
+}
+
+func TestTestMapping(t *testing.T) {
+	a := newApp(t)
+	spec, err := os.ReadFile(fixture(filepath.Join("mappings", "examplebank.json")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sample := fixture(filepath.Join("mappings", "examplebank_2026.csv"))
+	var res app.MappingTest
+	callOK(t, a, "test_mapping", map[string]any{"path": sample, "mapping": json.RawMessage(spec)}, &res)
+	if !res.OK || res.Records != 5 || res.File != "examplebank_2026.csv" {
+		t.Fatalf("test_mapping = %+v", res)
+	}
+	if len(a.Mappings()) != 0 || len(a.S.Files()) != 0 {
+		t.Fatal("test_mapping must not save or import")
+	}
+	// An invalid mapping is a tool error the model can read and fix.
+	rs := session(t, a, call(1, "test_mapping", map[string]any{"path": sample, "mapping": map[string]any{"name": "Bad Name"}}))
+	var cr callResult
+	json.Unmarshal(rs[0].Result, &cr)
+	if !cr.IsError || !strings.Contains(cr.Content[0].Text, "name must be") {
+		t.Fatalf("invalid mapping: %+v", cr)
+	}
+	// After the person saves it, list_profiles shows it as theirs.
+	if _, err := a.SaveMapping(spec, sample, mustReadFile(t, sample)); err != nil {
+		t.Fatal(err)
+	}
+	var ps struct {
+		Profiles []struct {
+			Name   string `json:"name"`
+			Custom bool   `json:"custom"`
+		} `json:"profiles"`
+	}
+	callOK(t, a, "list_profiles", map[string]any{}, &ps)
+	found := false
+	for _, p := range ps.Profiles {
+		found = found || (p.Name == "examplebank" && p.Custom)
+	}
+	if !found {
+		t.Fatal("list_profiles should include the saved format as custom")
+	}
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

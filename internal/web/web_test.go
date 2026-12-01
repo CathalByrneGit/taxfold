@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"encoding/base64"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -139,5 +140,73 @@ func TestChecksPage(t *testing.T) {
 	body := w.Body.String()
 	if w.Code != http.StatusOK || !strings.Contains(body, "Things to look at") || !strings.Contains(body, "has no matching payment") || !strings.Contains(body, "Show record") {
 		t.Fatalf("checks page: %d\n%s", w.Code, body)
+	}
+}
+
+// multipartPost builds a POST with form fields and optional files.
+func multipartPost(t *testing.T, s *Server, path string, fields map[string]string, files map[string][]byte) *http.Request {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	for k, v := range fields {
+		mw.WriteField(k, v)
+	}
+	for name, raw := range files {
+		field, filename, _ := strings.Cut(name, ":")
+		fw, _ := mw.CreateFormFile(field, filename)
+		fw.Write(raw)
+	}
+	mw.Close()
+	req := authed(s, httptest.NewRequest("POST", path, &body))
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	return req
+}
+
+func TestFormatsPage(t *testing.T) {
+	s, h := setup(t)
+	spec := string(mustRead(t, filepath.Join("mappings", "examplebank.json")))
+	sample := mustRead(t, filepath.Join("mappings", "examplebank_2026.csv"))
+
+	// Before a mapping, importing the file fails and points to Formats.
+	w := do(h, multipartPost(t, s, "/import", nil, map[string][]byte{"files:examplebank_2026.csv": sample}))
+	if !strings.Contains(w.Body.String(), `href="/formats"`) {
+		t.Fatalf("import error should link to Formats:\n%s", w.Body.String())
+	}
+
+	w = do(h, authed(s, httptest.NewRequest("GET", "/formats", nil)))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "None yet") {
+		t.Fatalf("formats page: %d", w.Code)
+	}
+
+	w = do(h, multipartPost(t, s, "/formats", map[string]string{"spec": spec, "action": "test"}, map[string][]byte{"sample:examplebank_2026.csv": sample}))
+	body := w.Body.String()
+	if !strings.Contains(body, "Every row read") || !strings.Contains(body, "CREDIT INTEREST") || !strings.Contains(body, `name="sample_b64"`) {
+		t.Fatalf("test result:\n%s", body)
+	}
+	if len(s.a.Mappings()) != 0 {
+		t.Fatal("testing must not save")
+	}
+
+	// Save using the sample carried from the test, without attaching it again.
+	b64 := base64.StdEncoding.EncodeToString(sample)
+	w = do(h, multipartPost(t, s, "/formats", map[string]string{"spec": spec, "action": "save", "sample_b64": b64, "sample_name": "examplebank_2026.csv"}, nil))
+	if !strings.Contains(w.Body.String(), "Saved examplebank") || len(s.a.Mappings()) != 1 {
+		t.Fatalf("save:\n%s", w.Body.String())
+	}
+	w = do(h, authed(s, httptest.NewRequest("GET", "/import", nil)))
+	if !strings.Contains(w.Body.String(), "examplebank") || !strings.Contains(w.Body.String(), ">yours<") {
+		t.Fatal("import page should list the saved format as yours")
+	}
+
+	// Saving without any sample is refused with a plain message.
+	w = do(h, multipartPost(t, s, "/formats", map[string]string{"spec": spec, "action": "save"}, nil))
+	if !strings.Contains(w.Body.String(), "attach a sample file") {
+		t.Fatalf("no sample:\n%s", w.Body.String())
+	}
+
+	req := authed(s, httptest.NewRequest("POST", "/formats/remove", strings.NewReader("name=examplebank")))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if w := do(h, req); w.Code != http.StatusSeeOther || len(s.a.Mappings()) != 0 {
+		t.Fatalf("remove: %d", w.Code)
 	}
 }

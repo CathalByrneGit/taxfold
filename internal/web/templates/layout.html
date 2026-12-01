@@ -95,6 +95,7 @@ button,select,input{font:inherit;font-size:var(--fs-sm)}
 .btn.primary{background:var(--accent-blue);border-color:var(--accent-blue);color:var(--bg-surface)}
 .btn.primary:hover{background:color-mix(in srgb,var(--accent-blue) 88%,#000)}
 .btn:active{transform:translateY(1px)}
+textarea.spec{display:block;width:100%;min-height:300px;margin-top:var(--sp3);padding:var(--sp4);border-radius:var(--radius-sm);border:1px solid var(--border-default);background:var(--bg-surface);color:var(--text-primary);font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:var(--fs-xs);line-height:1.5;resize:vertical}
 select{height:28px;padding:0 var(--sp4);border-radius:var(--radius-sm);border:1px solid var(--border-default);background:var(--bg-surface);color:var(--text-primary)}
 :focus-visible{outline:2px solid var(--accent-blue);outline-offset:1px}
 .notice{margin-top:var(--sp8);color:var(--text-muted);font-size:var(--fs-2xs)}
@@ -143,6 +144,8 @@ select{height:28px;padding:0 var(--sp4);border-radius:var(--radius-sm);border:1p
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>Import</a>
       <a class="nav-item" href="/settings" {{if eq .Nav "settings"}}aria-current="page"{{end}}>
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</a>
+      <a class="nav-item" href="/formats" {{if eq .Nav "formats"}}aria-current="page"{{end}}>
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>Formats</a>
     </div>
     {{if gt (len .Years) 1}}<div class="nav-group"><h2>Years</h2>
       {{range .Years}}<a class="nav-item" href="/?year={{.}}" {{if and (eq $.Nav "dashboard") (eq . $.Year)}}aria-current="page"{{end}}>{{.}}</a>{{end}}</div>{{end}}
