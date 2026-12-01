@@ -23,6 +23,25 @@ compute and report, from both the CLI and the web app.
 - Funds and ETFs: exit tax by year (38% 2026, 35% 2027) with a settings override, distributions,
   no loss relief, 8-year deemed disposal tasks, Form 11 when an EU (non-IE) fund is bought.
 
+### Handoff (2026-12-01)
+
+State:
+- PR #1 `first-slice` (into `main`): the vertical slice, docbank layout, Apache 2.0.
+- PR #2 `etf-exit-tax` (into `first-slice`, stacked): funds and ETFs under exit tax.
+- `main` holds only `.gitignore` until #1 is merged. If the PRs are still open,
+  branch from `etf-exit-tax`.
+- Previous session could not download Go modules (egress proxy refused
+  proxy.golang.org; disabling checksums was correctly blocked). The user is
+  starting a new session with `proxy.golang.org` and `sum.golang.org` allowed.
+
+First tasks for the next session, in order:
+1. Confirm modules download: `go list -m -versions modernc.org/sqlite`. If it
+   fails, stop and tell the user; do not work around it.
+2. SQLite migration as described in AGENTS.md ("Storage: SQLite migration"),
+   on a new branch with its own PR. Update AGENTS.md's "standard library only"
+   line and NOTICE in the same change.
+3. Then continue the list below.
+
 ### Next
 
 1. Verify each bank profile against a real export (shape only) and flip `Verified`.

@@ -30,7 +30,8 @@ add a rule here in the same change that fixes it.
   dev sandbox cannot reach proxy.golang.org, so a new dependency will not even
   download there.)
 - Storage is an append-only JSON store (`internal/store`), one file per
-  profile. Moving to SQLite is a planned, explicit migration, not a drive-by.
+  profile. Moving to SQLite is a planned, explicit migration, not a drive-by
+  (see "Storage: SQLite migration" below).
 - Commands:
   - `make build` builds `bin/taxfold`
   - `make test` runs `go test ./...` with the race detector off and `-count=1`
@@ -43,10 +44,14 @@ add a rule here in the same change that fixes it.
 - Environment variables do not persist between agent shell commands. Pass
   `--dir` explicitly when importing fixtures and starting `serve` for
   screenshots, or the server reads an empty default profile.
-- External modules: the sandbox egress proxy refuses proxy.golang.org, and
-  turning off checksum verification (`GOSUMDB=off`, `GOPROXY=direct`) is not
-  allowed. Ask the user to allow `proxy.golang.org` and `sum.golang.org`, or
-  to vendor modules, before adding a dependency.
+- External modules: never turn off checksum verification (`GOSUMDB=off`,
+  `GONOSUMDB`, `GOFLAGS=-insecure`) or route around the egress proxy. If
+  `go get` cannot reach `proxy.golang.org` / `sum.golang.org`, stop and ask
+  the user to allow those hosts or to vendor the module. Check first with
+  `go list -m -versions modernc.org/sqlite`.
+- Sessions here may start in a clone of `main` only. If `main` lacks recent
+  work, check open PRs (`gh api repos/CathalByrneGit/taxfold/pulls`) and their
+  branches before starting, and branch from the newest one.
 
 ## Repository layout
 
@@ -123,6 +128,42 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
     savings and investments (Form 12 + CG1). Keep self-employed (Form 11),
     rental income and other countries possible: new income types are new
     `Kind`s and new rule tables, not special cases in existing code.
+
+## Storage: SQLite migration
+
+Approved direction (user, 2026-12-01): move from the JSON store to SQLite once
+modules can be downloaded. Rules for that change:
+
+- Driver: `modernc.org/sqlite` (pure Go, BSD-3), through `database/sql`.
+  `CGO_ENABLED=0` must still build. Add it to `NOTICE`.
+- Keep the `store` API (`Import`, `Records`, `Trades`, `QueueEdit`,
+  `ApplyQueue`, `Settings`, ...) so `internal/app`, the CLI and the web app do
+  not change. Define it as an interface; the JSON store stays as a reference
+  implementation until SQLite has passed the same tests.
+- One shared conformance test suite (Kishtin pattern) runs against every
+  backend. Existing `store_test.go` cases move into it.
+- Schema in `internal/store/sqlite/migrations/NNNN_name.sql`, applied in
+  order and recorded in a `schema_migrations` table. Never edit a migration
+  that has shipped.
+- Tables: `files` (hash PK, name, profile, imported_at), `blobs` stay on disk
+  by SHA-256, `records` with a `record_versions` history (corrections add a
+  version, never overwrite), `trades`, `queue`, `history`, `settings`
+  (key/value JSON).
+- Enums (`kind`, `side`, `class`) are TEXT validated in Go, not SQLite CHECKs
+  (docbank rule: CHECK and UNIQUE only for permanent invariants). Money is
+  INTEGER minor units plus a TEXT currency.
+- Import an existing `data.json` automatically on first open, keep the JSON
+  file as `data.json.migrated`, and test that round trip.
+- Use WAL mode, one writer, `busy_timeout`; open with `_pragma=foreign_keys(1)`.
+
+## Candidate dependencies (ask before adding each)
+
+| Need | Module | Licence | Replaces |
+|---|---|---|---|
+| Storage | `modernc.org/sqlite` | BSD-3 | JSON store |
+| Excel import | `github.com/xuri/excelize/v2` | BSD-3 | hand-rolled zip/xml reader |
+| PDF text (Employment Detail Summary, statements) | check licence first; prefer pure Go | - | nothing yet |
+| Web UI (later) | Svelte + kit-ui (as docbank/Kishtin) | Apache-2.0 | html/template pages |
 
 ## Ireland: first jurisdiction
 
