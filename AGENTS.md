@@ -1,0 +1,133 @@
+# AGENTS.md
+
+Instructions for coding agents working on **taxfold**: a local-first tool that
+takes a person's financial records (CSV, Excel, PDF, bank and broker exports),
+normalises them, and compiles what they need to file and pay. Ireland is the
+first jurisdiction.
+
+Read this file at the start of every session. When you hit a recurring mistake,
+add a rule here in the same change that fixes it.
+
+## What taxfold is (and is not)
+
+- It **organises and computes**. It produces a checklist of filings, the figures
+  for each one, deadlines, and an evidence index pointing back to source rows.
+- It **never files or pays** anything with Revenue, and never logs in to ROS or
+  myAccount.
+- Every output carries the notice: "Prepared by taxfold. Not tax advice. Check
+  figures before filing."
+- Inspirations: Kenn Software's docbank (local-first, agent-native, verifiable,
+  versions instead of overwrites) and Wes McKinney's moneyflow (load once,
+  compute locally, fast keyboard UI, edits are queued and reviewed before they
+  are committed).
+
+## Build and test
+
+- Go version: `go.mod` is the authority (currently Go 1.24). Check unfamiliar
+  syntax against the installed toolchain before calling it an error.
+- Pure Go only. `CGO_ENABLED=0` must always build. SQLite is `modernc.org/sqlite`.
+- Commands:
+  - `make build` builds `bin/taxfold`
+  - `make test` runs `go test ./...` with the race detector off and `-count=1`
+  - `make lint` runs `go vet ./...` and `gofmt -l` (must print nothing)
+  - `make check` runs lint and test. Run it before every commit.
+- Golden files: `go test ./... -update` rewrites `testdata/*.golden`. Review
+  every golden diff by hand before committing it.
+- Never call work done until `make check` passes and you have run the CLI on a
+  fixture in `testdata/` and read the output.
+
+## Repository layout
+
+```
+cmd/taxfold/          CLI entry point only. No business logic.
+internal/model/       Core types: Money, Record, Disposal, Interest, Dividend, Evidence.
+internal/money/       Integer-cent arithmetic, currency, FX conversion.
+internal/ingest/      One sub-package per format: csv/, xlsx/, pdf/, ofx/.
+internal/ingest/src/  Source profiles (bunq, Revolut, Raisin, Degiro, Coinbase...).
+internal/store/       SQLite store, migrations, versioned records.
+internal/classify/    Rules + review queue that turn raw rows into typed records.
+internal/juris/       Jurisdiction interface. One package per country.
+internal/juris/ie/    Ireland: rules by tax year, CGT, DIRT, dividends, exit tax.
+internal/report/      Checklist, figures, deadlines, evidence index. MD/CSV/JSON.
+internal/tui/         Bubble Tea review UI (later milestone).
+docs/                 User and contributor docs. docs/PLAN.md is the roadmap.
+testdata/             Synthetic fixtures and golden outputs only.
+```
+
+The root holds only entry points, `go.mod`, `Makefile`, licence and tool config.
+Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
+
+## Design invariants
+
+1. **Money is never a float.** Use `money.Amount` (int64 minor units plus an
+   ISO 4217 currency). Rounding happens only at defined points, using the rule
+   the jurisdiction specifies, and is tested.
+2. **Every figure is traceable.** Each computed number holds the IDs of the
+   source rows (file hash + row/page) and the rule IDs that produced it.
+   `taxfold explain <figure-id>` must be able to show the full chain.
+3. **Tax rules are data with sources.** Rates, thresholds and deadlines live in
+   per-year tables (`internal/juris/ie/rules_2026.go`, etc.). Each value has a
+   `Source` URL (revenue.ie, irishstatutebook.ie, Finance Act) and an
+   `Effective` date. No magic numbers in calculation code.
+4. **Tax years are explicit.** A rule change (e.g. exit tax 38% in 2026, 35%
+   from 1 Jan 2027) is a new table entry, never an edit to the old one.
+5. **Ingest is lossless and immutable.** Imported files are stored by SHA-256
+   and never modified. Re-importing the same file is a no-op. Corrections are
+   new record versions, not overwrites.
+6. **Edits are queued.** Classification changes go into a review queue and are
+   applied together after the user confirms (moneyflow pattern). Nothing the
+   user typed is silently overridden by a rule.
+7. **Unknown is a valid answer.** If the engine cannot classify a row or is
+   unsure a rule applies (e.g. whether a crowdfunding loan loss is a
+   "debt on a security"), it flags the item for a human. It never guesses.
+8. **Local-first.** No network calls except optional, explicit FX-rate fetches
+   (ECB reference rates), which are cached and recorded as evidence. No
+   telemetry.
+9. **Agent-native.** Every CLI command supports `--json` with a stable schema.
+   Agents and humans use the same commands.
+
+## Ireland: first jurisdiction
+
+The `ie` package implements, per tax year:
+
+- **CGT**: share matching (FIFO, plus the 4-week rule for losses), crypto
+  disposals, the €1,270 annual exemption, loss carry-forward, the two payment
+  periods (gains 1 Jan to 30 Nov due 15 Dec; December gains due 31 Jan) and the
+  return deadline (31 October of the following year, Form CG1 or Form 11).
+- **Debts**: losses on simple debts are not allowable for the original creditor
+  (TCA 1997 s541). Crowdfunding subordinated loans are flagged for review, never
+  auto-claimed.
+- **Deposit interest**: Irish DIRT-deducted interest vs foreign or untaxed
+  interest (declared on Form 12/11 at the DIRT rate).
+- **Dividends**: Irish (25% DWT credit) and foreign (treaty credit), taxed at the
+  marginal rate plus USC and PRSI where applicable.
+- **Funds/ETFs**: exit tax rate by year and 8-year deemed disposal reminders.
+- **Filing triage**: Form 12 vs Form 11 (non-PAYE income over €5,000 gross).
+
+Any rate or rule you add needs a source URL and a test with a worked example
+taken from Revenue guidance where one exists.
+
+## Private data boundary
+
+- Tracked files use **synthetic data only**. No real names, IBANs, PPSNs,
+  account numbers, file paths or amounts from a real person.
+- Never commit anything under a user's data directory (`~/.taxfold/`).
+- Logs must never print full IBANs, PPSNs or card numbers. Use `model.Redact`.
+- If a user asks you to run taxfold on their real files, keep the files
+  read-only, write output outside the repo, and delete temporary copies after.
+
+## Git rules
+
+- Work on feature branches. Never commit to or push to `main`. Never amend or
+  force-push. Agents open PRs and never merge them.
+- One logical change per commit. Run `make check` first.
+- PR descriptions lead with the user-visible result, in plain English.
+
+## Never do
+
+- Use floats for money.
+- Hard-code a rate, threshold or deadline in calculation code.
+- Submit, upload or send anything to a tax authority.
+- Auto-claim a relief or loss the rules mark as uncertain.
+- Commit real personal data or leave real-data copies behind.
+- Commit to `main`, force-push, or merge PRs.
