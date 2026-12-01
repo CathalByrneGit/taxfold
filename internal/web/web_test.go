@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/CathalByrneGit/taxfold/internal/app"
+	"github.com/CathalByrneGit/taxfold/internal/model"
 )
 
 func setup(t *testing.T) (*Server, http.Handler) {
@@ -261,5 +262,48 @@ func TestModelSettingsAndSuggestion(t *testing.T) {
 	}
 	if len(s.a.S.ModelCalls()) != 1 || len(s.a.Mappings()) != 0 {
 		t.Fatal("a suggestion is logged and never saved")
+	}
+}
+
+func TestReviewSuggestKinds(t *testing.T) {
+	s, h := setup(t)
+	if _, err := s.a.Import("raisin.csv", mustRead(t, "raisin_2026.csv"), ""); err != nil {
+		t.Fatal(err)
+	}
+	var target string
+	for _, r := range s.a.S.Records() {
+		if r.Kind == "unknown" {
+			target = r.ID
+		}
+	}
+	reply, _ := json.Marshal(map[string]any{"suggestions": []map[string]string{{"id": target, "kind": "transfer", "reason": "moved to savings"}}})
+	requests := 0
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		out, _ := json.Marshal(map[string]any{"message": map[string]string{"content": string(reply)}})
+		w.Write(out)
+	}))
+	defer fake.Close()
+	if err := s.a.SetModel(model.ModelSettings{Enabled: true, Provider: "ollama", Name: "fake", Endpoint: fake.URL}); err != nil {
+		t.Fatal(err)
+	}
+	w := do(h, authed(s, httptest.NewRequest("GET", "/review?year=2026", nil)))
+	if !strings.Contains(w.Body.String(), "Ask my model to suggest kinds") {
+		t.Fatalf("review page:\n%s", w.Body.String())
+	}
+	post := func(action string) string {
+		req := authed(s, httptest.NewRequest("POST", "/review/suggest", strings.NewReader("year=2026&action="+action)))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		return do(h, req).Body.String()
+	}
+	if body := post("preview"); !strings.Contains(body, "What would be sent") || requests != 0 {
+		t.Fatalf("preview: requests=%d\n%s", requests, body)
+	}
+	body := post("send")
+	if requests != 1 || !strings.Contains(body, "Queued 1 suggestion") || !strings.Contains(body, "llm:fake") || !strings.Contains(body, "moved to savings") {
+		t.Fatalf("send: requests=%d\n%s", requests, body)
+	}
+	if r, _ := s.a.S.Record(target); r.Kind != "unknown" {
+		t.Fatal("suggestion applied without the person")
 	}
 }

@@ -41,6 +41,8 @@ Commands:
   records               list imported records
   set-kind ID KIND      queue a change to a record's classification
   review [apply|discard] show, apply or discard queued changes
+  review suggest [--send] ask your model to suggest kinds for unclassified records;
+                        shows what would be sent; --send queues its suggestions
   settings              show or change facts taxfold cannot read from files
   report                checklist, figures and deadlines for a tax year
   explain FIGURE-ID     show the records and rules behind a figure
@@ -147,6 +149,8 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&mf.name, "model-name", "", "model name, e.g. llama3.1:8b")
 		fs.StringVar(&mf.cloud, "model-cloud", "", "opt in to a model not on this computer by naming its provider; 'none' to opt out")
 		fs.StringVar(&mf.keyEnv, "model-key-env", "", "name of the environment variable holding an API key; 'none' to clear")
+	case "review":
+		fs.BoolVar(&send, "send", false, "suggest: send the shown prompt to your model")
 	case "mapping":
 		fs.BoolVar(&send, "send", false, "suggest: send the shown prompt to your model")
 		fs.StringVar(&outFile, "out", "", "suggest: also write the proposed mapping to this file")
@@ -188,6 +192,9 @@ func run(args []string, out io.Writer) error {
 		fmt.Fprintf(out, "Queued: %s -> %s. Run `taxfold review apply` to commit.\n", pos[0], pos[1])
 		return nil
 	case "review":
+		if len(pos) > 0 && pos[0] == "suggest" {
+			return cmdSuggestKinds(out, a, c, send)
+		}
 		return cmdReview(out, a, c, pos)
 	case "settings":
 		if err := mf.apply(a); err != nil {
@@ -442,9 +449,13 @@ func cmdReview(out io.Writer, a *app.App, c common, pos []string) error {
 			return nil
 		}
 		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, "RECORD\tFROM\tTO")
+		fmt.Fprintln(tw, "RECORD\tFROM\tTO\tSUGGESTED BY")
 		for _, e := range q {
-			fmt.Fprintf(tw, "%s\t%s\t%s\n", e.RecordID, e.From, e.To)
+			by := "you"
+			if e.By != "" {
+				by = e.By + ": " + e.Reason
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", e.RecordID, e.From, e.To, by)
 		}
 		tw.Flush()
 		fmt.Fprintln(out, "\nRun `taxfold review apply` to commit or `taxfold review discard` to drop.")
@@ -573,6 +584,61 @@ func printSuggestionPreview(out io.Writer, sg *app.Suggestion) {
 	}
 	fmt.Fprintf(out, "%d row(s) of %s, %d cell(s) redacted. Prompt SHA-256 %s\n", sg.Prompt.Rows, sg.File, sg.Prompt.Redacted, sg.Prompt.SHA256)
 	fmt.Fprintf(out, "\n--- instructions ---\n%s\n\n--- data ---\n%s", sg.Prompt.System, sg.Prompt.User)
+}
+
+func cmdSuggestKinds(out io.Writer, a *app.App, c common, send bool) error {
+	if !send {
+		run, err := a.PrepareKindSuggestions(c.year)
+		if err != nil {
+			return err
+		}
+		if c.json {
+			return writeJSON(out, run)
+		}
+		if run.Blocked != "" {
+			fmt.Fprintf(out, "Cannot send: %s\n\nThis is what would be sent:\n", run.Blocked)
+		} else {
+			where := "on this computer"
+			if !run.Local {
+				where = "NOT on this computer: " + run.Cloud + " (you opted in)"
+			}
+			fmt.Fprintf(out, "Would send to %s at %s (%s).\n", run.Model, run.Endpoint, where)
+		}
+		fmt.Fprintf(out, "%d of %d unclassified record(s) in %d, %d description(s) redacted. Prompt SHA-256 %s\n",
+			run.Prompt.Rows, run.Unknown, run.Year, run.Prompt.Redacted, run.Prompt.SHA256)
+		fmt.Fprintf(out, "\n--- instructions ---\n%s\n\n--- data ---\n%s", run.Prompt.System, run.Prompt.User)
+		if run.Blocked == "" {
+			fmt.Fprintf(out, "\nNothing has been sent. To send exactly this: taxfold review suggest --year %d --send\n", run.Year)
+		}
+		return nil
+	}
+	run, err := a.SendKindSuggestions(context.Background(), c.year)
+	if run == nil {
+		return err
+	}
+	if c.json {
+		if werr := writeJSON(out, run); werr != nil {
+			return werr
+		}
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Sent %d record(s) to %s at %s (logged: taxfold model-calls).\n", run.Prompt.Rows, run.Model, run.Endpoint)
+	if run.Invalid != "" {
+		fmt.Fprintf(out, "The reply was not usable: %s\n%s\n", run.Invalid, run.Reply)
+		return nil
+	}
+	fmt.Fprintf(out, "Queued %d suggestion(s); the model was unsure about %d.\n", len(run.Queued), run.Unsure)
+	for _, d := range run.Dropped {
+		fmt.Fprintf(out, "  dropped: %s\n", d)
+	}
+	for _, id := range run.Kept {
+		fmt.Fprintf(out, "  kept your own queued change for %s\n", id)
+	}
+	fmt.Fprintln(out, "\nNothing is applied yet. Check them with `taxfold review`, then `taxfold review apply` or `taxfold review discard`.")
+	return nil
 }
 
 func cmdModelCalls(out io.Writer, a *app.App, c common) error {

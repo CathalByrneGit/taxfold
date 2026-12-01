@@ -25,6 +25,7 @@ import (
 	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
 	"github.com/CathalByrneGit/taxfold/internal/model"
 	"github.com/CathalByrneGit/taxfold/internal/report"
+	"github.com/CathalByrneGit/taxfold/internal/store"
 )
 
 //go:embed templates/*.html
@@ -95,6 +96,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /records/kind", s.queueKind)
 	mux.HandleFunc("GET /review", s.review)
 	mux.HandleFunc("POST /review/apply", s.reviewApply)
+	mux.HandleFunc("POST /review/suggest", s.reviewSuggest)
 	mux.HandleFunc("POST /review/discard", s.reviewDiscard)
 	mux.HandleFunc("GET /import", s.importPage)
 	mux.HandleFunc("POST /import", s.importPost)
@@ -262,17 +264,66 @@ func (s *Server) queueKind(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, back+"&sel="+r.FormValue("id")+"#detail", http.StatusSeeOther)
 }
 
-func (s *Server) review(w http.ResponseWriter, r *http.Request) {
-	type row struct {
-		Edit   any
-		Record model.Record
-	}
-	var rows []row
+type reviewRow struct {
+	Edit   store.Edit
+	Record model.Record
+}
+
+type reviewData struct {
+	Rows    []reviewRow
+	Unknown int // unclassified, unqueued records in the year
+	Model   app.ModelStatus
+	Run     *app.KindRun
+}
+
+func (s *Server) reviewPage(r *http.Request, y int) page {
+	d := reviewData{Model: s.a.ModelStatus()}
 	for _, e := range s.a.S.Queue() {
 		rec, _ := s.a.S.Record(e.RecordID)
-		rows = append(rows, row{e, rec})
+		d.Rows = append(d.Rows, reviewRow{e, rec})
 	}
-	s.render(w, r, "review", page{Title: "Review changes", Year: s.year(r), Data: rows})
+	for _, rec := range s.a.RecordsIn(y, model.KindUnknown) {
+		queued := false
+		for _, row := range d.Rows {
+			queued = queued || row.Edit.RecordID == rec.ID
+		}
+		if !queued {
+			d.Unknown++
+		}
+	}
+	return page{Title: "Review changes", Year: y, Data: d}
+}
+
+func (s *Server) review(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, "review", s.reviewPage(r, s.year(r)))
+}
+
+// reviewSuggest previews or sends a request for kind suggestions. Usable
+// suggestions are queued; the person still applies or discards them.
+func (s *Server) reviewSuggest(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	y := s.year(r)
+	if v, err := strconv.Atoi(r.FormValue("year")); err == nil && v > 0 {
+		y = v
+	}
+	var run *app.KindRun
+	var err error
+	if r.FormValue("action") == "send" {
+		run, err = s.a.SendKindSuggestions(r.Context(), y)
+	} else {
+		run, err = s.a.PrepareKindSuggestions(y)
+	}
+	p := s.reviewPage(r, y)
+	d := p.Data.(reviewData)
+	d.Run = run
+	p.Data = d
+	if err != nil {
+		p.Error = err.Error()
+	}
+	s.render(w, r, "review", p)
 }
 
 func (s *Server) reviewApply(w http.ResponseWriter, r *http.Request) {
