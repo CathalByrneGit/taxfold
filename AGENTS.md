@@ -39,7 +39,9 @@ add a rule here in the same change that fixes it.
   - `make build` builds `bin/taxfold`
   - `make test` runs `go test ./...` with the race detector off and `-count=1`
   - `make lint` runs `go vet ./...` and `gofmt -l` (must print nothing)
-  - `make check` runs lint and test. Run it before every commit.
+  - `make check` runs lint and test. Run it before every commit, chained:
+    `make check && git commit ...`. Piping its output (`make check | grep`)
+    hides a failure and lets a broken commit through (happened 2026-12-01).
 - Golden files: `go test ./... -update` rewrites `testdata/*.golden`. Review
   every golden diff by hand before committing it.
 - Never call work done until `make check` passes and you have run the CLI on a
@@ -70,6 +72,7 @@ internal/classify/    Keyword rules that suggest a Kind for each record.
 internal/juris/ie/    Ireland: rules by tax year, CGT, DIRT, dividends, checklist.
 internal/report/      Markdown and JSON rendering of a computed result.
 internal/web/         Local web app (net/http + embedded html/template).
+internal/mcp/         `taxfold mcp`: MCP server (JSON-RPC over stdio) for AI agents.
 docs/                 User and contributor docs. docs/PLAN.md is the roadmap.
 testdata/             Synthetic fixtures and golden outputs only.
 ```
@@ -124,6 +127,12 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
       what they do ("Queue change", "Apply all").
     - PRs that change a page include a screenshot of the real page with
       synthetic data (headless Chrome is fine).
+    - MCP (`internal/mcp`) is a third surface over the same `internal/app`
+      functions. Agents may read anything and may only import files and
+      queue kind changes. Never add an MCP tool that applies or discards the
+      queue, changes settings or deletes data: those stay with the person.
+      `TestToolList` pins the set of write tools. Tool errors use
+      `isError` results; tool output never carries absolute paths.
 11. **Bank formats are unverified until proven.** Source profiles are built
     from public descriptions of each export. Mark a profile `Verified: false`
     until someone confirms it against a real export (shape only, never commit

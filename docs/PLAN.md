@@ -25,6 +25,8 @@ compute and report, from both the CLI and the web app.
 - SQLite store (`taxfold.db`, pure Go `modernc.org/sqlite`) behind a `store.Store`
   interface, with numbered migrations, record version history, a conformance suite
   for backends. The unreleased JSON store was removed without a migration.
+- `taxfold mcp` (AI step A1): MCP over stdio, 11 tools (9 read, plus import and
+  queue a kind change); agents cannot apply, discard or change settings.
 
 ### Handoff (2026-12-01, after the SQLite migration)
 
@@ -35,7 +37,13 @@ State:
 - Go modules download in this sandbox (proxy.golang.org and sum.golang.org are
   allowed). `modernc.org/sqlite` is pinned to v1.45.0 to stay on Go 1.24.
 
-First task for the next session: continue the list below.
+- The same branch also carries the AI/analytics plan and `taxfold mcp` (A1).
+  MCP was checked with raw JSON-RPC sessions against the real binary; an
+  official-SDK client check was not run (installing the Python `mcp` package
+  was blocked in that session).
+
+First task for the next session: analytics 2 and 3 from the plan below
+(completeness checks, deadlines calendar).
 
 ### Next
 
@@ -45,7 +53,8 @@ First task for the next session: continue the list below.
 5. XLSX ingest (stdlib `archive/zip` + `encoding/xml`), then text PDFs (Employment Detail Summary).
 6. FX conversion with cached ECB reference rates recorded as evidence.
 7. Form 11 scope: rental income, self-employment, preliminary tax.
-8. AI and analytics: see the next section. Step A1 (`taxfold mcp`) is in progress.
+8. AI and analytics: see the next section. A1 (`taxfold mcp`) is done; next are
+   analytics 2 and 3.
 
 ## AI and analytics plan (agreed 2026-12-01)
 
@@ -58,7 +67,7 @@ flag. It never becomes a tax figure or an applied change. Invariants #2
 
 | # | Step | Network | Done when |
 |---|------|---------|-----------|
-| A1 | `taxfold mcp`: MCP server over stdio. Read tools (years, report, explain, records, files, profiles, settings, review queue) and two write tools (import a file, queue a kind change). No apply, discard or settings tools: those stay with the person. | None: the model lives in the client | An MCP client can import fixtures, compute, explain and queue a change; tests drive the protocol |
+| A1 (**done**) | `taxfold mcp`: MCP server over stdio. Read tools (years, report, explain, records, files, profiles, settings, review queue) and two write tools (import a file, queue a kind change). No apply, discard or settings tools: those stay with the person. | None: the model lives in the client | An MCP client can import fixtures, compute, explain and queue a change; tests drive the protocol |
 | A2 | Declarative source profiles: a JSON mapping (columns, date format, sign convention, institution) usable instead of Go code, saved per header signature, `Verified: false` | None | A hand-written mapping imports a fixture to the same records as its Go profile |
 | A3 | Model-proposed mappings for unrecognised files. Redacted headers and a few rows go to a model, which returns an A2 mapping. taxfold parses with it and checks: running balances, every row used, sane dates. The person confirms once, then no model is needed for that layout. | Opt-in (needs the #8 change below) | A wrong mapping is caught by reconciliation in tests (fake model) |
 | A4 | Vision model for scanned PDFs: table rows with page + bounding box as evidence, stored as a derived file linked to the PDF's hash, marked "extracted by <model>", checked against statement totals. Text PDFs get a plain parser first (Next #5). | Opt-in | Extracted rows reconcile with a synthetic statement's totals |
@@ -72,8 +81,8 @@ Before A3, AGENTS.md invariant #8 must change to allow "opt-in model calls,
 local by default". That is the user's decision; A1 and A2 need no change.
 
 **MCP privacy note:** `taxfold mcp` sends tool results to whichever model the
-client uses, which may be a cloud model. Account identifiers are redacted in
-MCP output; descriptions are not. The docs must say so plainly.
+client uses, which may be a cloud model. Account numbers are already redacted
+at import; descriptions, amounts and dates are not. The docs must say so plainly.
 
 ### Analytics, by value
 
@@ -144,7 +153,7 @@ type Jurisdiction interface {
 | 5 | Report: checklist + deadlines + evidence index (Markdown, CSV, JSON) | `taxfold report --year 2026` reads correctly end to end |
 | 6 | XLSX (excelize) and text-PDF (statements, P60/Employment Detail Summary) ingest | Fixtures parse to the same records as their CSV twins |
 | 7 | Review queue + Bubble Tea TUI | Queue, review, apply edits in one session |
-| 8 | `taxfold mcp` for agents (step A1) | An agent can import, compute and explain via MCP |
+| 8 | `taxfold mcp` for agents (step A1) | An agent can import, compute and explain via MCP (**done**) |
 
 ## Later options
 

@@ -40,6 +40,32 @@ file unchanged, named by its SHA-256.
 
 Every command accepts `--json` for scripts and agents.
 
+## Use it from an AI assistant (MCP)
+
+`taxfold mcp` serves your profile to an AI assistant over the Model Context
+Protocol (stdio). There is no AI inside taxfold; the assistant brings its own.
+It can import files, read the report, explain any figure, list records and
+**queue** a reclassification. It cannot apply or discard queued changes or
+change your settings: you review and apply with `taxfold review apply` or the
+Review page.
+
+Claude Code:
+
+```
+claude mcp add taxfold -- /path/to/bin/taxfold mcp --dir ~/.taxfold/default
+```
+
+Claude Desktop (`claude_desktop_config.json`), or any MCP client that runs a
+local command:
+
+```json
+{"mcpServers": {"taxfold": {"command": "/path/to/bin/taxfold", "args": ["mcp", "--dir", "/home/you/.taxfold/default"]}}}
+```
+
+Privacy: whatever the tools return goes to the assistant's model, which may
+run in the cloud. Account numbers are stored redacted, but dates, amounts and
+descriptions are sent as they are. Use a local model if that matters to you.
+
 ## Status
 
 ![taxfold checklist with the figure inspector open](docs/screenshots/checklist.png)

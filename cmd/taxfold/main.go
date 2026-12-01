@@ -16,6 +16,7 @@ import (
 	"github.com/CathalByrneGit/taxfold/internal/app"
 	"github.com/CathalByrneGit/taxfold/internal/ingest"
 	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
+	"github.com/CathalByrneGit/taxfold/internal/mcp"
 	"github.com/CathalByrneGit/taxfold/internal/model"
 	"github.com/CathalByrneGit/taxfold/internal/report"
 	"github.com/CathalByrneGit/taxfold/internal/web"
@@ -37,6 +38,8 @@ Commands:
   report                checklist, figures and deadlines for a tax year
   explain FIGURE-ID     show the records and rules behind a figure
   serve                 start the local web app
+  mcp                   serve AI agents over MCP (stdio); they can read and
+                        queue changes, never apply them
   version               print version
 
 Common flags: --dir DIR (default $TAXFOLD_DIR or ~/.taxfold/default), --json
@@ -176,6 +179,11 @@ func run(args []string, out io.Writer) error {
 		return cmdExplain(out, a, c, pos[0])
 	case "serve":
 		return web.Serve(a, addr, out)
+	case "mcp":
+		if len(pos) != 0 {
+			return errors.New("usage: taxfold mcp [--dir DIR]")
+		}
+		return mcp.New(a, version, os.Stderr).Serve(os.Stdin, out)
 	}
 	return fmt.Errorf("unknown command %q (run `taxfold help`)", cmd)
 }
