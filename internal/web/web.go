@@ -332,7 +332,17 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		}
 		insts = append(insts, inst{n, v, ie.AssumesDIRT(n)})
 	}
-	s.render(w, r, "settings", page{Title: "Settings", Data: map[string]any{"Settings": set, "Institutions": insts}})
+	exit := ""
+	if set.ExitTaxRateBps > 0 {
+		exit = strings.TrimSuffix(app.BpsToPercent(set.ExitTaxRateBps), "%")
+	}
+	var lawRates []ie.Value
+	for _, y := range ie.Years() {
+		if r, err := ie.For(y); err == nil {
+			lawRates = append(lawRates, r.ExitTaxRate)
+		}
+	}
+	s.render(w, r, "settings", page{Title: "Settings", Data: map[string]any{"Settings": set, "Institutions": insts, "ExitRate": exit, "LawRates": lawRates}})
 }
 
 func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
@@ -350,6 +360,18 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 		set.MarginalRateBps = 0
 	}
 	set.PAYE = r.FormValue("paye") == "on"
+	if v := strings.TrimSpace(r.FormValue("exit_rate")); v == "" {
+		set.ExitTaxRateBps = 0
+	} else {
+		p, err := strconv.ParseFloat(v, 64)
+		if err == nil {
+			set.ExitTaxRateBps, err = app.PercentToBps(p)
+		}
+		if err != nil {
+			http.Error(w, "exit tax rate: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
 	for _, n := range s.a.Institutions() {
 		if v := r.FormValue("dirt:" + n); v != "" {
 			t, err := app.ParseTri(v)

@@ -267,7 +267,7 @@ func init() {
 	register(&Profile{
 		Name: "trades", Institution: "Trades", Verified: true,
 		Headers: []string{"date", "asset", "side", "quantity", "total_eur"},
-		Notes:   "taxfold template: date, asset, side (buy|sell), quantity, total_eur (paid incl. fees for buys, received net of fees for sells).",
+		Notes:   "taxfold template: date, asset, side (buy|sell), quantity, total_eur (paid incl. fees for buys, received net of fees for sells); optional class (share|crypto|fund) and isin.",
 		Trade: func(r row) (*model.Trade, error) {
 			date, err := parseDate(r.get("date"), append(iso, dmy...)...)
 			if err != nil {
@@ -288,7 +288,12 @@ func init() {
 			if total.Minor < 0 {
 				total.Minor = -total.Minor
 			}
-			return &model.Trade{Date: date, Asset: strings.ToUpper(r.get("asset")), Side: side, Qty: qty, Total: total}, nil
+			class, err := model.ParseClass(r.get("class"))
+			if err != nil {
+				return nil, err
+			}
+			return &model.Trade{Date: date, Asset: strings.ToUpper(r.get("asset")), Side: side, Qty: qty, Total: total,
+				Class: class, ISIN: strings.ToUpper(r.get("isin"))}, nil
 		},
 	})
 }

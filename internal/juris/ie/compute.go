@@ -62,7 +62,10 @@ type Result struct {
 	Tasks        []Task     `json:"tasks"`
 	Flags        []Flag     `json:"flags"`
 	Disposals    []Disposal `json:"disposals"`
-	Rules        []Value    `json:"rules"`
+	// FundDisposals and DeemedDisposals fall under the exit-tax regime, not CGT.
+	FundDisposals   []FundDisposal   `json:"fund_disposals"`
+	DeemedDisposals []DeemedDisposal `json:"deemed_disposals"`
+	Rules           []Value          `json:"rules"`
 }
 
 // Figure finds a figure by ID.
@@ -91,7 +94,10 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 	if err != nil {
 		return nil, err
 	}
-	res := &Result{Jurisdiction: "IE", Year: year, Notice: Notice, Rules: rules.All()}
+	// Empty slices, never nil, so JSON output always has [] (stable schema for agents).
+	res := &Result{Jurisdiction: "IE", Year: year, Notice: Notice, Rules: rules.All(),
+		Figures: []Figure{}, Tasks: []Task{}, Flags: []Flag{}, Disposals: []Disposal{},
+		FundDisposals: []FundDisposal{}, DeemedDisposals: []DeemedDisposal{}}
 	dl := deadlines(year)
 
 	var (
@@ -219,14 +225,36 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 		}
 	}
 
-	if err := computeCGT(res, year, trades, rules, dl); err != nil {
+	var cgtTrades []model.Trade
+	for _, t := range trades {
+		if !t.IsFund() {
+			cgtTrades = append(cgtTrades, t)
+		}
+	}
+	if err := computeCGT(res, year, cgtTrades, rules, dl); err != nil {
 		return nil, err
+	}
+	fundIncome := computeFunds(res, year, recs, trades, rules, set, dl)
+	if fundIncome > 0 {
+		// Fund gains and distributions are non-PAYE income for the Form 11 test.
+		if f := findFigure(res, "nonpaye.total"); f != nil {
+			f.Amount = eur(f.Amount.Minor + fundIncome)
+		}
 	}
 	if len(res.Tasks) == 0 {
 		res.Tasks = append(res.Tasks, Task{ID: "none", Title: "Nothing to file from the records imported",
 			Detail: "Based only on the files imported. Check nothing is missing (other banks, brokers, crypto, rental income)."})
 	}
 	return res, nil
+}
+
+func findFigure(r *Result, id string) *Figure {
+	for i := range r.Figures {
+		if r.Figures[i].ID == id {
+			return &r.Figures[i]
+		}
+	}
+	return nil
 }
 
 // grossUp returns gross such that gross - gross*rate ≈ net, rounded to the cent.

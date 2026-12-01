@@ -20,6 +20,7 @@ type Rule struct {
 var Rules = []Rule{
 	{ID: "transfer-own", Contains: []string{"to savings", "from savings", "top-up", "topup", "transfer to", "transfer from", "exchanged to", "vault"}, Kind: model.KindTransfer},
 	{ID: "interest", Contains: []string{"interest", "zinsen", "rente", "intérêts"}, Sign: +1, Kind: model.KindInterest},
+	{ID: "fund-distribution", Contains: []string{"distribution", "ucits", " etf"}, Sign: +1, Kind: model.KindFundDistribution},
 	{ID: "dividend", Contains: []string{"dividend"}, Sign: +1, Kind: model.KindDividendForeign},
 	{ID: "salary", Contains: []string{"salary", "payroll", "wages"}, Sign: +1, Kind: model.KindSalary},
 	{ID: "refund", Contains: []string{"refund"}, Sign: +1, Kind: model.KindRefund},

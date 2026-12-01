@@ -28,13 +28,24 @@ date,description,amount,currency,institution
 2026-03-31,Interest payment,12.40,EUR,Example Bank
 ```
 
-Trades (`trades`): one row per buy or sell of shares or crypto, totals in EUR.
+Trades (`trades`): one row per buy or sell of shares, crypto, funds or ETFs,
+totals in EUR. `class` and `isin` are optional.
 
 ```csv
-date,asset,side,quantity,total_eur
-2024-03-01,BTC,buy,0.01,550.00
-2026-11-20,BTC,sell,0.008,640.00
+date,asset,side,quantity,total_eur,class,isin
+2024-03-01,BTC,buy,0.01,550.00,crypto,
+2026-11-20,BTC,sell,0.008,640.00,crypto,
+2018-03-12,WORLD-DIST,buy,2,140.00,fund,IE00SYNTH010
 ```
+
+- `class` is `share` (default), `crypto`, or `fund` (also `etf`, `ucits`).
+  Funds and ETFs are taxed under the exit-tax regime, not CGT.
+- `isin` matters for funds: its first two letters say where the fund is based.
+  Buying a fund based elsewhere in the EU (not `IE`) means filing Form 11.
+  taxfold flags fund purchases with no ISIN.
+
+Fund distributions go in a cash file; any payment whose description contains
+"distribution" is classified as `fund_distribution`.
 
 For buys, `total_eur` is what you paid including fees. For sells, it is what you
 received after fees.

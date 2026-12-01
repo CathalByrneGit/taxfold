@@ -40,6 +40,13 @@ add a rule here in the same change that fixes it.
   every golden diff by hand before committing it.
 - Never call work done until `make check` passes and you have run the CLI on a
   fixture in `testdata/` and read the output.
+- Environment variables do not persist between agent shell commands. Pass
+  `--dir` explicitly when importing fixtures and starting `serve` for
+  screenshots, or the server reads an empty default profile.
+- External modules: the sandbox egress proxy refuses proxy.golang.org, and
+  turning off checksum verification (`GOSUMDB=off`, `GOPROXY=direct`) is not
+  allowed. Ask the user to allow `proxy.golang.org` and `sum.golang.org`, or
+  to vendor modules, before adding a dependency.
 
 ## Repository layout
 
@@ -87,7 +94,7 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
    (ECB reference rates), which are cached and recorded as evidence. No
    telemetry.
 9. **Agent-native.** Every CLI command supports `--json` with a stable schema.
-   Agents and humans use the same commands.
+   Agents and humans use the same commands. Lists are `[]`, never `null`.
 10. **The web app is local-only.** It binds to 127.0.0.1, requires the random
     token printed at startup, and calls the same packages as the CLI
     (`internal/app`). No business logic in handlers or templates. Every new
@@ -132,7 +139,14 @@ The `ie` package implements, per tax year:
   interest (declared on Form 12/11 at the DIRT rate).
 - **Dividends**: Irish (25% DWT credit) and foreign (treaty credit), taxed at the
   marginal rate plus USC and PRSI where applicable.
-- **Funds/ETFs**: exit tax rate by year and 8-year deemed disposal reminders.
+- **Funds/ETFs** (`funds.go`): trades with `Class: fund` skip CGT. Sales are
+  matched FIFO per ISIN and taxed at the exit-tax rate for the year (or
+  `Settings.ExitTaxRateBps` if set, shown as `settings.exit.rate`); no
+  exemption and no loss relief. Distributions (`fund_distribution`) are taxed
+  at the same rate. Every 8th anniversary of units still held is a deemed
+  disposal task (taxfold has no prices, so the person supplies the value).
+  Buying a non-IE EU fund (by ISIN prefix) makes the person chargeable:
+  Form 11 replaces Form 12.
 - **Filing triage**: Form 12 vs Form 11 (non-PAYE income over €5,000 gross).
 
 Any rate or rule you add needs a source URL and a test with a worked example

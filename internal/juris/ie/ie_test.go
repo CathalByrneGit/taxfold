@@ -26,15 +26,6 @@ func fig(t *testing.T, r *Result, id string) int64 {
 	return f.Amount.Minor
 }
 
-func hasTask(r *Result, id string) bool {
-	for _, t := range r.Tasks {
-		if t.ID == id {
-			return true
-		}
-	}
-	return false
-}
-
 func hasFlag(r *Result, prefix string) bool {
 	for _, f := range r.Flags {
 		if strings.HasPrefix(f.ID, prefix) {
@@ -206,5 +197,15 @@ func TestEveryRuleHasSource(t *testing.T) {
 				t.Errorf("%d: rule %q has no source", y, v.ID)
 			}
 		}
+	}
+}
+
+func TestEmptyYearHasEmptyListsNotNil(t *testing.T) {
+	res, err := Compute(2027, nil, nil, model.DefaultSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Figures == nil || res.Flags == nil || res.Disposals == nil || res.FundDisposals == nil || res.DeemedDisposals == nil {
+		t.Fatal("result lists must be empty, not nil")
 	}
 }

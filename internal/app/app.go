@@ -144,3 +144,24 @@ func (a *App) Institutions() []string {
 	}
 	return out
 }
+
+// PercentToBps converts a percentage such as 35 or 37.5 to basis points.
+// It accepts 0 (meaning "use the law") up to 100, with at most two decimals.
+func PercentToBps(p float64) (int64, error) {
+	if p < 0 || p > 100 {
+		return 0, fmt.Errorf("rate %.2f%% is out of range (0 to 100)", p)
+	}
+	bps := int64(p*100 + 0.5)
+	if diff := p*100 - float64(bps); diff > 0.001 || diff < -0.001 {
+		return 0, fmt.Errorf("rate %v%%: use at most two decimals", p)
+	}
+	return bps, nil
+}
+
+// BpsToPercent formats basis points as a percentage.
+func BpsToPercent(bps int64) string {
+	if bps%100 == 0 {
+		return fmt.Sprintf("%d%%", bps/100)
+	}
+	return fmt.Sprintf("%d.%02d%%", bps/100, bps%100)
+}

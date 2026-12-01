@@ -116,6 +116,7 @@ func run(args []string, out io.Writer) error {
 
 	var profile, addr string
 	var marginal int
+	var exitRate float64
 	var dirt, paye string
 	switch cmd {
 	case "import":
@@ -124,6 +125,7 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&addr, "addr", "127.0.0.1:8765", "listen address (loopback only)")
 	case "settings":
 		fs.IntVar(&marginal, "marginal", -1, "marginal income tax rate in percent (20 or 40)")
+		fs.Float64Var(&exitRate, "exit-rate", -1, "override the exit-tax rate on funds/ETFs in percent (e.g. 35); 0 = use the rate in law")
 		fs.StringVar(&dirt, "dirt", "", "INSTITUTION=yes|no|unknown: does it deduct DIRT from interest?")
 		fs.StringVar(&paye, "paye", "", "true if you are a PAYE employee or pensioner")
 	}
@@ -160,7 +162,7 @@ func run(args []string, out io.Writer) error {
 	case "review":
 		return cmdReview(out, a, c, pos)
 	case "settings":
-		return cmdSettings(out, a, c, marginal, dirt, paye)
+		return cmdSettings(out, a, c, marginal, exitRate, dirt, paye)
 	case "report":
 		res, err := a.Report(c.year)
 		if err != nil {
@@ -302,7 +304,7 @@ func cmdReview(out io.Writer, a *app.App, c common, pos []string) error {
 	return fmt.Errorf("unknown review action %q", action)
 }
 
-func cmdSettings(out io.Writer, a *app.App, c common, marginal int, dirt, paye string) error {
+func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate float64, dirt, paye string) error {
 	set := a.S.Settings()
 	changed := false
 	if marginal >= 0 {
@@ -310,6 +312,13 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, dirt, paye s
 			return errors.New("--marginal must be 20 or 40 (or 0 for unknown)")
 		}
 		set.MarginalRateBps, changed = int64(marginal*100), true
+	}
+	if exitRate >= 0 {
+		bps, err := app.PercentToBps(exitRate)
+		if err != nil {
+			return err
+		}
+		set.ExitTaxRateBps, changed = bps, true
 	}
 	if dirt != "" {
 		inst, val, ok := strings.Cut(dirt, "=")
@@ -341,7 +350,11 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, dirt, paye s
 	if set.MarginalRateBps > 0 {
 		rate = fmt.Sprintf("%d%%", set.MarginalRateBps/100)
 	}
-	fmt.Fprintf(out, "PAYE: %v\nMarginal rate: %s\nDIRT deducted at source:\n", set.PAYE, rate)
+	exit := "rate in law for each tax year"
+	if set.ExitTaxRateBps > 0 {
+		exit = app.BpsToPercent(set.ExitTaxRateBps) + " (your override)"
+	}
+	fmt.Fprintf(out, "PAYE: %v\nMarginal rate: %s\nExit tax on funds/ETFs: %s\nDIRT deducted at source:\n", set.PAYE, rate, exit)
 	for _, inst := range a.Institutions() {
 		v := string(set.DIRTAtSource[inst])
 		if v == "" || v == string(model.TriUnknown) {

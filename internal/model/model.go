@@ -29,12 +29,15 @@ const (
 	KindFee             Kind = "fee"
 	KindRefund          Kind = "refund"
 	KindOtherIncome     Kind = "other_income" // non-PAYE income needing a human decision
+	// KindFundDistribution is a payout from a fund or ETF. It is taxed at the
+	// exit-tax rate, not as a dividend.
+	KindFundDistribution Kind = "fund_distribution"
 )
 
 // Kinds lists every valid Kind in display order.
 var Kinds = []Kind{
 	KindUnknown, KindTransfer, KindSpending, KindSalary, KindInterest,
-	KindDividendIrish, KindDividendForeign, KindFee, KindRefund, KindOtherIncome,
+	KindDividendIrish, KindDividendForeign, KindFundDistribution, KindFee, KindRefund, KindOtherIncome,
 }
 
 // ParseKind validates a Kind string.
@@ -92,9 +95,36 @@ type Trade struct {
 	Date     string       `json:"date"`
 	Asset    string       `json:"asset"`
 	Side     Side         `json:"side"`
-	Qty      int64        `json:"qty"`   // scaled by QtyScale
-	Total    money.Amount `json:"total"` // EUR paid (buy, incl. fees) or received (sell, net of fees)
+	Qty      int64        `json:"qty"`             // scaled by QtyScale
+	Total    money.Amount `json:"total"`           // EUR paid (buy, incl. fees) or received (sell, net of fees)
+	Class    AssetClass   `json:"class,omitempty"` // empty means share
+	ISIN     string       `json:"isin,omitempty"`
 }
+
+// AssetClass decides which tax regime a trade falls under.
+type AssetClass string
+
+const (
+	ClassShare  AssetClass = "share"  // CGT
+	ClassCrypto AssetClass = "crypto" // CGT
+	ClassFund   AssetClass = "fund"   // funds and ETFs: exit tax, not CGT
+)
+
+// ParseClass reads a class from a template cell. Empty means share.
+func ParseClass(s string) (AssetClass, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "", "share", "shares", "stock", "equity":
+		return ClassShare, nil
+	case "crypto", "cryptocurrency":
+		return ClassCrypto, nil
+	case "fund", "etf", "ucits":
+		return ClassFund, nil
+	}
+	return "", fmt.Errorf("unknown asset class %q (want share, crypto or fund)", s)
+}
+
+// IsFund reports whether a trade is in a fund or ETF.
+func (t Trade) IsFund() bool { return t.Class == ClassFund }
 
 // Year returns the trade's tax year.
 func (t Trade) Year() int {
@@ -122,6 +152,9 @@ type Settings struct {
 	DIRTAtSource map[string]Tri `json:"dirt_at_source"`
 	// PAYE is true for an employee or pensioner taxed under PAYE.
 	PAYE bool `json:"paye"`
+	// ExitTaxRateBps overrides the exit-tax rate for funds and ETFs (e.g. 3500).
+	// 0 means use the rate in law for the tax year.
+	ExitTaxRateBps int64 `json:"exit_tax_rate_bps,omitempty"`
 }
 
 // DefaultSettings returns settings with sensible, explicitly unknown values.

@@ -11,6 +11,10 @@
       <option value="40" {{if eq .Data.Settings.MarginalRateBps 4000}}selected{{end}}>40%</option>
     </select></div>
 </section>
+<section class="section"><div class="section-head"><h2>Funds and ETFs</h2></div>
+  <div class="form-row"><label for="exit_rate">Exit tax rate override (%)<div class="small muted">Leave empty to use the rate in law: {{range $i, $v := .Data.LawRates}}{{if $i}}, {{end}}{{rule $v}} {{$v.Label}}{{end}}.</div></label>
+    <input id="exit_rate" name="exit_rate" inputmode="decimal" value="{{.Data.ExitRate}}" placeholder="law" style="width:90px;height:28px;padding:0 8px;border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--bg-surface);color:var(--text-primary)"></div>
+</section>
 {{if .Data.Institutions}}<section class="section"><div class="section-head"><h2>Does each institution deduct DIRT from your interest?</h2></div>
   {{range .Data.Institutions}}<div class="form-row"><label>{{.Name}}</label><select name="dirt:{{.Name}}" aria-label="DIRT at {{.Name}}">
     <option value="unknown" {{if eq .Value "unknown"}}selected{{end}}>Not sure{{if .AssumeDIRT}} (assumed deducted: Irish bank){{end}}</option>

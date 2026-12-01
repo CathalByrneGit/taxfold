@@ -4,8 +4,10 @@
 
 ## What you need to do
 
-- [ ] **Declare non-PAYE income on your 2026 Form 12**. File through myAccount after the year ends. Enter the untaxed interest and dividends listed under Figures.
 - [ ] **File your 2026 CGT return** (by 2027-10-31). Report every disposal, even if no tax is due. Your net gains are covered by the annual exemption, so the tax is €0.
+- [ ] **Value WORLD-DIST on 2026-03-12 for its 8-year deemed disposal** (by 2027-10-31). Units bought on 2018-03-12 cost EUR 140.00. Tax is due at the exit-tax rate on their value on 2026-03-12 less that cost, as if sold. taxfold has no prices: enter the value from your broker.
+- [ ] **Declare fund and ETF gains and distributions for 2026** (by 2027-10-31). Taxed at 38% with no exemption. Declare them on your tax return and pay the exit tax.
+- [ ] **Register for self-assessment and file Form 11** (by 2027-10-31). Buying an EU fund outside Ireland makes you a chargeable person. Put all your non-PAYE income, gains and fund details on Form 11 instead of Form 12.
 
 ## Needs your decision
 
@@ -13,6 +15,7 @@
 - Does Revolut deduct DIRT from your interest? taxfold has assumed not (so the estimate is on the safe side). Set it in settings.
 - Does bunq deduct DIRT from your interest? taxfold has assumed not (so the estimate is on the safe side). Set it in settings.
 - 2 incoming payments are unclassified. Review them: some may be taxable income. (2 items)
+- You bought units in a fund based elsewhere in the EU (ISIN not starting IE). That makes you a chargeable person: file Form 11 and give details of the fund. Source: https://www.charteredaccountants.ie/taxsource/1997/en/act/pub/0039/nfg/sec0747C-nfg.html (1 item)
 
 ## Figures
 
@@ -24,12 +27,16 @@
 | Irish dividends, gross (before 25% DWT) | Form 12 | EUR 100.00 | `dividends.irish.gross` |
 | Dividend withholding tax already paid (credit) | Form 12 | EUR 25.00 | `dividends.irish.dwt` |
 | Estimated income tax on dividends at 40% less DWT credit (USC and PRSI not included) | Form 12 | EUR 15.00 | `dividends.tax` |
-| Total non-PAYE income (for the Form 12 / Form 11 test) | - | EUR 122.97 | `nonpaye.total` |
+| Total non-PAYE income (for the Form 12 / Form 11 test) | - | EUR 133.87 | `nonpaye.total` |
 | Chargeable gains | CG1 | EUR 200.00 | `cgt.gains` |
 | Allowable losses this year | CG1 | EUR 50.00 | `cgt.losses` |
 | Losses carried forward from earlier years | CG1 | EUR 0.00 | `cgt.losses.carried` |
 | Net gains after losses | CG1 | EUR 150.00 | `cgt.net` |
 | CGT due for the year | CG1 | EUR 0.00 | `cgt.tax` |
+| Gains on selling funds and ETFs | Form 11 | EUR 7.00 | `funds.gains` |
+| Exit tax on those gains | Form 11 | EUR 2.66 | `funds.gains.tax` |
+| Fund and ETF distributions | Form 11 | EUR 3.90 | `funds.distributions` |
+| Exit tax on distributions | Form 11 | EUR 1.48 | `funds.distributions.tax` |
 
 Run `taxfold explain <ID>` to see the records and rules behind a figure.
 
@@ -39,6 +46,18 @@ Run `taxfold explain <ID>` to see the records and rules behind a figure.
 |---|---|---:|---:|---:|---:|
 | 2026-11-20 | BTC | 0.008 | EUR 640.00 | EUR 440.00 | EUR 200.00 |
 | 2026-12-20 | ETH | 0.1 | EUR 250.00 | EUR 300.00 | EUR -50.00 |
+
+## Fund and ETF sales (exit tax)
+
+| Date | Fund | ISIN | Units | Proceeds | Cost | Gain |
+|---|---|---|---:|---:|---:|---:|
+| 2026-10-15 | TBILL-ACC | IE00SYNTH020 | 1 | EUR 105.00 | EUR 98.00 | EUR 7.00 |
+
+## 8-year deemed disposals
+
+| Anniversary | Fund | Bought | Units held | Cost |
+|---|---|---|---:|---:|
+| 2026-03-12 | WORLD-DIST | 2018-03-12 | 2 | EUR 140.00 |
 
 ## Rules used
 

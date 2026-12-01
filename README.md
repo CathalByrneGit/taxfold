@@ -13,7 +13,10 @@ by when. It runs on your own computer. Ireland is the first country supported.
    suggest; you review and confirm changes in one batch.
 3. **Compute** the Irish figures for a tax year: untaxed deposit interest, DIRT,
    Irish and foreign dividends with the DWT credit, and capital gains (first in,
-   first out, the €1,270 exemption, losses carried forward, both payment periods).
+   first out, the €1,270 exemption, losses carried forward, both payment periods),
+   and funds and ETFs under exit tax (38% for 2026, 35% from 2027, or your own
+   rate in settings), with distributions, no loss relief and 8-year deemed
+   disposal reminders.
 4. **Report** a checklist with deadlines, the figures for each form, and a list
    of anything that needs your decision. `explain` traces any figure back to the
    exact rows and the sourced rule behind it.
@@ -25,7 +28,7 @@ It never files anything with Revenue and never logs in to ROS or myAccount.
 ```sh
 make build
 ./bin/taxfold import statements/*.csv
-./bin/taxfold settings --marginal 40 --dirt Revolut=yes
+./bin/taxfold settings --marginal 40 --dirt Revolut=yes --exit-rate 35
 ./bin/taxfold report --year 2026
 ./bin/taxfold explain interest.untaxed --year 2026
 ./bin/taxfold serve            # local web app, opens on 127.0.0.1

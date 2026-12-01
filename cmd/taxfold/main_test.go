@@ -25,7 +25,7 @@ func runCLI(t *testing.T, dir string, args ...string) string {
 func TestEndToEnd(t *testing.T) {
 	dir := t.TempDir()
 	td := filepath.Join("..", "..", "testdata")
-	files := []string{"revolut_2026.csv", "bunq_2026.csv", "raisin_2026.csv", "aib_2026.csv", "trades_2026.csv"}
+	files := []string{"revolut_2026.csv", "bunq_2026.csv", "raisin_2026.csv", "aib_2026.csv", "trades_2026.csv", "funds_2026.csv", "broker_cash_2026.csv"}
 	var paths []string
 	for _, f := range files {
 		paths = append(paths, filepath.Join(td, f))

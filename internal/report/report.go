@@ -62,12 +62,29 @@ func Markdown(w io.Writer, r *ie.Result) error {
 		}
 	}
 
+	if len(r.FundDisposals) > 0 {
+		b.WriteString("\n## Fund and ETF sales (exit tax)\n\n| Date | Fund | ISIN | Units | Proceeds | Cost | Gain |\n|---|---|---|---:|---:|---:|---:|\n")
+		for _, d := range r.FundDisposals {
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n", d.Date, d.Asset, dash(d.ISIN), Qty(d.Qty), d.Proceeds, d.Cost, d.Gain)
+		}
+	}
+	if len(r.DeemedDisposals) > 0 {
+		b.WriteString("\n## 8-year deemed disposals\n\n| Anniversary | Fund | Bought | Units held | Cost |\n|---|---|---|---:|---:|\n")
+		for _, d := range r.DeemedDisposals {
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", d.Date, d.Asset, d.Bought, Qty(d.Qty), d.Cost)
+		}
+	}
+
 	b.WriteString("\n## Rules used\n\n")
 	for _, v := range r.Rules {
 		if v.ID == "" {
 			continue
 		}
-		fmt.Fprintf(&b, "- `%s` %s: %s ([source](%s))\n", v.ID, v.Label, Value(v), v.Source)
+		if strings.HasPrefix(v.Source, "https://") {
+			fmt.Fprintf(&b, "- `%s` %s: %s ([source](%s))\n", v.ID, v.Label, Value(v), v.Source)
+		} else {
+			fmt.Fprintf(&b, "- `%s` %s: %s (%s)\n", v.ID, v.Label, Value(v), v.Source)
+		}
 	}
 	fmt.Fprintf(&b, "\n_%s_\n", ie.LoanLossNote)
 	_, err := io.WriteString(w, b.String())
