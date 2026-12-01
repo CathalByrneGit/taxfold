@@ -36,6 +36,8 @@ Every command accepts `--json` for scripts and agents.
 
 ## Status
 
+![taxfold checklist with the figure inspector open](docs/screenshots/checklist.png)
+
 Early. Bank formats are unverified against real exports (see
 [docs/formats.md](docs/formats.md)). Scope is a PAYE employee with savings and
 investments (Form 12 and CG1); Form 11 and other countries are planned. See
