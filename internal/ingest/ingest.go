@@ -38,30 +38,35 @@ func Hash(data []byte) string {
 }
 
 // Parse reads a CSV export. If profile is empty the profile is detected from
-// the header row.
-func Parse(data []byte, profile string) (*Result, error) {
+// the header row. extra adds the person's own mappings to the built-in formats.
+func Parse(data []byte, profile string, extra ...*Profile) (*Result, error) {
 	header, rows, err := readCSV(data)
 	if err != nil {
 		return nil, err
 	}
 	var p *Profile
 	if profile != "" {
-		if p = Lookup(profile); p == nil {
+		if p = Lookup(profile, extra...); p == nil {
 			return nil, fmt.Errorf("unknown profile %q (see `taxfold profiles`)", profile)
 		}
 		if missing := p.missing(header); len(missing) > 0 {
 			return nil, fmt.Errorf("profile %s: file is missing columns %v", p.Name, missing)
 		}
-	} else if p = Detect(header); p == nil {
+	} else if p = Detect(header, extra...); p == nil {
 		return nil, fmt.Errorf("no profile matches columns %v; use --profile or the generic template (see docs/formats.md)", header)
 	}
 
 	hash := Hash(data)
 	res := &Result{FileHash: hash, Profile: p.Name, Institution: p.Institution, Verified: p.Verified}
+	idx := index(header)
 	if !p.Verified {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("profile %q is unverified against a real export; check the imported rows", p.Name))
 	}
-	idx := index(header)
+	for _, c := range p.reads {
+		if _, ok := idx[c]; !ok {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("column %q used by %s is not in this file; it is read as empty", c, p.Name))
+		}
+	}
 	for i, cells := range rows {
 		rowNo := i + 1
 		r := row{idx: idx, cells: cells}

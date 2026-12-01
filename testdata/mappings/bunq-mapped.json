@@ -1,0 +1,10 @@
+{
+  "name": "bunq-mapped",
+  "institution": "bunq",
+  "headers": ["date", "interest date", "amount", "account", "counterparty", "name", "description"],
+  "date": {"column": "date", "formats": ["YYYY-MM-DD", "DD/MM/YYYY", "D/M/YYYY", "DD-MM-YYYY", "DD MMM YYYY"]},
+  "amount": {"column": "amount"},
+  "currency": {"default": "EUR"},
+  "description": ["name", "description"],
+  "account": {"column": "account", "redact": true}
+}

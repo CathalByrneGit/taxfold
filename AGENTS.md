@@ -42,6 +42,9 @@ add a rule here in the same change that fixes it.
   - `make check` runs lint and test. Run it before every commit, chained:
     `make check && git commit ...`. Piping its output (`make check | grep`)
     hides a failure and lets a broken commit through (happened 2026-12-01).
+- Every `testdata/*.csv` must import with the built-in formats: several tests
+  import them all by glob. A fixture that needs a mapping lives beside it in
+  `testdata/mappings/`.
 - Golden files: `go test ./... -update` rewrites `testdata/*.golden`. Review
   every golden diff by hand before committing it.
 - Never call work done until `make check` passes and you have run the CLI on a

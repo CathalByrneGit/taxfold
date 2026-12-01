@@ -1,0 +1,11 @@
+{
+  "name": "raisin-mapped",
+  "institution": "Raisin",
+  "headers": ["booking date", "transaction type", "amount", "currency", "partner bank"],
+  "date": {"column": "booking date", "formats": ["DD/MM/YYYY", "D/M/YYYY", "DD-MM-YYYY", "DD MMM YYYY", "YYYY-MM-DD"]},
+  "amount": {"column": "amount"},
+  "currency": {"column": "currency"},
+  "description": ["transaction type", "reference"],
+  "account": {"column": "partner bank"},
+  "kinds": [{"column": "transaction type", "contains": "interest", "kind": "interest"}]
+}

@@ -1,0 +1,12 @@
+{
+  "name": "revolut-mapped",
+  "institution": "Revolut",
+  "headers": ["type", "product", "started date", "completed date", "description", "amount", "fee", "currency", "state"],
+  "notes": "The built-in revolut profile, written as a mapping.",
+  "date": {"column": "completed date", "formats": ["YYYY-MM-DD"]},
+  "amount": {"column": "amount", "fee": "fee"},
+  "currency": {"column": "currency"},
+  "description": ["type", "description"],
+  "account": {"column": "product"},
+  "keep_if": {"column": "state", "equals": ["completed"]}
+}
