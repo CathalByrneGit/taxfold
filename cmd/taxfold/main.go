@@ -554,7 +554,7 @@ func cmdSuggest(out io.Writer, a *app.App, c common, pos []string, send bool, ou
 			fmt.Fprintf(out, "Edit it, then: taxfold mapping test %s %s\n", outFile, pos[1])
 		}
 	} else {
-		fmt.Fprintf(out, "\n%s Use --out FILE to keep it.\n", sg.NextSteps)
+		fmt.Fprintf(out, "\n%s Run again with --out FILE to keep it, then: taxfold mapping add FILE %s\n", sg.NextSteps, pos[1])
 	}
 	return nil
 }

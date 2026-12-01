@@ -77,6 +77,26 @@ Privacy: whatever the tools return goes to the assistant's model, which may
 run in the cloud. Account numbers are stored redacted, but dates, amounts and
 descriptions are sent as they are. Use a local model if that matters to you.
 
+## Model suggestions (optional, off by default)
+
+For a bank taxfold does not read, a language model can propose the mapping.
+Use a model on your own computer (Ollama, llama.cpp, LM Studio) or, with a
+separate opt-in that names the provider, a cloud API.
+
+```sh
+taxfold settings --model on --model-provider ollama --model-name llama3.1:8b
+taxfold mapping suggest export.csv                    # shows exactly what would be sent; sends nothing
+taxfold mapping suggest export.csv --send --out mybank.json
+taxfold mapping add mybank.json export.csv            # you save it, after checking
+taxfold model-calls                                   # every call: when, where, rows, prompt hash
+```
+
+What is sent: the column names and at most 8 rows, with IBANs, account,
+card and PPS numbers reduced to their last four characters. The proposal is
+tested on the whole file like any mapping and is never saved or used without
+you. The web app's Settings and Formats pages do the same. An API key is read
+from an environment variable you name; taxfold never stores it.
+
 ## Status
 
 ![taxfold checklist with the figure inspector open](docs/screenshots/checklist.png)

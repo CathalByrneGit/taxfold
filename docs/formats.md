@@ -112,6 +112,16 @@ the same columns (in any order) always wins. Otherwise the format whose
 required columns all match is chosen, the most specific first, and yours on a
 tie. Removing a format keeps the records it imported.
 
+### Ask a model to suggest one
+
+If you turned on model suggestions (see the README), taxfold can ask the model
+to write the mapping. `taxfold mapping suggest FILE` prints exactly what would
+be sent and where; add `--send` to send it. The model sees the column names and
+at most 8 rows, with identifiers redacted. Its proposal is tested on the whole
+file as above; save it yourself with `taxfold mapping add` if it reads right.
+On the Formats page, use "Ask my model to suggest one", check what would be
+sent, then "Send to model".
+
 Mappings cover cash statements. Trade histories still use the `trades` template.
 
 ## Parsing rules

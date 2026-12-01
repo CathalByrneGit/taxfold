@@ -3,9 +3,12 @@ package web
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -208,5 +211,55 @@ func TestFormatsPage(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if w := do(h, req); w.Code != http.StatusSeeOther || len(s.a.Mappings()) != 0 {
 		t.Fatalf("remove: %d", w.Code)
+	}
+}
+
+func TestModelSettingsAndSuggestion(t *testing.T) {
+	s, h := setup(t)
+	sample := mustRead(t, filepath.Join("mappings", "examplebank_2026.csv"))
+	spec := mustRead(t, filepath.Join("mappings", "examplebank.json"))
+
+	// Off: the preview still shows the redacted sample, and says why it cannot be sent.
+	w := do(h, multipartPost(t, s, "/formats", map[string]string{"action": "preview"}, map[string][]byte{"sample:examplebank_2026.csv": sample}))
+	body := w.Body.String()
+	if !strings.Contains(body, "Cannot send") || !strings.Contains(body, "EXAMPLE EMPLOYER LTD") || strings.Contains(body, "IE00EXMP") || strings.Contains(body, `value="suggest"`) {
+		t.Fatalf("preview while off:\n%s", body)
+	}
+
+	requests := 0
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		b, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(b), "IE00EXMP") {
+			t.Error("unredacted account number sent")
+		}
+		out, _ := json.Marshal(map[string]any{"message": map[string]string{"content": string(spec)}})
+		w.Write(out)
+	}))
+	defer fake.Close()
+
+	form := "model_enabled=on&model_provider=ollama&model_name=fake&model_endpoint=" + url.QueryEscape(fake.URL)
+	req := authed(s, httptest.NewRequest("POST", "/settings/model", strings.NewReader(form)))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if w := do(h, req); w.Code != http.StatusSeeOther {
+		t.Fatalf("save model settings: %d %s", w.Code, w.Body.String())
+	}
+	w = do(h, authed(s, httptest.NewRequest("GET", "/settings", nil)))
+	if !strings.Contains(w.Body.String(), "on this computer") {
+		t.Fatal("settings should show the model is on and local")
+	}
+
+	w = do(h, multipartPost(t, s, "/formats", map[string]string{"action": "preview"}, map[string][]byte{"sample:examplebank_2026.csv": sample}))
+	if body := w.Body.String(); !strings.Contains(body, `value="suggest"`) || !strings.Contains(body, "What would be sent") || requests != 0 {
+		t.Fatalf("preview: requests=%d\n%s", requests, body)
+	}
+	b64 := base64.StdEncoding.EncodeToString(sample)
+	w = do(h, multipartPost(t, s, "/formats", map[string]string{"action": "suggest", "sample_b64": b64, "sample_name": "examplebank_2026.csv"}, nil))
+	body = w.Body.String()
+	if requests != 1 || !strings.Contains(body, "Sent 5 rows to fake") || !strings.Contains(body, "Every row read") || !strings.Contains(body, "&#34;examplebank&#34;") {
+		t.Fatalf("suggest: requests=%d\n%s", requests, body)
+	}
+	if len(s.a.S.ModelCalls()) != 1 || len(s.a.Mappings()) != 0 {
+		t.Fatal("a suggestion is logged and never saved")
 	}
 }

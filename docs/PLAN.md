@@ -29,6 +29,11 @@ compute and report, from both the CLI and the web app.
   queue a kind change); agents cannot apply, discard or change settings.
 - Completeness checks (`taxfold check`, Checks page, `run_checks`) and a deadlines
   calendar with `.ics` export (`taxfold deadlines`, Deadlines page, `list_deadlines`).
+- Model-suggested mappings (AI step A3): opt-in model settings (Ollama or
+  OpenAI-compatible; local by default, cloud only with a named opt-in, keys from
+  the environment), a redacted 8-row prompt shown before sending, every call
+  logged in `model_calls` (migration 0003), proposals tested like any mapping and
+  never saved automatically (`taxfold mapping suggest`, Formats and Settings pages).
 - Mappings (AI step A2): JSON descriptions of cash statement formats, tested on a
   real file before saving (`taxfold mapping`, Formats page, MCP `test_mapping`), with
   each built-in cash profile proven equivalent in `testdata/mappings/`. Migration
@@ -51,10 +56,13 @@ State:
 - Analytics 2 (completeness, without balances) and 3 (deadlines calendar) are
   also on that branch, with screenshots in docs/screenshots.
 
-- A2 (mappings) is on the same branch too.
+- A2 (mappings) and A3 (model-suggested mappings) are on the same branch too.
+  A3 was tested against fake model servers only; no real model was run.
 
-First task for the next session: A3 (model-proposed mappings). Invariant #8
-now allows opt-in model calls, local by default. Other candidates are the
+First task for the next session: try A3 with a real local model (Ollama) on
+the synthetic example bank and tune the prompt if needed. Then A5 (queued
+suggestions for unknown records) or A4 (after a text-PDF parser). Other
+candidates are the
 running-balance check, XLSX ingest, or moving built-in cash profiles onto their
 mapping twins.
 
@@ -67,7 +75,7 @@ mapping twins.
 6. FX conversion with cached ECB reference rates recorded as evidence.
 7. Form 11 scope: rental income, self-employment, preliminary tax.
 8. AI and analytics: see the next section. A1 (`taxfold mcp`), A2 (mappings)
-   and analytics 2 and 3 are done; A3 is next (invariant #8 now allows it).
+   A3 (model-suggested mappings) and analytics 2 and 3 are done.
 
 ## AI and analytics plan (agreed 2026-12-01)
 
@@ -82,7 +90,7 @@ flag. It never becomes a tax figure or an applied change. Invariants #2
 |---|------|---------|-----------|
 | A1 (**done**) | `taxfold mcp`: MCP server over stdio. Read tools (years, report, explain, records, files, profiles, settings, review queue) and two write tools (import a file, queue a kind change). No apply, discard or settings tools: those stay with the person. | None: the model lives in the client | An MCP client can import fixtures, compute, explain and queue a change; tests drive the protocol |
 | A2 (**done**) | Declarative source profiles: a JSON mapping (columns, date format, sign convention, institution) usable instead of Go code, saved per header signature, `Verified: false` | None | A hand-written mapping imports a fixture to the same records as its Go profile |
-| A3 | Model-proposed mappings for unrecognised files. Redacted headers and a few rows go to a model, which returns an A2 mapping. taxfold parses with it and checks: running balances, every row used, sane dates. The person confirms once, then no model is needed for that layout. | Opt-in (allowed by #8 since 2026-12-01) | A wrong mapping is caught by reconciliation in tests (fake model) |
+| A3 (**done**) | Model-proposed mappings for unrecognised files. Redacted headers and a few rows go to a model, which returns an A2 mapping. taxfold parses with it and checks: every row used, sane dates, non-zero amounts (running balances not yet: they need `Record.Balance` kept at import). The person confirms once, then no model is needed for that layout. | Opt-in (allowed by #8 since 2026-12-01) | A wrong mapping is caught by reconciliation in tests (fake model) |
 | A4 | Vision model for scanned PDFs: table rows with page + bounding box as evidence, stored as a derived file linked to the PDF's hash, marked "extracted by <model>", checked against statement totals. Text PDFs get a plain parser first (Next #5). | Opt-in | Extracted rows reconcile with a synthetic statement's totals |
 | A5 | Model suggestions for leftover `unknown` records, as `KindBy: "llm:<model>"` entries in the review queue only | Opt-in | Suggestions never apply without `review apply` |
 

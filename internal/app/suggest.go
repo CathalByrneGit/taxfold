@@ -116,7 +116,7 @@ func (a *App) SendSuggestion(ctx context.Context, name string, raw []byte) (*Sug
 		return sg, err
 	}
 	if sg.Test.OK {
-		sg.NextSteps = "Check the records, then save the mapping (taxfold mapping add, or Save format on the Formats page)."
+		sg.NextSteps = "Check the records it read, then save the mapping if they are right."
 	} else {
 		sg.NextSteps = "The proposal does not read the file cleanly. Edit it and test again, or write the mapping yourself."
 	}

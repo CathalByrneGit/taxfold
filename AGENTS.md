@@ -77,6 +77,8 @@ internal/juris/ie/    Ireland: rules by tax year, CGT, DIRT, dividends, checklis
 internal/report/      Markdown and JSON rendering of a computed result.
 internal/web/         Local web app (net/http + embedded html/template).
 internal/mcp/         `taxfold mcp`: MCP server (JSON-RPC over stdio) for AI agents.
+internal/llm/         Opt-in model client (Ollama, OpenAI-compatible); enforces #8 before any request.
+internal/assist/      Builds the redacted prompt for a model; no calls, no tax logic.
 docs/                 User and contributor docs. docs/PLAN.md is the roadmap.
 testdata/             Synthetic fixtures and golden outputs only.
 ```

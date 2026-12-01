@@ -100,6 +100,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /import", s.importPost)
 	mux.HandleFunc("GET /settings", s.settings)
 	mux.HandleFunc("POST /settings", s.settingsPost)
+	mux.HandleFunc("POST /settings/model", s.settingsModelPost)
 	mux.HandleFunc("GET /explain", s.explain)
 	mux.HandleFunc("GET /deadlines", s.deadlines)
 	mux.HandleFunc("GET /checks", s.checks)
@@ -349,17 +350,19 @@ type formatsData struct {
 	SampleB64  string // set after a test when the sample is small enough to carry
 	Test       *app.MappingTest
 	Saved      bool
+	Suggestion *app.Suggestion
+	Model      app.ModelStatus
 }
 
 func (s *Server) formats(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, "formats", page{Title: "Formats", Year: s.year(r), Data: formatsData{Mappings: s.a.Mappings()}})
+	s.render(w, r, "formats", page{Title: "Formats", Year: s.year(r), Data: formatsData{Mappings: s.a.Mappings(), Model: s.a.ModelStatus()}})
 }
 
 func (s *Server) formatsPost(w http.ResponseWriter, r *http.Request) {
 	d := formatsData{}
 	p := page{Title: "Formats", Year: s.year(r)}
 	defer func() {
-		d.Mappings = s.a.Mappings()
+		d.Mappings, d.Model = s.a.Mappings(), s.a.ModelStatus()
 		p.Data = d
 		s.render(w, r, "formats", p)
 	}()
@@ -378,15 +381,29 @@ func (s *Server) formatsPost(w http.ResponseWriter, r *http.Request) {
 	if len(raw) <= maxCarriedSample {
 		d.SampleB64 = base64.StdEncoding.EncodeToString(raw)
 	}
-	if r.FormValue("action") == "save" {
-		d.Test, err = s.a.SaveMapping([]byte(d.Spec), name, raw)
-		if err == nil {
-			d.Saved = true
-			p.Msg = fmt.Sprintf("Saved %s. Files with these columns now import with it.", d.Test.Mapping)
+	switch action := r.FormValue("action"); action {
+	case "preview":
+		d.Suggestion, err = s.a.PrepareSuggestion(name, raw)
+	case "suggest":
+		d.Suggestion, err = s.a.SendSuggestion(r.Context(), name, raw)
+		if d.Suggestion != nil && d.Suggestion.Spec != "" {
+			d.Spec, d.Test = d.Suggestion.Spec, d.Suggestion.Test
+		}
+	default:
+		if strings.TrimSpace(d.Spec) == "" {
+			p.Error = "paste or write a mapping first, or ask your model to suggest one"
 			return
 		}
-	} else {
-		d.Test, err = s.a.TestMapping([]byte(d.Spec), name, raw)
+		if action == "save" {
+			d.Test, err = s.a.SaveMapping([]byte(d.Spec), name, raw)
+			if err == nil {
+				d.Saved = true
+				p.Msg = fmt.Sprintf("Saved %s. Files with these columns now import with it.", d.Test.Mapping)
+				return
+			}
+		} else {
+			d.Test, err = s.a.TestMapping([]byte(d.Spec), name, raw)
+		}
 	}
 	if err != nil {
 		p.Error = err.Error()
@@ -451,7 +468,28 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 			lawRates = append(lawRates, r.ExitTaxRate)
 		}
 	}
-	s.render(w, r, "settings", page{Title: "Settings", Data: map[string]any{"Settings": set, "Institutions": insts, "ExitRate": exit, "LawRates": lawRates}})
+	s.render(w, r, "settings", page{Title: "Settings", Data: map[string]any{"Settings": set, "Institutions": insts, "ExitRate": exit,
+		"LawRates": lawRates, "Model": s.a.ModelStatus()}})
+}
+
+func (s *Server) settingsModelPost(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	m := model.ModelSettings{
+		Enabled:       r.FormValue("model_enabled") == "on",
+		Provider:      r.FormValue("model_provider"),
+		Endpoint:      r.FormValue("model_endpoint"),
+		Name:          r.FormValue("model_name"),
+		CloudProvider: r.FormValue("model_cloud"),
+		KeyEnv:        r.FormValue("model_key_env"),
+	}
+	if err := s.a.SetModel(m); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	http.Redirect(w, r, "/settings?msg=Saved+model+settings#model", http.StatusSeeOther)
 }
 
 func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
