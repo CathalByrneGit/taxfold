@@ -18,6 +18,8 @@ import (
 // App wraps a store.
 type App struct {
 	S store.Store
+	// Dir is the profile directory (blobs are kept under it).
+	Dir string
 	// Now is the clock, for "today" in deadlines and checks. Tests set it.
 	Now func() time.Time
 }
@@ -35,7 +37,7 @@ func Open(dir string) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &App{S: s}, nil
+	return &App{S: s, Dir: dir}, nil
 }
 
 // Close closes the store.

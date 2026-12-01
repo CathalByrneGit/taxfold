@@ -120,8 +120,10 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
      card numbers with `model.Redact`, and records the model, endpoint and a
      SHA-256 of the prompt as evidence. A model's output is only ever a
      proposal (a mapping, a queued suggestion, a flag) that deterministic code
-     checks; never a figure, never an applied change (#2, #6, #7). Tests use a
-     fake model and make no network calls. Providers use `net/http` from the
+     checks; never a figure, never an applied change (#2, #6, #7). Images
+     (scanned pages) cannot be redacted, so they are only ever sent to a model
+     on this computer, even with a cloud opt-in. Tests use a fake model and
+     make no network calls. Providers use `net/http` from the
      standard library; an SDK module still needs approval.
 9. **Agent-native.** Every CLI command supports `--json` with a stable schema.
    Agents and humans use the same commands. Lists are `[]`, never `null`.

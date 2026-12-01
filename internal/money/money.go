@@ -87,6 +87,15 @@ func (a Amount) MulRate(bps int64) Amount {
 }
 
 // String formats the amount as "EUR 1270.00".
+// Decimal formats the amount without its currency, e.g. "-12.50".
+func (a Amount) Decimal() string {
+	sign, m := "", a.Minor
+	if m < 0 {
+		sign, m = "-", -m
+	}
+	return fmt.Sprintf("%s%d.%02d", sign, m/100, m%100)
+}
+
 func (a Amount) String() string {
 	sign, m := "", a.Minor
 	if m < 0 {

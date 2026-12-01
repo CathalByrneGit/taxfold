@@ -14,6 +14,7 @@ type draft struct {
 	Date        string
 	Description string
 	Account     string
+	Institution string // overrides the profile's institution when set
 	Amount      money.Amount
 	Withheld    money.Amount
 	Kind        model.Kind // optional: set only when the format states it unambiguously
@@ -113,6 +114,13 @@ func debitCredit(debit, credit, currency string) (money.Amount, error) {
 		d.Minor = -d.Minor
 	}
 	return c.Sub(d)
+}
+
+func shortHash(h string) string {
+	if len(h) > 12 {
+		return h[:12]
+	}
+	return h
 }
 
 func join(parts ...string) string {
@@ -276,6 +284,26 @@ func init() {
 				return nil, err
 			}
 			return &draft{Date: date, Amount: amt, Account: r.get("institution"), Description: r.get("description")}, nil
+		},
+	})
+
+	// Rows a model read from a scanned PDF statement (AI plan A4), written by
+	// taxfold after checking them against the statement's balances.
+	register(&Profile{
+		Name: "extracted", Institution: "Scanned statement",
+		Headers: []string{"date", "description", "amount", "currency", "institution", "page", "source_pdf"},
+		Notes:   "Written by taxfold from a scanned PDF read by a model and checked against the statement's balances. source_pdf and page point back to the PDF.",
+		Record: func(r row) (*draft, error) {
+			amt, err := parseAmount(r.get("amount"), r.get("currency"))
+			if err != nil {
+				return nil, err
+			}
+			date, err := parseDate(r.get("date"), iso...)
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Institution: r.get("institution"),
+				Account: "PDF " + shortHash(r.get("source_pdf")) + " p." + r.get("page"), Description: r.get("description")}, nil
 		},
 	})
 

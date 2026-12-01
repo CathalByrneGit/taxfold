@@ -138,7 +138,7 @@ func parse(data []byte, header []string, rows [][]string, p *Profile, errs *[]Ro
 			continue
 		}
 		rec := model.Record{
-			ID: id, FileHash: hash, Row: rowNo, Profile: p.Name, Institution: p.Institution,
+			ID: id, FileHash: hash, Row: rowNo, Profile: p.Name, Institution: firstNonEmpty(d.Institution, p.Institution),
 			Account: d.Account, Date: d.Date, Amount: d.Amount, Description: d.Description,
 			Kind: model.KindUnknown, Withheld: d.Withheld, Version: 1,
 		}
@@ -190,6 +190,13 @@ func readCSV(data []byte) ([]string, [][]string, error) {
 		rows = append(rows, rec)
 	}
 	return header, rows, nil
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 func blank(rec []string) bool {
