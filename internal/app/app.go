@@ -42,6 +42,39 @@ func (a *App) Import(name string, raw []byte, profile string) (*store.ImportOutc
 	return out, nil
 }
 
+// RecordsIn returns a tax year's records, all kinds if kind is empty.
+// The result is never nil (AGENTS.md #9).
+func (a *App) RecordsIn(year int, kind model.Kind) []model.Record {
+	out := []model.Record{}
+	for _, r := range a.S.Records() {
+		if r.Year() == year && (kind == "" || r.Kind == kind) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// TradesIn returns a tax year's trades. The result is never nil.
+func (a *App) TradesIn(year int) []model.Trade {
+	out := []model.Trade{}
+	for _, t := range a.S.Trades() {
+		if t.Year() == year {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// QueueKind validates kind and queues a change to a record's classification.
+// Nothing changes until the person applies the queue (AGENTS.md #6).
+func (a *App) QueueKind(id, kind string) error {
+	k, err := model.ParseKind(kind)
+	if err != nil {
+		return err
+	}
+	return a.S.QueueEdit(id, k)
+}
+
 // Report computes a tax year.
 func (a *App) Report(year int) (*ie.Result, error) {
 	return ie.Compute(year, a.S.Records(), a.S.Trades(), a.S.Settings())

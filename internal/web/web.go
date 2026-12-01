@@ -194,12 +194,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 	y := s.year(r)
 	kind := r.URL.Query().Get("kind")
-	var recs []model.Record
-	for _, rec := range s.a.S.Records() {
-		if rec.Year() == y && (kind == "" || string(rec.Kind) == kind) {
-			recs = append(recs, rec)
-		}
-	}
+	recs := s.a.RecordsIn(y, model.Kind(kind))
 	queued := map[string]model.Kind{}
 	for _, e := range s.a.S.Queue() {
 		queued[e.RecordID] = e.To
@@ -210,26 +205,12 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 		selected = rec
 	}
 	s.render(w, r, "records", page{Title: fmt.Sprintf("Records %d", y), Year: y, Sel: sel, Data: map[string]any{
-		"Records": recs, "Kinds": model.Kinds, "Kind": kind, "Queued": queued, "Trades": tradesIn(s.a, y), "Selected": selected,
+		"Records": recs, "Kinds": model.Kinds, "Kind": kind, "Queued": queued, "Trades": s.a.TradesIn(y), "Selected": selected,
 	}})
 }
 
-func tradesIn(a *app.App, y int) []model.Trade {
-	var out []model.Trade
-	for _, t := range a.S.Trades() {
-		if t.Year() == y {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
 func (s *Server) queueKind(w http.ResponseWriter, r *http.Request) {
-	k, err := model.ParseKind(r.FormValue("kind"))
-	if err == nil {
-		err = s.a.S.QueueEdit(r.FormValue("id"), k)
-	}
-	if err != nil {
+	if err := s.a.QueueKind(r.FormValue("id"), r.FormValue("kind")); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

@@ -151,14 +151,10 @@ func run(args []string, out io.Writer) error {
 		if len(pos) != 2 {
 			return errors.New("usage: taxfold set-kind RECORD-ID KIND")
 		}
-		k, err := model.ParseKind(pos[1])
-		if err != nil {
+		if err := a.QueueKind(pos[0], pos[1]); err != nil {
 			return err
 		}
-		if err := a.S.QueueEdit(pos[0], k); err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "Queued: %s -> %s. Run `taxfold review apply` to commit.\n", pos[0], k)
+		fmt.Fprintf(out, "Queued: %s -> %s. Run `taxfold review apply` to commit.\n", pos[0], pos[1])
 		return nil
 	case "review":
 		return cmdReview(out, a, c, pos)
@@ -248,12 +244,7 @@ func cmdImport(out io.Writer, a *app.App, c common, files []string, profile stri
 }
 
 func cmdRecords(out io.Writer, a *app.App, c common) error {
-	var recs []model.Record
-	for _, r := range a.S.Records() {
-		if r.Year() == c.year {
-			recs = append(recs, r)
-		}
-	}
+	recs := a.RecordsIn(c.year, "")
 	if c.json {
 		return writeJSON(out, recs)
 	}
