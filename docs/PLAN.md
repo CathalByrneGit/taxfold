@@ -45,7 +45,60 @@ First task for the next session: continue the list below.
 5. XLSX ingest (stdlib `archive/zip` + `encoding/xml`), then text PDFs (Employment Detail Summary).
 6. FX conversion with cached ECB reference rates recorded as evidence.
 7. Form 11 scope: rental income, self-employment, preliminary tax.
-8. `taxfold mcp` for agents.
+8. AI and analytics: see the next section. Step A1 (`taxfold mcp`) is in progress.
+
+## AI and analytics plan (agreed 2026-12-01)
+
+The rule for every AI feature: **the model proposes, deterministic code
+decides.** Model output becomes a parser mapping, a queued suggestion or a
+flag. It never becomes a tax figure or an applied change. Invariants #2
+(traceable), #6 (queued) and #7 (never guess) hold unchanged.
+
+### AI steps, in order
+
+| # | Step | Network | Done when |
+|---|------|---------|-----------|
+| A1 | `taxfold mcp`: MCP server over stdio. Read tools (years, report, explain, records, files, profiles, settings, review queue) and two write tools (import a file, queue a kind change). No apply, discard or settings tools: those stay with the person. | None: the model lives in the client | An MCP client can import fixtures, compute, explain and queue a change; tests drive the protocol |
+| A2 | Declarative source profiles: a JSON mapping (columns, date format, sign convention, institution) usable instead of Go code, saved per header signature, `Verified: false` | None | A hand-written mapping imports a fixture to the same records as its Go profile |
+| A3 | Model-proposed mappings for unrecognised files. Redacted headers and a few rows go to a model, which returns an A2 mapping. taxfold parses with it and checks: running balances, every row used, sane dates. The person confirms once, then no model is needed for that layout. | Opt-in (needs the #8 change below) | A wrong mapping is caught by reconciliation in tests (fake model) |
+| A4 | Vision model for scanned PDFs: table rows with page + bounding box as evidence, stored as a derived file linked to the PDF's hash, marked "extracted by <model>", checked against statement totals. Text PDFs get a plain parser first (Next #5). | Opt-in | Extracted rows reconcile with a synthetic statement's totals |
+| A5 | Model suggestions for leftover `unknown` records, as `KindBy: "llm:<model>"` entries in the review queue only | Opt-in | Suggestions never apply without `review apply` |
+
+**Model provider (A3 to A5):** one small interface with a local backend
+(Ollama or llama.cpp, the default) and an opt-in cloud backend. Each call
+shows what will be sent, redacts IBANs, PPSNs and card numbers with
+`model.Redact`, and records the model name and a prompt hash as evidence.
+Before A3, AGENTS.md invariant #8 must change to allow "opt-in model calls,
+local by default". That is the user's decision; A1 and A2 need no change.
+
+**MCP privacy note:** `taxfold mcp` sends tool results to whichever model the
+client uses, which may be a cloud model. Account identifiers are redacted in
+MCP output; descriptions are not. The docs must say so plainly.
+
+### Analytics, by value
+
+Each one is an `internal/app` function with a CLI command and a web page, so
+it is also an MCP tool.
+
+1. Tax planning: unused CGT exemption and which sales would use it; selling by
+   30 November vs in December (payment date); when the 4-week rule bites.
+2. Completeness checks: missing statement months, running-balance gaps,
+   transfers between own accounts with only one side imported.
+3. Deadlines calendar, including future 8-year deemed disposals; `.ics` export.
+4. Year over year: interest, dividends, gains and fees per institution;
+   effective interest rate per account and the DIRT it costs.
+5. Unrealised position: cost basis and holding period per asset, with values
+   the person types in until prices and FX exist.
+6. Fees report: broker fees, FX spread, fund fees (some allowable for CGT).
+7. Preliminary tax estimate (with Form 11 scope).
+
+### Order of work
+
+1. A1 `taxfold mcp`.
+2. Analytics 2 and 3 (completeness, deadlines calendar).
+3. A2 declarative profiles.
+4. A3 model-proposed mappings, after the #8 decision.
+5. A4 vision model for PDFs, after the text-PDF parser.
 
 ## Goal
 
@@ -91,7 +144,7 @@ type Jurisdiction interface {
 | 5 | Report: checklist + deadlines + evidence index (Markdown, CSV, JSON) | `taxfold report --year 2026` reads correctly end to end |
 | 6 | XLSX (excelize) and text-PDF (statements, P60/Employment Detail Summary) ingest | Fixtures parse to the same records as their CSV twins |
 | 7 | Review queue + Bubble Tea TUI | Queue, review, apply edits in one session |
-| 8 | `taxfold mcp` for agents | An agent can import, compute and explain via MCP |
+| 8 | `taxfold mcp` for agents (step A1) | An agent can import, compute and explain via MCP |
 
 ## Later options
 
