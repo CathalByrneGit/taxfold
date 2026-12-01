@@ -389,10 +389,44 @@ func (s *Store) QueueEdit(id string, to model.Kind) error {
 	from := s.c.records[i].Kind
 	return s.write(func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO queue (record_id, from_kind, to_kind, at) VALUES (?, ?, ?, ?)
-			ON CONFLICT (record_id) DO UPDATE SET from_kind = excluded.from_kind, to_kind = excluded.to_kind, at = excluded.at`,
+			ON CONFLICT (record_id) DO UPDATE SET from_kind = excluded.from_kind, to_kind = excluded.to_kind, at = excluded.at,
+				suggested_by = '', reason = ''`,
 			id, string(from), string(to), s.stamp())
 		return err
 	})
+}
+
+// SuggestEdit queues a suggested change unless the person already queued one.
+func (s *Store) SuggestEdit(id string, to model.Kind, by, reason string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	i, ok := s.c.byID[id]
+	if !ok {
+		return false, fmt.Errorf("no record %q", id)
+	}
+	if err := validKind(to); err != nil {
+		return false, err
+	}
+	if by == "" {
+		return false, fmt.Errorf("suggest edit: say who suggested it")
+	}
+	from := s.c.records[i].Kind
+	queued := false
+	err := s.write(func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `INSERT INTO queue (record_id, from_kind, to_kind, at, suggested_by, reason) VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (record_id) DO UPDATE SET from_kind = excluded.from_kind, to_kind = excluded.to_kind, at = excluded.at,
+				suggested_by = excluded.suggested_by, reason = excluded.reason
+			WHERE queue.suggested_by != ''`,
+			id, string(from), string(to), s.stamp(), by, reason)
+		if err != nil {
+			return err
+		}
+		n, _ := res.RowsAffected()
+		queued = n > 0
+		return nil
+	})
+	return queued, err
 }
 
 // Queue lists pending edits in the order they were first queued.
@@ -425,8 +459,8 @@ func (s *Store) ApplyQueue() (int, error) {
 				e.RecordID, v+1, string(e.To), e.At); err != nil {
 				return fmt.Errorf("record %s: %w", e.RecordID, err)
 			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO history (record_id, from_kind, to_kind, at) VALUES (?, ?, ?, ?)",
-				e.RecordID, string(e.From), string(e.To), e.At); err != nil {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO history (record_id, from_kind, to_kind, at, suggested_by, reason) VALUES (?, ?, ?, ?, ?, ?)",
+				e.RecordID, string(e.From), string(e.To), e.At, e.By, e.Reason); err != nil {
 				return err
 			}
 			n++
@@ -731,7 +765,7 @@ func loadEdits(ctx context.Context, q querier, table string) ([]store.Edit, erro
 	if table != "queue" && table != "history" {
 		return nil, fmt.Errorf("no edit table %q", table)
 	}
-	rows, err := q.QueryContext(ctx, "SELECT record_id, from_kind, to_kind, at FROM "+table+" ORDER BY seq")
+	rows, err := q.QueryContext(ctx, "SELECT record_id, from_kind, to_kind, at, suggested_by, reason FROM "+table+" ORDER BY seq")
 	if err != nil {
 		return nil, err
 	}
@@ -740,7 +774,7 @@ func loadEdits(ctx context.Context, q querier, table string) ([]store.Edit, erro
 	for rows.Next() {
 		var e store.Edit
 		var from, to string
-		if err := rows.Scan(&e.RecordID, &from, &to, &e.At); err != nil {
+		if err := rows.Scan(&e.RecordID, &from, &to, &e.At, &e.By, &e.Reason); err != nil {
 			return nil, err
 		}
 		e.From, e.To = model.Kind(from), model.Kind(to)

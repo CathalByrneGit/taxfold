@@ -37,6 +37,10 @@ type Store interface {
 	// QueueEdit adds a pending change. A later edit to the same record
 	// replaces the earlier one and keeps its place in the queue.
 	QueueEdit(id string, to model.Kind) error
+	// SuggestEdit queues a change someone other than the person proposed
+	// (by, e.g. "llm:<model>", with a reason). It never replaces a change the
+	// person queued themselves; it reports whether it was queued.
+	SuggestEdit(id string, to model.Kind, by, reason string) (bool, error)
 	// Queue lists pending edits in the order they were first queued.
 	Queue() []Edit
 	// ApplyQueue commits all pending edits as new record versions.
@@ -79,6 +83,8 @@ type Edit struct {
 	From     model.Kind `json:"from"`
 	To       model.Kind `json:"to"`
 	At       string     `json:"at"`
+	By       string     `json:"suggested_by,omitempty"` // empty: the person; "llm:<model>": a model
+	Reason   string     `json:"reason,omitempty"`
 }
 
 // Mapping is a saved file format. Spec is the ingest.Mapping JSON; the store

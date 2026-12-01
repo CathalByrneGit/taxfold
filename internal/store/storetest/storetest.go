@@ -380,6 +380,68 @@ func Run(t *testing.T, open Opener) {
 		}
 	})
 
+	t.Run("SuggestedEdits", func(t *testing.T) {
+		s, dir := fresh(t)
+		if _, err := s.Import("aib.csv", Fixture(t, "aib_2026.csv"), ""); err != nil {
+			t.Fatal(err)
+		}
+		recs := s.Records()
+		a, b := recs[0].ID, recs[1].ID
+		if ok, err := s.SuggestEdit(a, model.KindFee, "llm:m", "looks like a bank fee"); err != nil || !ok {
+			t.Fatalf("suggest: %v, %v", ok, err)
+		}
+		// A later suggestion replaces an earlier suggestion...
+		if ok, err := s.SuggestEdit(a, model.KindSpending, "llm:m2", "card payment"); err != nil || !ok {
+			t.Fatalf("re-suggest: %v, %v", ok, err)
+		}
+		// ...but never the person's own queued change.
+		if err := s.QueueEdit(b, model.KindTransfer); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.SuggestEdit(b, model.KindFee, "llm:m", "fee"); err != nil || ok {
+			t.Fatalf("suggestion over the person's edit: queued=%v err=%v", ok, err)
+		}
+		if _, err := s.SuggestEdit(a, model.KindFee, "", "x"); err == nil {
+			t.Fatal("a suggestion must say who made it")
+		}
+		if _, err := s.SuggestEdit("missing", model.KindFee, "llm:m", "x"); err == nil {
+			t.Fatal("unknown record must fail")
+		}
+		if _, err := s.SuggestEdit(a, model.Kind("bogus"), "llm:m", "x"); err == nil {
+			t.Fatal("invalid kind must fail")
+		}
+		s = reopen(t, s, dir)
+		q := s.Queue()
+		if len(q) != 2 || q[0].RecordID != a || q[0].To != model.KindSpending || q[0].By != "llm:m2" || q[0].Reason != "card payment" ||
+			q[1].RecordID != b || q[1].By != "" || q[1].To != model.KindTransfer {
+			t.Fatalf("queue = %+v", q)
+		}
+		// The person taking over a suggestion clears its provenance.
+		if err := s.QueueEdit(a, model.KindFee); err != nil {
+			t.Fatal(err)
+		}
+		if q := s.Queue(); q[0].By != "" || q[0].Reason != "" {
+			t.Fatalf("person's edit kept suggestion provenance: %+v", q[0])
+		}
+		if ok, _ := s.SuggestEdit(a, model.KindSpending, "llm:m", "again"); ok {
+			t.Fatal("suggestion replaced the person's edit")
+		}
+		if err := s.DiscardQueue(); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.SuggestEdit(a, model.KindFee, "llm:m", "bank charge"); err != nil || !ok {
+			t.Fatal(err)
+		}
+		if n, err := s.ApplyQueue(); err != nil || n != 1 {
+			t.Fatalf("apply = %d, %v", n, err)
+		}
+		r, _ := s.Record(a)
+		h := reopen(t, s, dir).History()
+		if r.KindBy != "user" || len(h) != 1 || h[0].By != "llm:m" || h[0].Reason != "bank charge" {
+			t.Fatalf("applied suggestion: record %+v history %+v", r, h)
+		}
+	})
+
 	t.Run("ModelCalls", func(t *testing.T) {
 		s, dir := fresh(t)
 		if s.ModelCalls() == nil || len(s.ModelCalls()) != 0 {
