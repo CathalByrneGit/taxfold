@@ -54,7 +54,7 @@ func New(a *app.App) (*Server, error) {
 		"neg":  func(m model.Record) bool { return m.Amount.Minor < 0 },
 	}
 	s := &Server{a: a, token: hex.EncodeToString(b), tmpl: map[string]*template.Template{}}
-	for _, page := range []string{"dashboard", "records", "review", "import", "settings", "explain", "deadlines"} {
+	for _, page := range []string{"dashboard", "records", "review", "import", "settings", "explain", "deadlines", "checks"} {
 		files := []string{"templates/layout.html", "templates/inspector.html", "templates/" + page + ".html"}
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templatesFS, files...)
 		if err != nil {
@@ -100,6 +100,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /settings", s.settingsPost)
 	mux.HandleFunc("GET /explain", s.explain)
 	mux.HandleFunc("GET /deadlines", s.deadlines)
+	mux.HandleFunc("GET /checks", s.checks)
 	mux.HandleFunc("GET /deadlines.ics", s.deadlinesICS)
 	mux.HandleFunc("GET /api/report", s.apiReport)
 	return s.guard(mux)
@@ -180,6 +181,11 @@ func (s *Server) deadlines(w http.ResponseWriter, r *http.Request) {
 		p.Error = err.Error()
 	}
 	s.render(w, r, "deadlines", p)
+}
+
+func (s *Server) checks(w http.ResponseWriter, r *http.Request) {
+	y := s.year(r)
+	s.render(w, r, "checks", page{Title: fmt.Sprintf("Checks %d", y), Year: y, Data: s.a.Checks(y)})
 }
 
 func (s *Server) deadlinesICS(w http.ResponseWriter, r *http.Request) {

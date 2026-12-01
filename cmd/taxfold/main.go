@@ -38,6 +38,7 @@ Commands:
   settings              show or change facts taxfold cannot read from files
   report                checklist, figures and deadlines for a tax year
   explain FIGURE-ID     show the records and rules behind a figure
+  check                 look for missing statements and one-sided transfers
   deadlines [--ics]     every filing, payment and deemed-disposal date;
                         --ics writes a calendar file to stdout
   serve                 start the local web app
@@ -185,6 +186,8 @@ func run(args []string, out io.Writer) error {
 		return cmdExplain(out, a, c, pos[0])
 	case "deadlines":
 		return cmdDeadlines(out, a, c, ics)
+	case "check":
+		return cmdCheck(out, a, c)
 	case "serve":
 		return web.Serve(a, addr, out)
 	case "mcp":
@@ -372,6 +375,36 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate flo
 			}
 		}
 		fmt.Fprintf(out, "  %s: %s\n", inst, v)
+	}
+	return nil
+}
+
+func cmdCheck(out io.Writer, a *app.App, c common) error {
+	res := a.Checks(c.year)
+	if c.json {
+		return writeJSON(out, res)
+	}
+	if len(res.Accounts) == 0 {
+		fmt.Fprintf(out, "No records in %d. Import some statements first.\n", c.year)
+		return nil
+	}
+	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "ACCOUNT\tRECORDS\tFIRST\tLAST\tCHECKED")
+	for _, ac := range res.Accounts {
+		checked := "yes"
+		if !ac.Checked {
+			checked = "no: " + ac.Reason
+		}
+		fmt.Fprintf(tw, "%s\t%d\t%s\t%s\t%s\n", ac.Name, ac.Records, ac.First, ac.Last, checked)
+	}
+	tw.Flush()
+	if len(res.Findings) == 0 {
+		fmt.Fprintf(out, "\nNothing looks missing for %d (as of %s).\n", c.year, res.AsOf)
+		return nil
+	}
+	fmt.Fprintf(out, "\n%d thing(s) to look at for %d (as of %s):\n", len(res.Findings), c.year, res.AsOf)
+	for _, f := range res.Findings {
+		fmt.Fprintf(out, "- [%s] %s\n", f.Check, f.Message)
 	}
 	return nil
 }

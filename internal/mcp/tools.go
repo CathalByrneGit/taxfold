@@ -292,6 +292,23 @@ func (s *Server) toolList() []tool {
 			},
 		},
 		{
+			Name:  "run_checks",
+			Title: "Completeness checks",
+			Description: "Look for signs a tax year's records are incomplete: statements that start late or stop early, months with no records, and transfers between own accounts with only one side imported. " +
+				"Accounts with too few records to judge are listed as not checked, with the reason. Findings are prompts to ask the person, not errors.",
+			Input:    object(map[string]any{"year": yearProp}),
+			ReadOnly: true, Idempotent: true,
+			run: func(args json.RawMessage) (any, error) {
+				var a struct {
+					Year int `json:"year"`
+				}
+				if err := decode(args, &a); err != nil {
+					return nil, err
+				}
+				return s.a.Checks(s.year(a.Year)), nil
+			},
+		},
+		{
 			Name:  "import_file",
 			Title: "Import a statement",
 			Description: "Import a CSV statement or trade history from a path on this computer. The format is detected from its columns unless profile is given. " +

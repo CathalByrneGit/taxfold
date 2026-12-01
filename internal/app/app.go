@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CathalByrneGit/taxfold/internal/checks"
 	"github.com/CathalByrneGit/taxfold/internal/classify"
 	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
 	"github.com/CathalByrneGit/taxfold/internal/model"
@@ -213,4 +214,9 @@ func BpsToPercent(bps int64) string {
 		return fmt.Sprintf("%d%%", bps/100)
 	}
 	return fmt.Sprintf("%d.%02d%%", bps/100, bps%100)
+}
+
+// Checks looks for signs that a year's records are incomplete, as of today.
+func (a *App) Checks(year int) checks.Result {
+	return checks.Run(year, a.now().Format(model.DateLayout), a.S.Records())
 }

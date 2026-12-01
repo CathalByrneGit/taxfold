@@ -125,3 +125,19 @@ func mustRead(t *testing.T, name string) []byte {
 	}
 	return b
 }
+
+func TestChecksPage(t *testing.T) {
+	s, h := setup(t)
+	w := do(h, authed(s, httptest.NewRequest("GET", "/checks?year=2026", nil)))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "No records in 2026") {
+		t.Fatalf("empty checks page: %d", w.Code)
+	}
+	if _, err := s.a.Import("revolut.csv", mustRead(t, "revolut_2026.csv"), ""); err != nil {
+		t.Fatal(err)
+	}
+	w = do(h, authed(s, httptest.NewRequest("GET", "/checks?year=2026", nil)))
+	body := w.Body.String()
+	if w.Code != http.StatusOK || !strings.Contains(body, "Things to look at") || !strings.Contains(body, "has no matching payment") || !strings.Contains(body, "Show record") {
+		t.Fatalf("checks page: %d\n%s", w.Code, body)
+	}
+}
