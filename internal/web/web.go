@@ -1,0 +1,412 @@
+// Package web is taxfold's local web app. It binds to loopback, requires the
+// random token printed at startup, and calls the same app package as the CLI
+// (AGENTS.md #10). There is no business logic here.
+package web
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"html/template"
+	"io"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/CathalByrneGit/taxfold/internal/app"
+	"github.com/CathalByrneGit/taxfold/internal/ingest"
+	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
+	"github.com/CathalByrneGit/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/report"
+)
+
+//go:embed templates/*.html
+var templatesFS embed.FS
+
+const (
+	cookieName  = "taxfold_session"
+	maxUpload   = 20 << 20 // 20 MB per request
+	maxFileSize = 10 << 20
+)
+
+// Server serves the web app for one store.
+type Server struct {
+	a     *app.App
+	token string
+	tmpl  map[string]*template.Template
+}
+
+// New builds a server with a fresh random token.
+func New(a *app.App) (*Server, error) {
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		return nil, err
+	}
+	funcs := template.FuncMap{
+		"rule": report.Value,
+		"qty":  report.Qty,
+		"neg":  func(m model.Record) bool { return m.Amount.Minor < 0 },
+	}
+	s := &Server{a: a, token: hex.EncodeToString(b), tmpl: map[string]*template.Template{}}
+	for _, page := range []string{"dashboard", "records", "review", "import", "settings", "explain"} {
+		files := []string{"templates/layout.html", "templates/inspector.html", "templates/" + page + ".html"}
+		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templatesFS, files...)
+		if err != nil {
+			return nil, fmt.Errorf("template %s: %w", page, err)
+		}
+		s.tmpl[page] = t
+	}
+	return s, nil
+}
+
+// Token returns the session token (for tests and the startup message).
+func (s *Server) Token() string { return s.token }
+
+// Serve starts the web app on a loopback address.
+func Serve(a *app.App, addr string, out io.Writer) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return fmt.Errorf("refusing to listen on %s: taxfold's web app is loopback-only", addr)
+	}
+	s, err := New(a)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "taxfold web app running. Open this link (it contains your session token):\n\n  http://%s/?token=%s\n\nPress Ctrl+C to stop.\n", addr, s.token)
+	return http.ListenAndServe(addr, s.Handler())
+}
+
+// Handler returns the routed, authenticated handler.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", s.dashboard)
+	mux.HandleFunc("GET /records", s.records)
+	mux.HandleFunc("POST /records/kind", s.queueKind)
+	mux.HandleFunc("GET /review", s.review)
+	mux.HandleFunc("POST /review/apply", s.reviewApply)
+	mux.HandleFunc("POST /review/discard", s.reviewDiscard)
+	mux.HandleFunc("GET /import", s.importPage)
+	mux.HandleFunc("POST /import", s.importPost)
+	mux.HandleFunc("GET /settings", s.settings)
+	mux.HandleFunc("POST /settings", s.settingsPost)
+	mux.HandleFunc("GET /explain", s.explain)
+	mux.HandleFunc("GET /api/report", s.apiReport)
+	return s.guard(mux)
+}
+
+// guard enforces loopback Host (DNS rebinding), the session token, and same-origin POSTs.
+func (s *Server) guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(r.Host); err == nil {
+			host = h
+		}
+		if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+		if t := r.URL.Query().Get("token"); t != "" && s.eq(t) {
+			http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			q := r.URL.Query()
+			q.Del("token")
+			r.URL.RawQuery = q.Encode()
+			http.Redirect(w, r, r.URL.String(), http.StatusSeeOther)
+			return
+		}
+		c, err := r.Cookie(cookieName)
+		if err != nil || !s.eq(c.Value) {
+			http.Error(w, "taxfold: open the link printed by `taxfold serve` (it contains your session token)", http.StatusUnauthorized)
+			return
+		}
+		if r.Method == http.MethodPost {
+			if o := r.Header.Get("Origin"); o != "" && !strings.HasSuffix(o, "://"+r.Host) {
+				http.Error(w, "cross-origin request refused", http.StatusForbidden)
+				return
+			}
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'")
+		w.Header().Set("X-Frame-Options", "DENY")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) eq(t string) bool {
+	return subtle.ConstantTimeCompare([]byte(t), []byte(s.token)) == 1
+}
+
+type page struct {
+	Title   string
+	Nav     string
+	Year    int
+	Years   []int
+	Notice  string
+	Queued  int
+	Error   string
+	Msg     string
+	Data    any
+	Sel     string           // selected item shown in the inspector
+	Inspect *app.Explanation // inspector content on the checklist
+}
+
+func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, p page) {
+	p.Nav, p.Notice, p.Queued = name, ie.Notice, len(s.a.S.Queue())
+	if p.Years == nil {
+		p.Years = s.a.Years()
+	}
+	if p.Msg == "" {
+		p.Msg = r.URL.Query().Get("msg")
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := s.tmpl[name].Execute(w, p); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+func (s *Server) year(r *http.Request) int {
+	if y, err := strconv.Atoi(r.URL.Query().Get("year")); err == nil && y > 0 {
+		return y
+	}
+	return s.a.Years()[0]
+}
+
+func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
+	y := s.year(r)
+	res, err := s.a.Report(y)
+	p := page{Title: fmt.Sprintf("Tax year %d", y), Year: y, Data: res}
+	if err != nil {
+		p.Error = err.Error()
+	}
+	if id := r.URL.Query().Get("fig"); id != "" && err == nil {
+		if ex, err := s.a.Explain(y, id); err == nil {
+			p.Sel, p.Inspect = id, ex
+		}
+	}
+	s.render(w, r, "dashboard", p)
+}
+
+func (s *Server) records(w http.ResponseWriter, r *http.Request) {
+	y := s.year(r)
+	kind := r.URL.Query().Get("kind")
+	var recs []model.Record
+	for _, rec := range s.a.S.Records() {
+		if rec.Year() == y && (kind == "" || string(rec.Kind) == kind) {
+			recs = append(recs, rec)
+		}
+	}
+	queued := map[string]model.Kind{}
+	for _, e := range s.a.S.Queue() {
+		queued[e.RecordID] = e.To
+	}
+	sel := r.URL.Query().Get("sel")
+	var selected any
+	if rec, ok := s.a.S.Record(sel); ok {
+		selected = rec
+	}
+	s.render(w, r, "records", page{Title: fmt.Sprintf("Records %d", y), Year: y, Sel: sel, Data: map[string]any{
+		"Records": recs, "Kinds": model.Kinds, "Kind": kind, "Queued": queued, "Trades": tradesIn(s.a, y), "Selected": selected,
+	}})
+}
+
+func tradesIn(a *app.App, y int) []model.Trade {
+	var out []model.Trade
+	for _, t := range a.S.Trades() {
+		if t.Year() == y {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (s *Server) queueKind(w http.ResponseWriter, r *http.Request) {
+	k, err := model.ParseKind(r.FormValue("kind"))
+	if err == nil {
+		err = s.a.S.QueueEdit(r.FormValue("id"), k)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	back := "/records?year=" + r.FormValue("year")
+	if f := r.FormValue("filter"); f != "" {
+		back += "&kind=" + f
+	}
+	http.Redirect(w, r, back+"&sel="+r.FormValue("id")+"#detail", http.StatusSeeOther)
+}
+
+func (s *Server) review(w http.ResponseWriter, r *http.Request) {
+	type row struct {
+		Edit   any
+		Record model.Record
+	}
+	var rows []row
+	for _, e := range s.a.S.Queue() {
+		rec, _ := s.a.S.Record(e.RecordID)
+		rows = append(rows, row{e, rec})
+	}
+	s.render(w, r, "review", page{Title: "Review changes", Year: s.year(r), Data: rows})
+}
+
+func (s *Server) reviewApply(w http.ResponseWriter, r *http.Request) {
+	n, err := s.a.S.ApplyQueue()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, fmt.Sprintf("/?msg=Applied+%d+change(s)", n), http.StatusSeeOther)
+}
+
+func (s *Server) reviewDiscard(w http.ResponseWriter, r *http.Request) {
+	if err := s.a.S.DiscardQueue(); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/review?msg=Discarded+queued+changes", http.StatusSeeOther)
+}
+
+func (s *Server) importPage(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, "import", page{Title: "Import", Data: map[string]any{"Profiles": ingest.Profiles(), "Files": s.a.S.Files()}})
+}
+
+func (s *Server) importPost(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+	if err := r.ParseMultipartForm(maxUpload); err != nil {
+		s.render(w, r, "import", page{Title: "Import", Error: "Upload too large or malformed: " + err.Error(),
+			Data: map[string]any{"Profiles": ingest.Profiles(), "Files": s.a.S.Files()}})
+		return
+	}
+	var msgs []string
+	var errs []string
+	for _, fh := range r.MultipartForm.File["files"] {
+		if fh.Size > maxFileSize {
+			errs = append(errs, fh.Filename+": file too large")
+			continue
+		}
+		f, err := fh.Open()
+		if err != nil {
+			errs = append(errs, fh.Filename+": "+err.Error())
+			continue
+		}
+		raw, err := io.ReadAll(f)
+		f.Close()
+		if err != nil {
+			errs = append(errs, fh.Filename+": "+err.Error())
+			continue
+		}
+		o, err := s.a.Import(fh.Filename, raw, r.FormValue("profile"))
+		switch {
+		case err != nil:
+			errs = append(errs, fh.Filename+": "+err.Error())
+		case o.Duplicate:
+			msgs = append(msgs, fh.Filename+": already imported")
+		default:
+			m := fmt.Sprintf("%s: %s, %d records, %d trades", fh.Filename, o.Result.Profile, len(o.Result.Records), len(o.Result.Trades))
+			if !o.Result.Verified {
+				m += " (unverified format: check the rows)"
+			}
+			msgs = append(msgs, m)
+		}
+	}
+	s.render(w, r, "import", page{Title: "Import", Msg: strings.Join(msgs, " · "), Error: strings.Join(errs, " · "),
+		Data: map[string]any{"Profiles": ingest.Profiles(), "Files": s.a.S.Files()}})
+}
+
+func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
+	set := s.a.S.Settings()
+	type inst struct {
+		Name       string
+		Value      model.Tri
+		AssumeDIRT bool
+	}
+	var insts []inst
+	for _, n := range s.a.Institutions() {
+		v := set.DIRTAtSource[n]
+		if v == "" {
+			v = model.TriUnknown
+		}
+		insts = append(insts, inst{n, v, ie.AssumesDIRT(n)})
+	}
+	exit := ""
+	if set.ExitTaxRateBps > 0 {
+		exit = strings.TrimSuffix(app.BpsToPercent(set.ExitTaxRateBps), "%")
+	}
+	var lawRates []ie.Value
+	for _, y := range ie.Years() {
+		if r, err := ie.For(y); err == nil {
+			lawRates = append(lawRates, r.ExitTaxRate)
+		}
+	}
+	s.render(w, r, "settings", page{Title: "Settings", Data: map[string]any{"Settings": set, "Institutions": insts, "ExitRate": exit, "LawRates": lawRates}})
+}
+
+func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	set := s.a.S.Settings()
+	switch r.FormValue("marginal") {
+	case "20":
+		set.MarginalRateBps = 2000
+	case "40":
+		set.MarginalRateBps = 4000
+	default:
+		set.MarginalRateBps = 0
+	}
+	set.PAYE = r.FormValue("paye") == "on"
+	if v := strings.TrimSpace(r.FormValue("exit_rate")); v == "" {
+		set.ExitTaxRateBps = 0
+	} else {
+		p, err := strconv.ParseFloat(v, 64)
+		if err == nil {
+			set.ExitTaxRateBps, err = app.PercentToBps(p)
+		}
+		if err != nil {
+			http.Error(w, "exit tax rate: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	for _, n := range s.a.Institutions() {
+		if v := r.FormValue("dirt:" + n); v != "" {
+			t, err := app.ParseTri(v)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			set.DIRTAtSource[n] = t
+		}
+	}
+	if err := s.a.S.UpdateSettings(set); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/settings?msg=Saved", http.StatusSeeOther)
+}
+
+func (s *Server) explain(w http.ResponseWriter, r *http.Request) {
+	y := s.year(r)
+	ex, err := s.a.Explain(y, r.URL.Query().Get("id"))
+	p := page{Title: "Explain", Year: y, Data: ex}
+	if err != nil {
+		p.Error = err.Error()
+	}
+	s.render(w, r, "explain", p)
+}
+
+func (s *Server) apiReport(w http.ResponseWriter, r *http.Request) {
+	res, err := s.a.Report(s.year(r))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	enc.Encode(res)
+}

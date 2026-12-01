@@ -1,0 +1,11 @@
+taxfold
+Copyright 2026 The taxfold Authors
+
+taxfold organises personal tax records and compiles what to file. It is not
+tax advice.
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+It uses only the Go standard library. The web app's layout follows docbank
+(Copyright 2026 Kenn Software LLC, Apache License 2.0) and its colour and type
+tokens follow the published kit-ui design guidelines (Copyright 2026 Kenn
+Software LLC, Apache License 2.0); no code from either project is included.

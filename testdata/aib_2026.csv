@@ -1,0 +1,5 @@
+Posted Account, Posted Transactions Date, Description1, Description2, Description3, Debit Amount, Credit Amount, Balance, Posted Currency, Transaction Type, Local Currency Amount, Local Currency
+"99-00-00 00000001",25/01/2026,SALARY,EXAMPLE EMPLOYER,,,"3,100.00",4100.00,EUR,Credit,3100.00,EUR
+"99-00-00 00000001",05/03/2026,DIVIDEND,EXAMPLE PLC,,,75.00,4175.00,EUR,Credit,75.00,EUR
+"99-00-00 00000001",30/06/2026,INTEREST,,,,0.40,4175.40,EUR,Credit,0.40,EUR
+"99-00-00 00000001",01/07/2026,ESB EXAMPLE,DIRECT DEBIT,,88.20,,4087.20,EUR,Debit,88.20,EUR

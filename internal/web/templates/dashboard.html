@@ -1,0 +1,77 @@
+{{define "actions"}}<div class="top-actions">
+  {{if .Year}}<form method="get"><select name="year" aria-label="Tax year">{{range .Years}}<option value="{{.}}" {{if eq . $.Year}}selected{{end}}>{{.}}</option>{{end}}</select><button class="btn">Go</button></form>{{end}}
+  <a class="btn" href="/api/report?year={{.Year}}">JSON</a>
+  <a class="btn primary" href="/import">Import</a>
+</div>{{end}}
+
+{{define "content"}}
+{{$sel := .Sel}}
+<div class="workspace">
+  <main class="browser">
+    {{if .Msg}}<div class="callout ok">{{.Msg}}</div>{{end}}
+    {{if .Error}}<div class="callout bad">{{.Error}}</div>{{end}}
+    {{with .Data}}
+    <div class="stats">
+      <div class="stat"><div class="label">To do</div><div class="value">{{len .Tasks}}</div></div>
+      <div class="stat"><div class="label">Needs a decision</div><div class="value">{{len .Flags}}</div></div>
+      <div class="stat"><div class="label">Sales</div><div class="value">{{len .Disposals}}{{if .FundDisposals}} + {{len .FundDisposals}} fund{{end}}</div></div>
+    </div>
+
+    <section class="section">
+      <div class="section-head"><h2>What you need to do</h2></div>
+      {{range .Tasks}}<div class="task"><span class="check"></span>
+        <div><strong>{{.Title}}</strong>{{if .Detail}}<div class="detail-text">{{.Detail}}</div>{{end}}
+          {{if .Source}}<div class="small"><a href="{{.Source}}" target="_blank" rel="noreferrer">Source</a></div>{{end}}</div>
+        <div>{{if .Due}}<span class="chip info">by {{.Due}}</span>{{end}}</div></div>{{end}}
+    </section>
+
+    {{if .Flags}}<section class="section">
+      <div class="section-head"><h2>Needs your decision</h2><span class="hint">taxfold won't guess these</span></div>
+      {{range .Flags}}<div class="callout"><span>⚠</span><span>{{.Message}}{{if .Refs}} <a href="/records?year={{$.Year}}">Review {{len .Refs}}</a>{{end}}</span></div>{{end}}
+    </section>{{end}}
+
+    {{if .Figures}}<section class="section">
+      <div class="section-head"><h2>Figures</h2><span class="hint">select a figure to see its evidence</span></div>
+      <table><thead><tr><th>Figure</th><th>Form</th><th class="num">Amount</th></tr></thead><tbody>
+      {{range .Figures}}<tr class="row-link{{if eq .ID $sel}} selected{{end}}">
+        <td><a class="cover" href="/?year={{$.Year}}&fig={{.ID}}#detail">{{.Label}}</a></td>
+        <td>{{if .Form}}<span class="chip">{{.Form}}</span>{{else}}<span class="muted">-</span>{{end}}</td>
+        <td class="num"><a class="cover" href="/explain?year={{$.Year}}&id={{.ID}}" title="Explain">{{.Amount}}</a></td></tr>{{end}}
+      </tbody></table>
+    </section>{{end}}
+
+    {{if .Disposals}}<section class="section">
+      <div class="section-head"><h2>Disposals</h2><span class="hint">matched first in, first out</span></div>
+      <table><thead><tr><th>Date</th><th>Asset</th><th class="num">Quantity</th><th class="num">Proceeds</th><th class="num">Cost</th><th class="num">Gain</th></tr></thead><tbody>
+      {{range .Disposals}}<tr><td>{{.Date}}</td><td>{{.Asset}}</td><td class="num">{{qty .Qty}}</td><td class="num">{{.Proceeds}}</td><td class="num">{{.Cost}}</td><td class="num {{if lt .Gain.Minor 0}}neg{{end}}">{{.Gain}}</td></tr>{{end}}
+      </tbody></table>
+    </section>{{end}}
+
+    {{if .FundDisposals}}<section class="section">
+      <div class="section-head"><h2>Fund and ETF sales</h2><span class="hint">exit tax, no exemption, no loss relief</span></div>
+      <table><thead><tr><th>Date</th><th>Fund</th><th class="num">Units</th><th class="num">Proceeds</th><th class="num">Cost</th><th class="num">Gain</th></tr></thead><tbody>
+      {{range .FundDisposals}}<tr><td>{{.Date}}</td><td>{{.Asset}}{{if .ISIN}}<div class="small muted mono">{{.ISIN}}</div>{{end}}</td><td class="num">{{qty .Qty}}</td><td class="num">{{.Proceeds}}</td><td class="num">{{.Cost}}</td><td class="num {{if lt .Gain.Minor 0}}neg{{end}}">{{.Gain}}</td></tr>{{end}}
+      </tbody></table>
+    </section>{{end}}
+
+    {{if .DeemedDisposals}}<section class="section">
+      <div class="section-head"><h2>8-year deemed disposals</h2><span class="hint">taxed as if sold on the anniversary</span></div>
+      <table><thead><tr><th>Anniversary</th><th>Fund</th><th>Bought</th><th class="num">Units held</th><th class="num">Cost</th></tr></thead><tbody>
+      {{range .DeemedDisposals}}<tr><td>{{.Date}}</td><td>{{.Asset}}{{if .ISIN}}<div class="small muted mono">{{.ISIN}}</div>{{end}}</td><td>{{.Bought}}</td><td class="num">{{qty .Qty}}</td><td class="num">{{.Cost}}</td></tr>{{end}}
+      </tbody></table>
+    </section>{{end}}
+
+    <section class="section">
+      <div class="section-head"><h2>Rules used</h2></div>
+      <table><tbody>{{range .Rules}}{{if .ID}}<tr><td>{{.Label}}</td><td class="num">{{rule .}}</td><td class="num small"><a href="{{.Source}}" target="_blank" rel="noreferrer">Source</a></td></tr>{{end}}{{end}}</tbody></table>
+    </section>
+    {{else}}
+    <div class="empty"><div><p>Import your bank and investment statements to get started.</p><p><a class="btn primary" href="/import">Import files</a></p></div></div>
+    {{end}}
+    <p class="notice">{{.Notice}}</p>
+  </main>
+  <aside class="detail" id="detail" aria-label="Figure inspector">
+    {{with .Inspect}}{{template "inspector" .}}{{else}}<div class="empty"><div>Select a figure to see the records and rules behind it.</div></div>{{end}}
+  </aside>
+</div>
+{{end}}

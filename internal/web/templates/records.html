@@ -1,0 +1,54 @@
+{{define "actions"}}<div class="top-actions">
+  <form method="get" style="display:flex;gap:6px">
+    <input type="hidden" name="year" value="{{.Year}}">
+    <select name="kind" aria-label="Filter by kind"><option value="">All kinds</option>
+    {{range .Data.Kinds}}<option value="{{.}}" {{if eq (print .) $.Data.Kind}}selected{{end}}>{{.}}</option>{{end}}</select>
+    <button class="btn">Filter</button>
+  </form>
+  {{if .Queued}}<a class="btn primary" href="/review?year={{.Year}}">Review {{.Queued}} change{{if gt .Queued 1}}s{{end}}</a>{{end}}
+</div>{{end}}
+
+{{define "content"}}
+{{$sel := .Sel}}
+<div class="workspace">
+  <main class="browser">
+    {{if .Msg}}<div class="callout ok">{{.Msg}}</div>{{end}}
+    <table><thead><tr><th>Date</th><th>Institution</th><th>Description</th><th class="num">Amount</th><th>Kind</th></tr></thead><tbody>
+    {{range .Data.Records}}{{$q := index $.Data.Queued .ID}}
+    <tr class="row-link{{if eq .ID $sel}} selected{{end}}" id="{{.ID}}">
+      <td><a class="cover" href="/records?year={{$.Year}}&kind={{$.Data.Kind}}&sel={{.ID}}#detail">{{.Date}}</a></td>
+      <td>{{.Institution}}</td><td>{{.Description}}</td>
+      <td class="num {{if neg .}}neg{{end}}">{{.Amount}}</td>
+      <td>{{if $q}}<span class="chip warn">{{$q}} (queued)</span>{{else}}<span class="chip{{if eq (print .Kind) "unknown"}} warn{{end}}">{{.Kind}}</span>{{end}}</td></tr>
+    {{else}}<tr><td colspan="5" class="muted">No records for this year.</td></tr>{{end}}
+    </tbody></table>
+    {{if .Data.Trades}}<div class="section-head" style="margin-top:24px"><h2>Trades</h2></div>
+    <table><thead><tr><th>Date</th><th>Asset</th><th>Side</th><th class="num">Quantity</th><th class="num">Total</th></tr></thead><tbody>
+    {{range .Data.Trades}}<tr><td>{{.Date}}</td><td>{{.Asset}}</td><td>{{.Side}}</td><td class="num">{{qty .Qty}}</td><td class="num">{{.Total}}</td></tr>{{end}}
+    </tbody></table>{{end}}
+    <p class="notice">Changing a kind queues the change. Nothing is saved until you apply it on the Review page.</p>
+  </main>
+  <aside class="detail" id="detail" aria-label="Record inspector">
+    {{with .Data.Selected}}
+      <div class="small muted mono">{{.ID}}</div>
+      <h2>{{.Description}}</h2>
+      <div class="big {{if lt .Amount.Minor 0}}neg{{end}}">{{.Amount}}</div>
+      <dl>
+        <dt>Date</dt><dd>{{.Date}}</dd>
+        <dt>Institution</dt><dd>{{.Institution}}</dd>
+        {{if .Account}}<dt>Account</dt><dd class="mono">{{.Account}}</dd>{{end}}
+        <dt>Format</dt><dd>{{.Profile}}, row {{.Row}}</dd>
+        <dt>Classified by</dt><dd>{{if .KindBy}}{{.KindBy}}{{else}}nobody yet{{end}}</dd>
+        <dt>Version</dt><dd>{{.Version}}</dd>
+      </dl>
+      <h3>Kind</h3>
+      <form method="post" action="/records/kind" style="display:flex;gap:6px">
+        <input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="year" value="{{$.Year}}"><input type="hidden" name="filter" value="{{$.Data.Kind}}">
+        {{$cur := .Kind}}{{$q := index $.Data.Queued .ID}}
+        <select name="kind" aria-label="Kind">{{range $.Data.Kinds}}<option value="{{.}}" {{if $q}}{{if eq . $q}}selected{{end}}{{else if eq . $cur}}selected{{end}}>{{.}}</option>{{end}}</select>
+        <button class="btn primary">Queue change</button>
+      </form>
+    {{else}}<div class="empty"><div>Select a record to see where it came from and change its kind.</div></div>{{end}}
+  </aside>
+</div>
+{{end}}

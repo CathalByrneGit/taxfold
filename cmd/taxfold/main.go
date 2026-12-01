@@ -1,0 +1,414 @@
+// Command taxfold organises a person's tax records and compiles what they need to file.
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/CathalByrneGit/taxfold/internal/app"
+	"github.com/CathalByrneGit/taxfold/internal/ingest"
+	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
+	"github.com/CathalByrneGit/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/report"
+	"github.com/CathalByrneGit/taxfold/internal/web"
+)
+
+const version = "0.1.0-dev"
+
+const usage = `taxfold - organise your tax records (Ireland first)
+
+Usage: taxfold <command> [flags]
+
+Commands:
+  import FILE...        import CSV statements (Revolut, bunq, Raisin, AIB, BOI, PTSB, templates)
+  profiles              list supported file formats
+  records               list imported records
+  set-kind ID KIND      queue a change to a record's classification
+  review [apply|discard] show, apply or discard queued changes
+  settings              show or change facts taxfold cannot read from files
+  report                checklist, figures and deadlines for a tax year
+  explain FIGURE-ID     show the records and rules behind a figure
+  serve                 start the local web app
+  version               print version
+
+Common flags: --dir DIR (default $TAXFOLD_DIR or ~/.taxfold/default), --json
+
+` + ie.Notice + "\n"
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "taxfold:", err)
+		os.Exit(1)
+	}
+}
+
+func defaultDir() string {
+	if d := os.Getenv("TAXFOLD_DIR"); d != "" {
+		return d
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ".taxfold"
+	}
+	return filepath.Join(home, ".taxfold", "default")
+}
+
+// flags common to every command.
+type common struct {
+	dir  string
+	json bool
+	year int
+}
+
+func newFlags(name string, c *common) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.StringVar(&c.dir, "dir", defaultDir(), "data directory")
+	fs.BoolVar(&c.json, "json", false, "JSON output")
+	fs.IntVar(&c.year, "year", 0, "tax year (default: latest with data)")
+	return fs
+}
+
+// parse lets flags appear before or after positional arguments.
+func parse(fs *flag.FlagSet, args []string) ([]string, error) {
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		args = fs.Args()
+		if len(args) == 0 {
+			return pos, nil
+		}
+		pos = append(pos, args[0])
+		args = args[1:]
+	}
+}
+
+func run(args []string, out io.Writer) error {
+	if len(args) == 0 {
+		fmt.Fprint(out, usage)
+		return nil
+	}
+	cmd, rest := args[0], args[1:]
+	var c common
+	fs := newFlags(cmd, &c)
+	switch cmd {
+	case "help", "-h", "--help":
+		fmt.Fprint(out, usage)
+		return nil
+	case "version":
+		fmt.Fprintln(out, "taxfold", version)
+		return nil
+	case "profiles":
+		if _, err := parse(fs, rest); err != nil {
+			return err
+		}
+		return cmdProfiles(out, c)
+	}
+
+	var profile, addr string
+	var marginal int
+	var exitRate float64
+	var dirt, paye string
+	switch cmd {
+	case "import":
+		fs.StringVar(&profile, "profile", "", "force a profile instead of detecting it")
+	case "serve":
+		fs.StringVar(&addr, "addr", "127.0.0.1:8765", "listen address (loopback only)")
+	case "settings":
+		fs.IntVar(&marginal, "marginal", -1, "marginal income tax rate in percent (20 or 40)")
+		fs.Float64Var(&exitRate, "exit-rate", -1, "override the exit-tax rate on funds/ETFs in percent (e.g. 35); 0 = use the rate in law")
+		fs.StringVar(&dirt, "dirt", "", "INSTITUTION=yes|no|unknown: does it deduct DIRT from interest?")
+		fs.StringVar(&paye, "paye", "", "true if you are a PAYE employee or pensioner")
+	}
+	pos, err := parse(fs, rest)
+	if err != nil {
+		return err
+	}
+	a, err := app.Open(c.dir)
+	if err != nil {
+		return err
+	}
+	if c.year == 0 {
+		c.year = a.Years()[0]
+	}
+
+	switch cmd {
+	case "import":
+		return cmdImport(out, a, c, pos, profile)
+	case "records":
+		return cmdRecords(out, a, c)
+	case "set-kind":
+		if len(pos) != 2 {
+			return errors.New("usage: taxfold set-kind RECORD-ID KIND")
+		}
+		k, err := model.ParseKind(pos[1])
+		if err != nil {
+			return err
+		}
+		if err := a.S.QueueEdit(pos[0], k); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Queued: %s -> %s. Run `taxfold review apply` to commit.\n", pos[0], k)
+		return nil
+	case "review":
+		return cmdReview(out, a, c, pos)
+	case "settings":
+		return cmdSettings(out, a, c, marginal, exitRate, dirt, paye)
+	case "report":
+		res, err := a.Report(c.year)
+		if err != nil {
+			return err
+		}
+		if c.json {
+			return report.JSON(out, res)
+		}
+		return report.Markdown(out, res)
+	case "explain":
+		if len(pos) != 1 {
+			return errors.New("usage: taxfold explain FIGURE-ID [--year Y]")
+		}
+		return cmdExplain(out, a, c, pos[0])
+	case "serve":
+		return web.Serve(a, addr, out)
+	}
+	return fmt.Errorf("unknown command %q (run `taxfold help`)", cmd)
+}
+
+func writeJSON(out io.Writer, v any) error {
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+func cmdProfiles(out io.Writer, c common) error {
+	type p struct {
+		Name, Institution string
+		Verified          bool
+		Columns           []string
+		Notes             string
+	}
+	var ps []p
+	for _, x := range ingest.Profiles() {
+		ps = append(ps, p{x.Name, x.Institution, x.Verified, x.Headers, x.Notes})
+	}
+	if c.json {
+		return writeJSON(out, ps)
+	}
+	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "PROFILE\tINSTITUTION\tVERIFIED\tNOTES")
+	for _, x := range ps {
+		fmt.Fprintf(tw, "%s\t%s\t%v\t%s\n", x.Name, x.Institution, x.Verified, x.Notes)
+	}
+	return tw.Flush()
+}
+
+func cmdImport(out io.Writer, a *app.App, c common, files []string, profile string) error {
+	if len(files) == 0 {
+		return errors.New("usage: taxfold import FILE... [--profile NAME]")
+	}
+	var results []any
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		o, err := a.Import(f, raw, profile)
+		if err != nil {
+			return fmt.Errorf("%s: %w", f, err)
+		}
+		results = append(results, map[string]any{"file": filepath.Base(f), "outcome": o})
+		if c.json {
+			continue
+		}
+		if o.Duplicate {
+			fmt.Fprintf(out, "%s: already imported (no change)\n", filepath.Base(f))
+			continue
+		}
+		r := o.Result
+		fmt.Fprintf(out, "%s: %s profile, %d records, %d trades, %d skipped\n",
+			filepath.Base(f), r.Profile, len(r.Records), len(r.Trades), r.Skipped)
+		for _, w := range r.Warnings {
+			fmt.Fprintf(out, "  warning: %s\n", w)
+		}
+	}
+	if c.json {
+		return writeJSON(out, results)
+	}
+	return nil
+}
+
+func cmdRecords(out io.Writer, a *app.App, c common) error {
+	var recs []model.Record
+	for _, r := range a.S.Records() {
+		if r.Year() == c.year {
+			recs = append(recs, r)
+		}
+	}
+	if c.json {
+		return writeJSON(out, recs)
+	}
+	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tDATE\tINSTITUTION\tAMOUNT\tKIND\tBY\tDESCRIPTION")
+	for _, r := range recs {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Date, r.Institution, r.Amount, r.Kind, r.KindBy, r.Description)
+	}
+	return tw.Flush()
+}
+
+func cmdReview(out io.Writer, a *app.App, c common, pos []string) error {
+	action := ""
+	if len(pos) > 0 {
+		action = pos[0]
+	}
+	switch action {
+	case "apply":
+		n, err := a.S.ApplyQueue()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Applied %d change(s).\n", n)
+		return nil
+	case "discard":
+		if err := a.S.DiscardQueue(); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "Discarded queued changes.")
+		return nil
+	case "":
+		q := a.S.Queue()
+		if c.json {
+			return writeJSON(out, q)
+		}
+		if len(q) == 0 {
+			fmt.Fprintln(out, "No queued changes.")
+			return nil
+		}
+		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "RECORD\tFROM\tTO")
+		for _, e := range q {
+			fmt.Fprintf(tw, "%s\t%s\t%s\n", e.RecordID, e.From, e.To)
+		}
+		tw.Flush()
+		fmt.Fprintln(out, "\nRun `taxfold review apply` to commit or `taxfold review discard` to drop.")
+		return nil
+	}
+	return fmt.Errorf("unknown review action %q", action)
+}
+
+func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate float64, dirt, paye string) error {
+	set := a.S.Settings()
+	changed := false
+	if marginal >= 0 {
+		if marginal != 20 && marginal != 40 && marginal != 0 {
+			return errors.New("--marginal must be 20 or 40 (or 0 for unknown)")
+		}
+		set.MarginalRateBps, changed = int64(marginal*100), true
+	}
+	if exitRate >= 0 {
+		bps, err := app.PercentToBps(exitRate)
+		if err != nil {
+			return err
+		}
+		set.ExitTaxRateBps, changed = bps, true
+	}
+	if dirt != "" {
+		inst, val, ok := strings.Cut(dirt, "=")
+		if !ok {
+			return errors.New("--dirt wants INSTITUTION=yes|no|unknown")
+		}
+		t, err := app.ParseTri(val)
+		if err != nil {
+			return err
+		}
+		set.DIRTAtSource[inst], changed = t, true
+	}
+	if paye != "" {
+		b, err := strconv.ParseBool(paye)
+		if err != nil {
+			return err
+		}
+		set.PAYE, changed = b, true
+	}
+	if changed {
+		if err := a.S.UpdateSettings(set); err != nil {
+			return err
+		}
+	}
+	if c.json {
+		return writeJSON(out, set)
+	}
+	rate := "unknown"
+	if set.MarginalRateBps > 0 {
+		rate = fmt.Sprintf("%d%%", set.MarginalRateBps/100)
+	}
+	exit := "rate in law for each tax year"
+	if set.ExitTaxRateBps > 0 {
+		exit = app.BpsToPercent(set.ExitTaxRateBps) + " (your override)"
+	}
+	fmt.Fprintf(out, "PAYE: %v\nMarginal rate: %s\nExit tax on funds/ETFs: %s\nDIRT deducted at source:\n", set.PAYE, rate, exit)
+	for _, inst := range a.Institutions() {
+		v := string(set.DIRTAtSource[inst])
+		if v == "" || v == string(model.TriUnknown) {
+			v = "unknown (taxfold assumes not deducted)"
+			if ie.AssumesDIRT(inst) {
+				v = "unknown (taxfold assumes deducted: Irish bank)"
+			}
+		}
+		fmt.Fprintf(out, "  %s: %s\n", inst, v)
+	}
+	return nil
+}
+
+func cmdExplain(out io.Writer, a *app.App, c common, id string) error {
+	ex, err := a.Explain(c.year, id)
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, ex)
+	}
+	f := ex.Figure
+	fmt.Fprintf(out, "%s\n  %s = %s\n", f.ID, f.Label, f.Amount)
+	if f.Note != "" {
+		fmt.Fprintf(out, "  Note: %s\n", f.Note)
+	}
+	if len(ex.Records) > 0 {
+		fmt.Fprintln(out, "\nRecords:")
+		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+		for _, r := range ex.Records {
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n", r.ID, r.Date, r.Institution, r.Amount, r.Description)
+		}
+		tw.Flush()
+	}
+	if len(ex.Trades) > 0 {
+		fmt.Fprintln(out, "\nTrades:")
+		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+		for _, t := range ex.Trades {
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\n", t.ID, t.Date, t.Side, t.Asset, report.Qty(t.Qty), t.Total)
+		}
+		tw.Flush()
+	}
+	if len(ex.Files) > 0 {
+		fmt.Fprintln(out, "\nFrom files:")
+		for _, file := range ex.Files {
+			fmt.Fprintf(out, "  %s (%s, sha256 %s…, imported %s)\n", file.Name, file.Profile, file.Hash[:12], file.ImportedAt[:10])
+		}
+	}
+	if len(ex.Rules) > 0 {
+		fmt.Fprintln(out, "\nRules:")
+		for _, v := range ex.Rules {
+			fmt.Fprintf(out, "  %s: %s = %s\n    %s\n", v.ID, v.Label, report.Value(v), v.Source)
+		}
+	}
+	fmt.Fprintf(out, "\n%s\n", ie.Notice)
+	return nil
+}
