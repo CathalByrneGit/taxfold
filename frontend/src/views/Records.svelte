@@ -1,0 +1,222 @@
+<script lang="ts">
+  import { Button, Chip, EmptyState, Notice, SearchInput, SelectDropdown, Spinner, Table, TableHeaderCell, TableSort } from "@kenn-io/kit-ui";
+  import { get, money, post, qty, type RecordsView, type TaxRecord } from "../lib/api";
+  import { param, setParam } from "../lib/router.svelte";
+
+  let { year, onqueued }: { year: number; onqueued: () => void } = $props();
+
+  let view = $state<RecordsView | null>(null);
+  let error = $state("");
+  let query = $state("");
+  let selected = $state<TaxRecord | null>(null);
+  let newKind = $state("");
+  let msg = $state("");
+  const kind = $derived(param("kind") ?? "");
+
+  function load() {
+    if (!year) return;
+    get<RecordsView>(`/api/records?year=${year}${kind ? `&kind=${kind}` : ""}`)
+      .then((v) => {
+        view = v;
+        if (selected) selected = v.records.find((r) => r.id === selected!.id) ?? null;
+      })
+      .catch((e: Error) => (error = e.message));
+  }
+  $effect(load);
+
+  const sorter = new TableSort<TaxRecord>(
+    {
+      date: (r) => r.date,
+      inst: (r) => r.institution,
+      desc: (r) => r.description.toLowerCase(),
+      amount: (r) => r.amount.Minor,
+      kind: (r) => r.kind,
+    },
+    { key: "date", direction: "asc" },
+  );
+  const visible = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    const rows = (view?.records ?? []).filter((r) => !q || [r.description, r.institution, r.kind, r.date].join(" ").toLowerCase().includes(q));
+    return sorter.sort(rows);
+  });
+  const kindOptions = $derived([{ value: "", label: "All kinds" }, ...(view?.kinds ?? []).map((k) => ({ value: k, label: k }))]);
+
+  function select(r: TaxRecord) {
+    selected = selected?.id === r.id ? null : r;
+    newKind = selected ? (view?.queued[selected.id] ?? selected.kind) : "";
+    msg = "";
+  }
+
+  async function queue() {
+    if (!selected) return;
+    try {
+      await post("/api/records/kind", { id: selected.id, kind: newKind });
+      msg = `Queued: ${selected.kind} → ${newKind}. Apply it on the Review page.`;
+      onqueued();
+      load();
+    } catch (e) {
+      msg = (e as Error).message;
+    }
+  }
+</script>
+
+{#if error}
+  <Notice tone="error" message={error} />
+{:else if !view}
+  <Spinner />
+{:else}
+  <div class="layout" class:with-detail={selected}>
+    <div class="main">
+      <div class="filters">
+        <SearchInput bind:value={query} placeholder="Search descriptions, institutions, kinds" />
+        <SelectDropdown title="Kind" options={kindOptions} value={kind} onchange={(v: string) => setParam("kind", v)} />
+      </div>
+      {#if visible.length}
+        <Table ariaLabel="Records" stickyHeader>
+          {#snippet header()}
+            <TableHeaderCell label="Date" sort={sorter} column="date" />
+            <TableHeaderCell label="Institution" sort={sorter} column="inst" />
+            <TableHeaderCell label="Description" sort={sorter} column="desc" />
+            <TableHeaderCell label="Amount" numeric sort={sorter} column="amount" />
+            <TableHeaderCell label="Kind" sort={sorter} column="kind" />
+          {/snippet}
+          {#each visible as r (r.id)}
+            <tr class="clickable" class:selected={selected?.id === r.id} onclick={() => select(r)}>
+              <td class="nowrap">{r.date}</td>
+              <td>{r.institution}</td>
+              <td>{r.description}</td>
+              <td class="num">{money(r.amount)}</td>
+              <td>
+                <Chip size="sm" tone={r.kind === "unknown" ? "warning" : "neutral"}>{r.kind}</Chip>
+                {#if view.queued[r.id]}<Chip size="sm" tone="info">→ {view.queued[r.id]}</Chip>{/if}
+              </td>
+            </tr>
+          {/each}
+        </Table>
+        <p class="muted small">{visible.length} of {view.records.length} records. Select one to change its kind.</p>
+      {:else}
+        <EmptyState title="No records" description="Nothing matches, or nothing is imported for this year." />
+      {/if}
+
+      {#if view.trades.length}
+        <h2>Trades</h2>
+        <Table ariaLabel="Trades" unsorted>
+          {#snippet header()}
+            <TableHeaderCell label="Date" />
+            <TableHeaderCell label="Asset" />
+            <TableHeaderCell label="Side" />
+            <TableHeaderCell label="Quantity" numeric />
+            <TableHeaderCell label="Total" numeric />
+          {/snippet}
+          {#each view.trades as t (t.id)}
+            <tr>
+              <td class="nowrap">{t.date}</td>
+              <td>{t.asset + (t.from ? ` (from ${t.from})` : "")}</td>
+              <td>{t.side}</td>
+              <td class="num">{qty(t.qty)}</td>
+              <td class="num">{money(t.total)}</td>
+            </tr>
+          {/each}
+        </Table>
+      {/if}
+    </div>
+
+    {#if selected}
+      <aside class="detail" aria-label="Record">
+        <h2>{selected.description}</h2>
+        <p class="amount num">{money(selected.amount)}</p>
+        <dl>
+          <dt>Date</dt><dd>{selected.date}</dd>
+          <dt>Institution</dt><dd>{selected.institution}{selected.account ? ` · ${selected.account}` : ""}</dd>
+          <dt>Kind</dt><dd>{selected.kind} <span class="muted small">({selected.kind_by || "rule"})</span></dd>
+          {#if selected.withheld.Minor}<dt>Tax withheld</dt><dd>{money(selected.withheld)}</dd>{/if}
+          <dt>Source</dt><dd class="small">{selected.profile}, row {selected.row} of file {selected.file_hash.slice(0, 12)}</dd>
+        </dl>
+        <div class="change">
+          <SelectDropdown title="New kind" options={view.kinds.map((k) => ({ value: k, label: k }))} value={newKind} onchange={(v: string) => (newKind = v)} />
+          <Button tone="info" surface="solid" label="Queue change" disabled={newKind === selected.kind && !view.queued[selected.id]} onclick={queue} />
+        </div>
+        {#if msg}<p class="small">{msg}</p>{/if}
+        <p class="muted small">Changes are queued, not applied: review and apply them together on the Review page.</p>
+      </aside>
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-7);
+  }
+  .layout.with-detail {
+    grid-template-columns: minmax(0, 1fr) clamp(280px, 28vw, 380px);
+  }
+  .main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .filters {
+    display: flex;
+    gap: var(--space-4);
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  h2 {
+    font-size: var(--font-size-md);
+    margin-top: var(--space-5);
+  }
+  .clickable {
+    cursor: pointer;
+  }
+  .selected {
+    background: var(--selected-bg);
+  }
+  .nowrap {
+    white-space: nowrap;
+  }
+  .detail {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    border-left: 1px solid var(--border-muted);
+    padding-left: var(--space-6);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  .amount {
+    font-size: var(--font-size-xl);
+    text-align: left;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--space-2) var(--space-5);
+    margin: 0;
+  }
+  dt {
+    color: var(--text-muted);
+  }
+  dd {
+    margin: 0;
+  }
+  .change {
+    display: flex;
+    gap: var(--space-4);
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  @media (max-width: 900px) {
+    .layout.with-detail {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .detail {
+      position: static;
+      border-left: 0;
+      padding-left: 0;
+    }
+  }
+</style>

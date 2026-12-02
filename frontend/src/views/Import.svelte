@@ -1,0 +1,231 @@
+<script lang="ts">
+  import { Button, Chip, Notice, SelectDropdown, Spinner, Table, TableHeaderCell } from "@kenn-io/kit-ui";
+  import PromptPreview from "../components/PromptPreview.svelte";
+  import { get, money, post, upload, type Extraction, type ImportInfo, type ImportResult, type WithError } from "../lib/api";
+
+  let { onimported }: { onimported: () => void } = $props();
+
+  let info = $state<ImportInfo | null>(null);
+  let error = $state("");
+  let files = $state<FileList | null>(null);
+  let profile = $state("");
+  let results = $state<ImportResult[]>([]);
+  let busy = $state(false);
+
+  let pdf = $state<FileList | null>(null);
+  let scan = $state<Extraction | null>(null);
+  let scanError = $state("");
+  let scanMsg = $state("");
+
+  function load() {
+    get<ImportInfo>("/api/import")
+      .then((i) => (info = i))
+      .catch((e: Error) => (error = e.message));
+  }
+  $effect(load);
+
+  async function importFiles() {
+    if (!files?.length) return;
+    busy = true;
+    const form = new FormData();
+    for (const f of Array.from(files)) form.append("files", f);
+    form.append("profile", profile);
+    try {
+      results = (await upload<{ results: ImportResult[] }>("/api/import", form)).results;
+      onimported();
+      load();
+    } catch (e) {
+      results = [{ file: "", ok: false, duplicate: false, records: 0, trades: 0, verified: false, warnings: [], message: (e as Error).message }];
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function readScan(action: "preview" | "send") {
+    const f = pdf?.[0];
+    if (!f) return;
+    busy = true;
+    scanError = "";
+    scanMsg = "";
+    const form = new FormData();
+    form.append("pdf", f);
+    form.append("action", action);
+    try {
+      const r = await upload<WithError<Extraction>>("/api/import/scan", form);
+      scan = r.result;
+      scanError = r.error ?? "";
+    } catch (e) {
+      scanError = (e as Error).message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function importScan() {
+    if (!scan?.csv) return;
+    try {
+      const r = await post<ImportResult>("/api/import/scan/rows", { name: scan.csv_name, csv: scan.csv });
+      scanMsg = `${r.file}: ${r.message}`;
+      onimported();
+      load();
+    } catch (e) {
+      scanError = (e as Error).message;
+    }
+  }
+
+  function downloadScan() {
+    if (!scan?.csv) return;
+    const url = URL.createObjectURL(new Blob([scan.csv], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = scan.csv_name ?? "statement.extracted.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const profileOptions = $derived([
+    { value: "", label: "Detect automatically" },
+    ...(info?.profiles ?? []).map((p) => ({ value: p.name, label: `${p.name} (${p.institution})` })),
+  ]);
+</script>
+
+{#if error}
+  <Notice tone="error" message={error} />
+{:else if !info}
+  <Spinner />
+{:else}
+  <section>
+    <h2>Import statements</h2>
+    <div class="row">
+      <label class="file">
+        <span>Statement files (CSV, Excel .xlsx, or a Bank of Ireland PDF)</span>
+        <input type="file" multiple accept=".csv,.xlsx,.pdf" bind:files />
+      </label>
+      <SelectDropdown title="Format" options={profileOptions} value={profile} onchange={(v: string) => (profile = v)} />
+      <Button tone="info" surface="solid" label="Import" busy={busy} disabled={!files?.length} onclick={importFiles} />
+    </div>
+    <p class="muted small">Files stay on this computer. Importing the same file twice changes nothing.</p>
+    {#each results as r (r.file + r.message)}
+      <Notice tone={r.ok ? (r.verified || r.duplicate ? "success" : "warning") : "error"} variant="inline" title={r.file}>
+        <div>{r.message}</div>
+        {#if !r.ok && r.message.includes("no format matches")}<a href="/formats">Describe this file's format</a>{/if}
+        {#each r.warnings as w (w)}<div class="small">{w}</div>{/each}
+      </Notice>
+    {/each}
+  </section>
+
+  <section>
+    <h2>Scanned PDF statement <span class="muted small">read by a model on this computer, then checked against the statement's balances</span></h2>
+    {#if !info.model.enabled}
+      <p class="small muted">To read a scanned PDF statement, turn on model suggestions in Settings with a vision model on this computer (e.g. llava or llama3.2-vision in Ollama). A bank's CSV export is always better if you can get one.</p>
+    {:else}
+      <div class="row">
+        <label class="file"><span>Scanned PDF</span><input type="file" accept=".pdf" bind:files={pdf} /></label>
+        <Button label="Show what would be sent" disabled={busy || !pdf?.length} onclick={() => readScan("preview")} />
+        {#if scan && !scan.sent && !scan.blocked}
+          <Button tone="info" surface="solid" label="Read it" busy={busy} onclick={() => readScan("send")} />
+        {/if}
+      </div>
+      {#if scanError}<Notice tone="warning" variant="inline" message={scanError} />{/if}
+      {#if scan && !scan.sent}
+        <PromptPreview dest={scan} prompt={scan.prompt} what={`${scan.pages} page image(s) of ${scan.file}`} />
+      {/if}
+      {#if scan?.sent}
+        <Notice
+          tone={scan.ok ? "success" : "warning"}
+          variant="inline"
+          title={scan.ok ? "Every row read and the balances reconcile" : "Check before importing"}
+          message={[...scan.problems, ...scan.warnings].join(" ")}
+        />
+        {#if scan.rows.length}
+          <Table ariaLabel="Rows read from the scan" unsorted>
+            {#snippet header()}
+              <TableHeaderCell label="Page" numeric />
+              <TableHeaderCell label="Date" />
+              <TableHeaderCell label="Description" />
+              <TableHeaderCell label="Amount" numeric />
+            {/snippet}
+            {#each scan.rows as row, i (i)}
+              <tr><td class="num">{row.page}</td><td>{row.date}</td><td>{row.description}</td><td class="num">{money(row.amount)}</td></tr>
+            {/each}
+          </Table>
+          <div class="row">
+            <Button tone="info" surface="solid" label="Import these rows" onclick={importScan} />
+            <Button label="Download as CSV" onclick={downloadScan} />
+          </div>
+        {/if}
+        {#if scanMsg}<Notice tone="success" variant="inline" message={scanMsg} />{/if}
+      {/if}
+    {/if}
+  </section>
+
+  <section>
+    <h2>Imported files</h2>
+    <Table ariaLabel="Imported files" unsorted>
+      {#snippet header()}
+        <TableHeaderCell label="File" />
+        <TableHeaderCell label="Format" />
+        <TableHeaderCell label="Records" numeric />
+        <TableHeaderCell label="Trades" numeric />
+        <TableHeaderCell label="Imported" />
+      {/snippet}
+      {#each info.files as f (f.hash)}
+        <tr><td>{f.name}</td><td>{f.profile}</td><td class="num">{f.records}</td><td class="num">{f.trades}</td><td class="nowrap">{f.imported_at}</td></tr>
+      {:else}
+        <tr><td colspan="5" class="muted">None yet.</td></tr>
+      {/each}
+    </Table>
+  </section>
+
+  <section>
+    <h2>Supported formats</h2>
+    <Table ariaLabel="Supported formats" unsorted>
+      {#snippet header()}
+        <TableHeaderCell label="Format" />
+        <TableHeaderCell label="Institution" />
+        <TableHeaderCell label="Status" />
+        <TableHeaderCell label="Notes" />
+      {/snippet}
+      {#each info.profiles as p (p.name)}
+        <tr>
+          <td class="mono">{p.name}</td>
+          <td>{p.institution}</td>
+          <td><Chip size="sm" tone={p.verified ? "success" : "warning"}>{p.custom ? "yours" : p.verified ? "verified" : "unverified"}</Chip></td>
+          <td class="small">{p.notes}</td>
+        </tr>
+      {/each}
+    </Table>
+  </section>
+{/if}
+
+<style>
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  h2 {
+    font-size: var(--font-size-md);
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-4);
+  }
+  .row {
+    display: flex;
+    gap: var(--space-5);
+    align-items: end;
+    flex-wrap: wrap;
+  }
+  .file {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    font-size: var(--font-size-sm);
+  }
+  .mono {
+    font-family: var(--font-mono);
+  }
+  .nowrap {
+    white-space: nowrap;
+  }
+</style>

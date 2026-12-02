@@ -104,7 +104,7 @@
       </Table>
       <p class="muted small">
         Prices are per unit, in euro, for selling the whole holding. Above the break-even price a sale is a gain; up to the tax-free price,
-        selling everything stays within your tax-free room. Add a price covering today on the <a href="/classic/values">Values</a> page to see a value.
+        selling everything stays within your tax-free room. Add a price covering today on the <a href="/values">Values</a> page to see a value.
       </p>
     {:else}
       <p class="muted">No shares or crypto held, from the files imported.</p>

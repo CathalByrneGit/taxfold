@@ -1,0 +1,134 @@
+<script lang="ts">
+  import { Button, Chip, EmptyState, Notice, SettingsSection, Spinner, Table, TableHeaderCell, TextInput } from "@kenn-io/kit-ui";
+  import { get, post, type Value } from "../lib/api";
+
+  let values = $state<Value[] | null>(null);
+  let error = $state("");
+  let msg = $state<{ ok: boolean; text: string } | null>(null);
+
+  let price = $state({ asset: "", eur: "", from: "", to: "", note: "" });
+  let reorg = $state({ date: "", from: "", to: "", qty: "", new_value: "", retained_value: "", cash: "", note: "" });
+
+  function load() {
+    get<{ values: Value[] }>("/api/values")
+      .then((r) => (values = r.values))
+      .catch((e: Error) => (error = e.message));
+  }
+  $effect(load);
+
+  async function add(path: string, body: object, reset: () => void) {
+    try {
+      const v = await post<Value & { reorg?: { cash: { Minor: number } } }>(path, body);
+      msg = { ok: true, text: `Added ${v.id}: ${v.summary}${v.reorg && v.reorg.cash.Minor > 0 ? ". The matching cash payment, if any, is queued as sale proceeds on the Review page." : ""}` };
+      reset();
+      load();
+    } catch (e) {
+      msg = { ok: false, text: `Not added: ${(e as Error).message}` };
+    }
+  }
+
+  async function remove(id: string) {
+    try {
+      await post("/api/values/remove", { id });
+      msg = { ok: true, text: `Removed ${id}. It stays listed; reports no longer use it.` };
+      load();
+    } catch (e) {
+      msg = { ok: false, text: (e as Error).message };
+    }
+  }
+</script>
+
+{#if error}
+  <Notice tone="error" message={error} />
+{:else if !values}
+  <Spinner />
+{:else}
+  <p class="muted">
+    Values no statement holds: a coin's price, to value crypto rewards that came with none, and the market values that settle a merger or spin-off.
+    Each one is kept with when you added it, and is named in the report wherever it is used.
+  </p>
+  {#if msg}<Notice tone={msg.ok ? "success" : "error"} variant="inline" message={msg.text} />{/if}
+
+  <section>
+    <h2>Your values</h2>
+    {#if values.length}
+      <Table ariaLabel="Your values" unsorted>
+        {#snippet header()}
+          <TableHeaderCell label="ID" />
+          <TableHeaderCell label="What" />
+          <TableHeaderCell label="Added" />
+          <TableHeaderCell label="" />
+        {/snippet}
+        {#each values as v (v.id)}
+          <tr class:muted={v.removed_at}>
+            <td>{v.id}</td>
+            <td><Chip size="sm" tone="neutral">{v.kind === "price" ? "Price" : "Merger or spin-off"}</Chip> {v.summary}</td>
+            <td class="nowrap">{v.added_at}</td>
+            <td>{#if v.removed_at}Removed {v.removed_at}{:else}<Button size="sm" label="Stop using" onclick={() => remove(v.id)} />{/if}</td>
+          </tr>
+        {/each}
+      </Table>
+    {:else}
+      <EmptyState title="Nothing entered yet" />
+    {/if}
+  </section>
+
+  <SettingsSection title="Add a coin price" description="Values rewards on those dates that came with no value. Ranges for one coin may not overlap.">
+    <div class="grid">
+      <label>Coin<TextInput bind:value={price.asset} placeholder="DOT" /></label>
+      <label>Price in euro, per coin<TextInput bind:value={price.eur} placeholder="5.53" /></label>
+      <label>From (YYYY-MM-DD)<TextInput bind:value={price.from} placeholder="2026-01-01" /></label>
+      <label>To (empty: the same day)<TextInput bind:value={price.to} placeholder="2026-01-31" /></label>
+      <label class="wide">Where the price came from<TextInput bind:value={price.note} placeholder="Revolut app, monthly average" /></label>
+    </div>
+    <Button tone="info" surface="solid" label="Add price" onclick={() => add("/api/values/price", price, () => (price = { asset: "", eur: "", from: "", to: "", note: "" }))} />
+  </SettingsSection>
+
+  <SettingsSection
+    title="Settle a merger or spin-off"
+    description="Your cost is split in proportion to the values below: the new shares keep their share of the cost and your original purchase dates; any cash is a part sale (TCA 1997 s584). For a spin-off you keep the old shares, so give their value too."
+  >
+    <div class="grid">
+      <label>Date (YYYY-MM-DD)<TextInput bind:value={reorg.date} placeholder="2026-11-17" /></label>
+      <label>Old shares (ticker)<TextInput bind:value={reorg.from} placeholder="OLDCO" /></label>
+      <label>New shares (ticker)<TextInput bind:value={reorg.to} placeholder="NEWCO" /></label>
+      <label>Number of new shares received<TextInput bind:value={reorg.qty} /></label>
+      <label>Value of the new shares received (€)<TextInput bind:value={reorg.new_value} /></label>
+      <label>Value of the old shares you kept (€, spin-offs only)<TextInput bind:value={reorg.retained_value} /></label>
+      <label>Cash received (€)<TextInput bind:value={reorg.cash} /></label>
+      <label>Where the values came from<TextInput bind:value={reorg.note} placeholder="broker notice" /></label>
+    </div>
+    <Button
+      tone="info"
+      surface="solid"
+      label="Settle it"
+      onclick={() => add("/api/values/reorg", reorg, () => (reorg = { date: "", from: "", to: "", qty: "", new_value: "", retained_value: "", cash: "", note: "" }))}
+    />
+  </SettingsSection>
+{/if}
+
+<style>
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  h2 {
+    font-size: var(--font-size-md);
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: var(--space-4) var(--space-6);
+    margin-bottom: var(--space-5);
+  }
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    font-size: var(--font-size-sm);
+  }
+  .nowrap {
+    white-space: nowrap;
+  }
+</style>

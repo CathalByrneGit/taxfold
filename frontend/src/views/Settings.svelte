@@ -1,0 +1,199 @@
+<script lang="ts">
+  import { Button, Notice, SelectDropdown, SettingsSection, Spinner, TextInput, Toggle } from "@kenn-io/kit-ui";
+  import { get, post, ruleValue, upload, type FXStatus, type ModelStatus, type SettingsView } from "../lib/api";
+
+  let view = $state<SettingsView | null>(null);
+  let error = $state("");
+  let msg = $state<{ ok: boolean; text: string } | null>(null);
+
+  // The main form, as text fields (saved together).
+  let paye = $state(true);
+  let marginal = $state("");
+  let payeIncome = $state("");
+  let rewards = $state("");
+  let exitRate = $state("");
+  let dirt = $state<Record<string, string>>({});
+  let wht = $state<Record<string, string>>({});
+
+  let model = $state({ enabled: false, provider: "ollama", endpoint: "", name: "", cloud_provider: "", key_env: "" });
+  let ratesFile = $state<FileList | null>(null);
+  let fxBusy = $state(false);
+
+  function fill(v: SettingsView) {
+    view = v;
+    paye = v.settings.paye;
+    marginal = v.settings.marginal_rate_bps ? String(v.settings.marginal_rate_bps / 100) : "";
+    payeIncome = v.paye_income;
+    rewards = v.settings.rewards_income ?? "";
+    exitRate = v.exit_rate;
+    dirt = Object.fromEntries(v.institutions.map((i) => [i.name, i.value]));
+    wht = Object.fromEntries(v.dividend_insts.map((i) => [i.name, i.value || "unknown"]));
+    const m = v.model;
+    model = { enabled: m.enabled, provider: m.provider || "ollama", endpoint: m.endpoint ?? "", name: m.name ?? "", cloud_provider: m.cloud_provider ?? "", key_env: m.key_env ?? "" };
+  }
+
+  $effect(() => {
+    get<SettingsView>("/api/settings")
+      .then(fill)
+      .catch((e: Error) => (error = e.message));
+  });
+
+  async function save() {
+    try {
+      fill(await post<SettingsView>("/api/settings", { paye, marginal, paye_income: payeIncome, rewards_income: rewards, exit_rate: exitRate, dirt, withholding: wht }));
+      msg = { ok: true, text: "Saved." };
+    } catch (e) {
+      msg = { ok: false, text: `Not saved: ${(e as Error).message}` };
+    }
+  }
+
+  async function saveModel() {
+    try {
+      const st = await post<ModelStatus>("/api/settings/model", model);
+      if (view) view.model = st;
+      msg = { ok: true, text: "Saved model settings." };
+    } catch (e) {
+      msg = { ok: false, text: `Not saved: ${(e as Error).message}` };
+    }
+  }
+
+  async function updateRates() {
+    fxBusy = true;
+    const form = new FormData();
+    if (ratesFile?.[0]) form.append("rates", ratesFile[0]);
+    try {
+      const st = await upload<FXStatus>("/api/settings/fx", form);
+      if (view) view.fx = st;
+      msg = { ok: true, text: "Exchange rates updated." };
+    } catch (e) {
+      msg = { ok: false, text: `Exchange rates not updated: ${(e as Error).message}` };
+    } finally {
+      fxBusy = false;
+    }
+  }
+
+  const tri = [
+    { value: "unknown", label: "Not sure" },
+    { value: "yes", label: "Yes, deducted" },
+    { value: "no", label: "No, I declare it" },
+  ];
+</script>
+
+{#if error}
+  <Notice tone="error" message={error} />
+{:else if !view}
+  <Spinner />
+{:else}
+  {#if msg}<Notice tone={msg.ok ? "success" : "error"} variant="inline" message={msg.text} />{/if}
+
+  <SettingsSection title="About you">
+    <div class="fields">
+      <Toggle bind:checked={paye} label="I'm a PAYE employee or pensioner" />
+      <label>Marginal income tax rate
+        <SelectDropdown title="Marginal rate" options={[{ value: "", label: "Not set" }, { value: "20", label: "20%" }, { value: "40", label: "40%" }]} value={marginal} onchange={(v: string) => (marginal = v)} />
+      </label>
+      <label>Gross pay and pensions this year (€) <span class="muted small">before tax; puts USC on dividends in the right band</span>
+        <TextInput bind:value={payeIncome} placeholder="55000" />
+      </label>
+      <label>Count crypto staking rewards as income <span class="muted small">Revenue's guidance does not say; at their value when received</span>
+        <SelectDropdown title="Rewards as income" options={[{ value: "", label: "Not decided" }, { value: "yes", label: "Yes" }, { value: "no", label: "No" }]} value={rewards} onchange={(v: string) => (rewards = v)} />
+      </label>
+      <label>Exit tax rate override (%) <span class="muted small">empty: the rate in law ({view.law_rates.map((r) => `${ruleValue(r)} ${r.label}`).join(", ")})</span>
+        <TextInput bind:value={exitRate} placeholder="law" />
+      </label>
+    </div>
+  </SettingsSection>
+
+  {#if view.institutions.length}
+    <SettingsSection title="Does each institution deduct DIRT from your interest?" description="Irish banks normally deduct DIRT. If you're not sure, taxfold treats interest as untaxed so the estimate errs on the safe side.">
+      <div class="fields">
+        {#each view.institutions as inst (inst.name)}
+          <label>{inst.name}{#if inst.assume_dirt} <span class="muted small">(Irish bank: assumed deducted if not sure)</span>{/if}
+            <SelectDropdown title={`DIRT at ${inst.name}`} options={tri} value={dirt[inst.name] ?? "unknown"} onchange={(v: string) => (dirt[inst.name] = v)} />
+          </label>
+        {/each}
+      </div>
+    </SettingsSection>
+  {/if}
+
+  {#if view.dividend_insts.length}
+    <SettingsSection title="Foreign dividends: was tax taken abroad?" description="US companies usually withhold 15% when you have given your broker a W-8BEN form. Ireland taxes the full dividend and gives you a credit for that 15%. If you're not sure, taxfold counts the amount received and gives no credit.">
+      <div class="fields">
+        {#each view.dividend_insts as inst (inst.name)}
+          <label>{inst.name}
+            <SelectDropdown
+              title={`Foreign tax on ${inst.name} dividends`}
+              options={[{ value: "unknown", label: "Not sure" }, ...view.treaty_countries.map((c) => ({ value: c, label: `Yes: ${c} tax at the treaty rate` })), { value: "none", label: "No, paid in full" }]}
+              value={wht[inst.name] ?? "unknown"}
+              onchange={(v: string) => (wht[inst.name] = v)}
+            />
+          </label>
+        {/each}
+      </div>
+    </SettingsSection>
+  {/if}
+  <div><Button tone="info" surface="solid" label="Save" onclick={save} /></div>
+
+  <SettingsSection title="Exchange rates" description="For trades and payments not in euro: each is converted at the ECB reference rate for its date, or the last day before it with a rate.">
+    {#if view.fx.loaded}
+      <Notice tone="success" variant="inline" message={`ECB reference rates ${view.fx.first} to ${view.fx.last}, from ${view.fx.source} (${view.fx.fetched}). File SHA-256 ${view.fx.sha256}.`} />
+    {:else}
+      <Notice tone="info" variant="inline" message="No exchange rates yet. taxfold only contacts the ECB when you press the button below." />
+    {/if}
+    <p class="small muted">
+      {view.fx.non_eur_trades} trade(s) and {view.fx.non_eur_payments} payment(s) are not in euro{#if view.fx.missing_rates || view.fx.missing_payment_rates}; {view.fx.missing_rates} trade(s) and {view.fx.missing_payment_rates} payment(s) have no rate and are left out of the figures{/if}.
+    </p>
+    <div class="row">
+      <label class="file">Or use a file you downloaded (eurofxref-hist.zip, or an ECB Data Portal CSV)<input type="file" accept=".zip,.csv" bind:files={ratesFile} /></label>
+      <Button tone="info" surface="solid" busy={fxBusy} label={ratesFile?.length ? "Use this file" : view.fx.loaded ? "Update rates from the ECB" : "Fetch rates from the ECB"} onclick={updateRates} />
+    </div>
+    <p class="small muted">Fetches {view.fx.url}. With a file chosen, that file is used instead and nothing is fetched.</p>
+  </SettingsSection>
+
+  <SettingsSection title="Model suggestions" description="Optional; off unless you turn it on. A model only ever proposes: suggestions are queued for you to review, never applied.">
+    {#if !view.model.enabled}
+      <Notice tone="success" variant="inline" message="Off. taxfold sends nothing to any model." />
+    {:else if view.model.blocked}
+      <Notice tone="warning" variant="inline" message={`On, but blocked: ${view.model.blocked}`} />
+    {:else if view.model.local}
+      <Notice tone="success" variant="inline" message={`On: ${view.model.name} at ${view.model.resolved_endpoint}, on this computer.`} />
+    {:else}
+      <Notice tone="warning" variant="inline" message={`On: ${view.model.name} at ${view.model.resolved_endpoint} (${view.model.cloud_provider}), not this computer.`} />
+    {/if}
+    <div class="fields">
+      <Toggle bind:checked={model.enabled} label="Allow model suggestions" />
+      <label>Provider
+        <SelectDropdown title="Provider" options={[{ value: "ollama", label: "Ollama" }, { value: "openai", label: "OpenAI-compatible server" }]} value={model.provider} onchange={(v: string) => (model.provider = v)} />
+      </label>
+      <label>Endpoint <span class="muted small">empty: the provider's address on this computer</span><TextInput bind:value={model.endpoint} placeholder="http://127.0.0.1:11434" /></label>
+      <label>Model name<TextInput bind:value={model.name} placeholder="llama3.1:8b" /></label>
+      <label>Cloud provider <span class="muted small">only to allow a model not on this computer; names where your data goes</span><TextInput bind:value={model.cloud_provider} /></label>
+      <label>API key variable <span class="muted small">the name of an environment variable, never the key</span><TextInput bind:value={model.key_env} placeholder="MODEL_API_KEY" /></label>
+    </div>
+    <div><Button tone="info" surface="solid" label="Save model settings" onclick={saveModel} /></div>
+  </SettingsSection>
+{/if}
+
+<style>
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: var(--space-5) var(--space-6);
+    align-items: end;
+  }
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    font-size: var(--font-size-sm);
+  }
+  .row {
+    display: flex;
+    gap: var(--space-5);
+    align-items: end;
+    flex-wrap: wrap;
+  }
+  .file {
+    font-size: var(--font-size-sm);
+  }
+</style>

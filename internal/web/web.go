@@ -130,6 +130,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/plan", s.apiPlan)
 	mux.HandleFunc("GET /api/summary", s.apiSummary)
 	mux.HandleFunc("GET /api/explain", s.apiExplain)
+	s.routesAPI(mux)
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
 	mux.HandleFunc("GET /classic", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/classic/", http.StatusMovedPermanently)

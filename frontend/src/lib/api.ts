@@ -194,3 +194,271 @@ export function ruleValue(v: RuleValue): string {
       return `${v.value} ${v.unit}`;
   }
 }
+
+/** post sends JSON to an API path and returns the reply, throwing its error. */
+export async function post<T>(path: string, body: unknown): Promise<T> {
+  return send<T>(path, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body) });
+}
+
+/** upload posts a multipart form (files) and returns the reply. */
+export async function upload<T>(path: string, form: FormData): Promise<T> {
+  return send<T>(path, { method: "POST", headers: { Accept: "application/json" }, body: form });
+}
+
+async function send<T>(path: string, init: RequestInit): Promise<T> {
+  const res = await fetch(path, init);
+  if (res.status === 401) throw new Error("Your session has ended. Open the link `taxfold serve` printed.");
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((body && body.error) || `${res.status} ${res.statusText}`);
+  return body as T;
+}
+
+/** WithError is a result that also carries an error worth showing beside it. */
+export interface WithError<T> {
+  result: T | null;
+  error?: string;
+}
+
+export interface TaxRecord {
+  id: string;
+  file_hash: string;
+  row: number;
+  profile: string;
+  institution: string;
+  account?: string;
+  date: string;
+  amount: Amount;
+  description: string;
+  kind: string;
+  kind_by: string;
+  withheld: Amount;
+  version: number;
+}
+
+export interface Trade {
+  id: string;
+  date: string;
+  asset: string;
+  side: string;
+  qty: number;
+  total: Amount;
+  class?: string;
+  isin?: string;
+  from?: string;
+}
+
+export interface RecordsView {
+  records: TaxRecord[];
+  queued: Record<string, string>;
+  trades: Trade[];
+  kinds: string[];
+}
+
+export interface Edit {
+  record_id: string;
+  from: string;
+  to: string;
+  at: string;
+  suggested_by?: string;
+  reason?: string;
+}
+
+export interface ModelStatus {
+  enabled: boolean;
+  provider?: string;
+  endpoint?: string;
+  name?: string;
+  cloud_provider?: string;
+  key_env?: string;
+  resolved_endpoint?: string;
+  local: boolean;
+  blocked?: string;
+}
+
+export interface Prompt {
+  system: string;
+  user: string;
+  rows: number;
+  redacted: number;
+  sha256?: string;
+}
+
+export interface Destination {
+  provider: string;
+  model: string;
+  endpoint: string;
+  local: boolean;
+  cloud_provider?: string;
+  blocked?: string;
+}
+
+export interface KindRun extends Destination {
+  year: number;
+  unknown: number;
+  prompt: Prompt | null;
+  sent: boolean;
+  queued: { id: string; kind: string; reason: string }[] | null;
+  kept: string[] | null;
+  unsure: number;
+  dropped: string[] | null;
+  invalid?: string;
+}
+
+export interface ReviewView {
+  rows: { edit: Edit; record: TaxRecord }[];
+  unknown: number;
+  model: ModelStatus;
+}
+
+export interface Deadline {
+  date: string;
+  tax_year: number;
+  kind: string;
+  id: string;
+  title: string;
+  detail: string;
+  source?: string;
+  past: boolean;
+}
+
+export interface Calendar {
+  as_of: string;
+  deadlines: Deadline[];
+}
+
+export interface ChecksResult {
+  year: number;
+  as_of: string;
+  accounts: { name: string; records: number; first: string; last: string; active_months: number; span_months: number; checked: boolean; reason?: string }[];
+  findings: { id: string; check: string; account: string; message: string; refs: string[] }[];
+}
+
+export interface ProfileInfo {
+  name: string;
+  institution: string;
+  verified: boolean;
+  custom: boolean;
+  headers: string[];
+  notes: string;
+}
+
+export interface FileInfo {
+  hash: string;
+  name: string;
+  profile: string;
+  imported_at: string;
+  records: number;
+  trades: number;
+}
+
+export interface ImportInfo {
+  profiles: ProfileInfo[];
+  files: FileInfo[];
+  model: ModelStatus;
+}
+
+export interface ImportResult {
+  file: string;
+  ok: boolean;
+  duplicate: boolean;
+  profile?: string;
+  records: number;
+  trades: number;
+  verified: boolean;
+  warnings: string[];
+  message: string;
+}
+
+export interface Extraction extends Destination {
+  file: string;
+  pages: number;
+  image_bytes: number;
+  prompt: Prompt | null;
+  skipped: string[];
+  sent: boolean;
+  institution?: string;
+  currency?: string;
+  rows: { page: number; date: string; description: string; amount: Amount }[];
+  row_problems: string[];
+  problems: string[];
+  warnings: string[];
+  ok: boolean;
+  csv?: string;
+  csv_name?: string;
+  invalid?: string;
+}
+
+export interface MappingInfo {
+  name: string;
+  signature: string;
+  created_at: string;
+  institution: string;
+  problem?: string;
+}
+
+export interface MappingTest {
+  ok: boolean;
+  mapping: string;
+  file: string;
+  rows: number;
+  records: number;
+  skipped: number;
+  row_errors: { row: number; message: string }[] | null;
+  problems: string[] | null;
+  warnings: string[] | null;
+  preview: TaxRecord[] | null;
+}
+
+export interface Suggestion extends Destination {
+  file: string;
+  prompt: Prompt | null;
+  sent: boolean;
+  spec?: string;
+  invalid?: string;
+  test?: MappingTest;
+  next_steps?: string;
+}
+
+export interface FormatsResult {
+  spec: string;
+  sample_name: string;
+  test?: MappingTest;
+  suggestion?: Suggestion;
+  saved: boolean;
+  error?: string;
+}
+
+export interface FXStatus {
+  loaded: boolean;
+  sha256?: string;
+  source?: string;
+  fetched?: string;
+  first?: string;
+  last?: string;
+  non_eur_trades: number;
+  missing_rates: number;
+  non_eur_payments: number;
+  missing_payment_rates: number;
+  currencies: string[];
+  url: string;
+}
+
+export interface SettingsView {
+  settings: { paye: boolean; marginal_rate_bps: number; rewards_income?: string; model: ModelStatus };
+  institutions: { name: string; value: string; assume_dirt: boolean }[];
+  dividend_insts: { name: string; value: string }[];
+  exit_rate: string;
+  law_rates: RuleValue[];
+  treaty_countries: string[];
+  paye_income: string;
+  model: ModelStatus;
+  fx: FXStatus;
+}
+
+export interface Value {
+  id: string;
+  kind: string;
+  added_at: string;
+  removed_at?: string;
+  summary: string;
+}

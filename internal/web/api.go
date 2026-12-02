@@ -1,0 +1,401 @@
+package web
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"path/filepath"
+	"strings"
+
+	"github.com/CathalByrneGit/taxfold/internal/app"
+	"github.com/CathalByrneGit/taxfold/internal/model"
+)
+
+// The JSON API behind the Svelte app. Every handler calls one internal/app
+// function (AGENTS.md #10). Writes take JSON (Content-Type application/json,
+// which a cross-site form cannot send) or, for uploads, multipart forms;
+// guard() has already checked the session cookie, the Host and the Origin.
+
+const maxJSONBody = 1 << 20
+
+// readJSON decodes a JSON request body into v, refusing other content types
+// and unknown fields.
+func readJSON(w http.ResponseWriter, r *http.Request, v any) error {
+	if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "application/json" {
+		return fmt.Errorf("send JSON (Content-Type: application/json)")
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSONBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("request: %w", err)
+	}
+	return nil
+}
+
+// readUpload returns one uploaded file from a multipart form, or nil.
+func readUpload(r *http.Request, field string) ([]byte, string, error) {
+	fhs := r.MultipartForm.File[field]
+	if len(fhs) == 0 || fhs[0].Size == 0 {
+		return nil, "", nil
+	}
+	if fhs[0].Size > maxFileSize {
+		return nil, "", fmt.Errorf("%s: file too large (the limit is %d MB)", fhs[0].Filename, maxFileSize>>20)
+	}
+	f, err := fhs[0].Open()
+	if err != nil {
+		return nil, "", err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, maxFileSize+1))
+	return raw, filepath.Base(fhs[0].Filename), err
+}
+
+func parseMultipart(w http.ResponseWriter, r *http.Request) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+	if err := r.ParseMultipartForm(maxUpload); err != nil {
+		return fmt.Errorf("upload too large or malformed: %w", err)
+	}
+	return nil
+}
+
+// withError is a result that may also carry an error message, for actions
+// whose partial result is worth showing (a failed mapping test, a refused
+// model call).
+type withError struct {
+	Result any    `json:"result"`
+	Error  string `json:"error,omitempty"`
+}
+
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func (s *Server) routesAPI(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/records", s.apiRecords)
+	mux.HandleFunc("POST /api/records/kind", s.apiQueueKind)
+	mux.HandleFunc("GET /api/review", s.apiReview)
+	mux.HandleFunc("POST /api/review/apply", s.apiReviewApply)
+	mux.HandleFunc("POST /api/review/discard", s.apiReviewDiscard)
+	mux.HandleFunc("POST /api/review/suggest", s.apiReviewSuggest)
+	mux.HandleFunc("GET /api/deadlines", s.apiDeadlines)
+	mux.HandleFunc("GET /api/deadlines.ics", s.deadlinesICS)
+	mux.HandleFunc("GET /api/checks", s.apiChecks)
+	mux.HandleFunc("GET /api/import", s.apiImportInfo)
+	mux.HandleFunc("POST /api/import", s.apiImport)
+	mux.HandleFunc("POST /api/import/scan", s.apiScan)
+	mux.HandleFunc("POST /api/import/scan/rows", s.apiScanRows)
+	mux.HandleFunc("GET /api/formats", s.apiFormats)
+	mux.HandleFunc("POST /api/formats", s.apiFormatsPost)
+	mux.HandleFunc("POST /api/formats/remove", s.apiFormatsRemove)
+	mux.HandleFunc("GET /api/settings", s.apiSettings)
+	mux.HandleFunc("POST /api/settings", s.apiSettingsPost)
+	mux.HandleFunc("POST /api/settings/model", s.apiSettingsModel)
+	mux.HandleFunc("POST /api/settings/fx", s.apiSettingsFX)
+	mux.HandleFunc("GET /api/values", s.apiValues)
+	mux.HandleFunc("POST /api/values/price", s.apiValuesPrice)
+	mux.HandleFunc("POST /api/values/reorg", s.apiValuesReorg)
+	mux.HandleFunc("POST /api/values/remove", s.apiValuesRemove)
+}
+
+func (s *Server) apiRecords(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, s.a.RecordsView(s.year(r), model.Kind(r.URL.Query().Get("kind"))), nil)
+}
+
+func (s *Server) apiQueueKind(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID   string `json:"id"`
+		Kind string `json:"kind"`
+	}
+	err := readJSON(w, r, &in)
+	if err == nil {
+		err = s.a.QueueKind(in.ID, in.Kind)
+	}
+	writeAPI(w, map[string]int{"queued": len(s.a.S.Queue())}, err)
+}
+
+func (s *Server) apiReview(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, s.a.ReviewView(s.year(r)), nil)
+}
+
+func (s *Server) apiReviewApply(w http.ResponseWriter, r *http.Request) {
+	n, err := s.a.S.ApplyQueue()
+	writeAPI(w, map[string]int{"applied": n}, err)
+}
+
+func (s *Server) apiReviewDiscard(w http.ResponseWriter, r *http.Request) {
+	err := s.a.S.DiscardQueue()
+	writeAPI(w, map[string]bool{"discarded": err == nil}, err)
+}
+
+// apiReviewSuggest shows what would be sent to the model (send false), or
+// sends it and queues usable suggestions (send true); nothing is applied.
+func (s *Server) apiReviewSuggest(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Year int  `json:"year"`
+		Send bool `json:"send"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	if in.Year == 0 {
+		in.Year = s.a.Years()[0]
+	}
+	var run *app.KindRun
+	var err error
+	if in.Send {
+		run, err = s.a.SendKindSuggestions(r.Context(), in.Year)
+	} else {
+		run, err = s.a.PrepareKindSuggestions(in.Year)
+	}
+	writeAPI(w, withError{run, errText(err)}, nil)
+}
+
+func (s *Server) apiDeadlines(w http.ResponseWriter, r *http.Request) {
+	cal, err := s.a.Deadlines()
+	writeAPI(w, cal, err)
+}
+
+func (s *Server) apiChecks(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, s.a.Checks(s.year(r)), nil)
+}
+
+func (s *Server) apiImportInfo(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, map[string]any{"profiles": s.a.ProfileInfos(), "files": s.a.S.Files(), "model": s.a.ModelStatus()}, nil)
+}
+
+// apiImport imports every uploaded file and reports each one.
+func (s *Server) apiImport(w http.ResponseWriter, r *http.Request) {
+	if err := parseMultipart(w, r); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	results := []app.ImportResult{}
+	for _, fh := range r.MultipartForm.File["files"] {
+		name := filepath.Base(fh.Filename)
+		if fh.Size > maxFileSize {
+			results = append(results, app.ImportResult{File: name, Warnings: []string{}, Message: "file too large"})
+			continue
+		}
+		f, err := fh.Open()
+		if err != nil {
+			results = append(results, app.ImportResult{File: name, Warnings: []string{}, Message: err.Error()})
+			continue
+		}
+		raw, err := io.ReadAll(f)
+		f.Close()
+		if err != nil {
+			results = append(results, app.ImportResult{File: name, Warnings: []string{}, Message: err.Error()})
+			continue
+		}
+		results = append(results, s.a.ImportOne(name, raw, r.FormValue("profile")))
+	}
+	if len(results) == 0 {
+		writeAPI(w, nil, fmt.Errorf("choose at least one file"))
+		return
+	}
+	writeAPI(w, map[string]any{"results": results}, nil)
+}
+
+// apiScan shows what reading a scanned PDF would send (action "preview"),
+// or reads it with the local model (action "send") and returns the checked
+// rows as CSV text. Nothing is imported here.
+func (s *Server) apiScan(w http.ResponseWriter, r *http.Request) {
+	if err := parseMultipart(w, r); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	raw, name, err := readUpload(r, "pdf")
+	if err == nil && raw == nil {
+		err = fmt.Errorf("attach a scanned PDF statement")
+	}
+	if err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	var e *app.Extraction
+	if r.FormValue("action") == "send" {
+		e, err = s.a.SendExtraction(r.Context(), name, raw)
+	} else {
+		e, err = s.a.PrepareExtraction(name, raw)
+	}
+	writeAPI(w, withError{e, errText(err)}, nil)
+}
+
+func (s *Server) apiScanRows(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+		CSV  string `json:"csv"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	name := filepath.Base(in.Name)
+	if name == "." || name == "/" || strings.TrimSpace(name) == "" {
+		name = "statement.extracted.csv"
+	}
+	if strings.TrimSpace(in.CSV) == "" {
+		writeAPI(w, nil, fmt.Errorf("no rows to import; read the PDF again"))
+		return
+	}
+	writeAPI(w, s.a.ImportOne(name, []byte(in.CSV), "extracted"), nil)
+}
+
+func (s *Server) apiFormats(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, map[string]any{"mappings": s.a.Mappings(), "model": s.a.ModelStatus()}, nil)
+}
+
+// formatsResult is a mapping test, save or model suggestion.
+type formatsResult struct {
+	Spec       string           `json:"spec"`
+	SampleName string           `json:"sample_name"`
+	Test       *app.MappingTest `json:"test,omitempty"`
+	Suggestion *app.Suggestion  `json:"suggestion,omitempty"`
+	Saved      bool             `json:"saved"`
+	Error      string           `json:"error,omitempty"`
+}
+
+// apiFormatsPost tests or saves a mapping on an uploaded sample, or asks the
+// model to propose one (action "preview" shows what would be sent).
+func (s *Server) apiFormatsPost(w http.ResponseWriter, r *http.Request) {
+	if err := parseMultipart(w, r); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	res := formatsResult{Spec: r.FormValue("spec")}
+	raw, name, err := readUpload(r, "sample")
+	if err == nil && raw == nil {
+		err = fmt.Errorf("attach a sample file from the bank to test the format on")
+	}
+	if err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	res.SampleName = name
+	switch action := r.FormValue("action"); action {
+	case "preview":
+		res.Suggestion, err = s.a.PrepareSuggestion(name, raw)
+	case "suggest":
+		res.Suggestion, err = s.a.SendSuggestion(r.Context(), name, raw)
+		if res.Suggestion != nil && res.Suggestion.Spec != "" {
+			res.Spec, res.Test = res.Suggestion.Spec, res.Suggestion.Test
+		}
+	case "test", "save":
+		if strings.TrimSpace(res.Spec) == "" {
+			err = fmt.Errorf("paste or write a mapping first, or ask your model to suggest one")
+			break
+		}
+		if action == "save" {
+			res.Test, err = s.a.SaveMapping([]byte(res.Spec), name, raw)
+			res.Saved = err == nil
+		} else {
+			res.Test, err = s.a.TestMapping([]byte(res.Spec), name, raw)
+		}
+	default:
+		err = fmt.Errorf("unknown action %q", action)
+	}
+	res.Error = errText(err)
+	writeAPI(w, res, nil)
+}
+
+func (s *Server) apiFormatsRemove(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	err := readJSON(w, r, &in)
+	if err == nil {
+		err = s.a.RemoveMapping(in.Name)
+	}
+	writeAPI(w, map[string]bool{"removed": err == nil}, err)
+}
+
+func (s *Server) apiSettings(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, s.a.SettingsView(), nil)
+}
+
+func (s *Server) apiSettingsPost(w http.ResponseWriter, r *http.Request) {
+	var f app.SettingsForm
+	err := readJSON(w, r, &f)
+	if err == nil {
+		err = s.a.SaveSettings(f)
+	}
+	writeAPI(w, s.a.SettingsView(), err)
+}
+
+func (s *Server) apiSettingsModel(w http.ResponseWriter, r *http.Request) {
+	var m model.ModelSettings
+	err := readJSON(w, r, &m)
+	if err == nil {
+		err = s.a.SetModel(m)
+	}
+	writeAPI(w, s.a.ModelStatus(), err)
+}
+
+// apiSettingsFX uses an uploaded rates file, or, with none, fetches the
+// ECB's (the person pressed the button: AGENTS.md #8).
+func (s *Server) apiSettingsFX(w http.ResponseWriter, r *http.Request) {
+	if err := parseMultipart(w, r); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	raw, name, err := readUpload(r, "rates")
+	var st app.FXStatus
+	switch {
+	case err != nil:
+	case raw != nil:
+		st, err = s.a.ImportFX(name, raw)
+	default:
+		st, err = s.a.UpdateFX(r.Context())
+	}
+	writeAPI(w, st, err)
+}
+
+func (s *Server) apiValues(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, map[string]any{"values": s.a.Values()}, nil)
+}
+
+func (s *Server) apiValuesPrice(w http.ResponseWriter, r *http.Request) {
+	var p model.Price
+	var v app.Value
+	err := readJSON(w, r, &p)
+	if err == nil {
+		v, err = s.a.AddPrice(p)
+	}
+	writeAPI(w, v, err)
+}
+
+func (s *Server) apiValuesReorg(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Date          string `json:"date"`
+		From          string `json:"from"`
+		To            string `json:"to"`
+		Qty           string `json:"qty"`
+		NewValue      string `json:"new_value"`
+		RetainedValue string `json:"retained_value"`
+		Cash          string `json:"cash"`
+		Note          string `json:"note"`
+	}
+	var v app.Value
+	err := readJSON(w, r, &in)
+	if err == nil {
+		v, err = s.a.AddReorgForm(in.Date, in.From, in.To, in.Qty, in.NewValue, in.RetainedValue, in.Cash, in.Note)
+	}
+	writeAPI(w, v, err)
+}
+
+func (s *Server) apiValuesRemove(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID string `json:"id"`
+	}
+	err := readJSON(w, r, &in)
+	if err == nil {
+		err = s.a.RemoveValue(in.ID)
+	}
+	writeAPI(w, map[string]bool{"removed": err == nil}, err)
+}

@@ -10,51 +10,61 @@
     ListChecks,
     PenLine,
     Search,
-    Settings,
+    Settings as SettingsIcon,
     Tag,
   } from "@lucide/svelte";
   import { onMount } from "svelte";
   import { get, type Meta } from "./lib/api";
   import { initRouter, navigate, param, route, setParam } from "./lib/router.svelte";
   import Checklist from "./views/Checklist.svelte";
+  import Checks from "./views/Checks.svelte";
+  import Deadlines from "./views/Deadlines.svelte";
+  import Formats from "./views/Formats.svelte";
+  import Import from "./views/Import.svelte";
   import Plan from "./views/Plan.svelte";
+  import Records from "./views/Records.svelte";
+  import Review from "./views/Review.svelte";
+  import Settings from "./views/Settings.svelte";
   import Summary from "./views/Summary.svelte";
+  import Values from "./views/Values.svelte";
 
   let meta = $state<Meta | null>(null);
   let error = $state("");
 
-  onMount(() => {
-    const stop = initRouter();
+  // Reloads the years and the review count after anything that changes them.
+  function refresh() {
     get<Meta>("/api/meta")
       .then((m) => (meta = m))
       .catch((e: Error) => (error = e.message));
+  }
+
+  onMount(() => {
+    const stop = initRouter();
+    refresh();
     return stop;
   });
 
   const year = $derived(Number(param("year")) || meta?.year || 0);
   const q = $derived(year ? `?year=${year}` : "");
 
-  // Pages ported to the new app route here; the rest open the classic pages
-  // (served by Go, no JavaScript) until they are ported.
   interface PageDef {
     id: string;
     label: string;
     path: string;
     icon: typeof ListChecks;
-    classic?: boolean;
   }
   const pages: PageDef[] = $derived([
     { id: "checklist", label: "Checklist", path: "/", icon: ListChecks },
-    { id: "records", label: "Records", path: "/classic/records", icon: List, classic: true },
-    { id: "review", label: meta?.queued ? `Review (${meta.queued})` : "Review", path: "/classic/review", icon: PenLine, classic: true },
-    { id: "deadlines", label: "Deadlines", path: "/classic/deadlines", icon: Calendar, classic: true },
+    { id: "records", label: "Records", path: "/records", icon: List },
+    { id: "review", label: meta?.queued ? `Review (${meta.queued})` : "Review", path: "/review", icon: PenLine },
+    { id: "deadlines", label: "Deadlines", path: "/deadlines", icon: Calendar },
     { id: "plan", label: "Plan", path: "/plan", icon: ChartLine },
     { id: "summary", label: "Year by year", path: "/summary", icon: ChartColumn },
-    { id: "checks", label: "Checks", path: "/classic/checks", icon: Search, classic: true },
-    { id: "import", label: "Import", path: "/classic/import", icon: Download, classic: true },
-    { id: "settings", label: "Settings", path: "/classic/settings", icon: Settings, classic: true },
-    { id: "values", label: "Values", path: "/classic/values", icon: Tag, classic: true },
-    { id: "formats", label: "Formats", path: "/classic/formats", icon: FileText, classic: true },
+    { id: "checks", label: "Checks", path: "/checks", icon: Search },
+    { id: "import", label: "Import", path: "/import", icon: Download },
+    { id: "settings", label: "Settings", path: "/settings", icon: SettingsIcon },
+    { id: "values", label: "Values", path: "/values", icon: Tag },
+    { id: "formats", label: "Formats", path: "/formats", icon: FileText },
   ]);
   const section = (id: string) => {
     const p = pages.find((x) => x.id === id)!;
@@ -88,7 +98,7 @@
   <div class="column">
     <TopBar>
       {#snippet left()}
-        <strong class="title">{current.label + (year && current.id !== "summary" ? ` ${year}` : "")}</strong>
+        <strong class="title">{current.label + (year && ["checklist", "records", "plan", "checks"].includes(current.id) ? ` ${year}` : "")}</strong>
       {/snippet}
       {#snippet right()}
         {#if yearOptions.length > 1}
@@ -110,11 +120,27 @@
           <Plan {year} />
         {:else if route.path === "/summary"}
           <Summary />
+        {:else if route.path === "/records"}
+          <Records {year} onqueued={refresh} />
+        {:else if route.path === "/review"}
+          <Review {year} onqueued={refresh} />
+        {:else if route.path === "/deadlines"}
+          <Deadlines />
+        {:else if route.path === "/checks"}
+          <Checks {year} />
+        {:else if route.path === "/import"}
+          <Import onimported={refresh} />
+        {:else if route.path === "/settings"}
+          <Settings />
+        {:else if route.path === "/values"}
+          <Values />
+        {:else if route.path === "/formats"}
+          <Formats />
         {:else if route.path === "/"}
           <Checklist {year} />
         {:else}
-          <Notice tone="info" title="Not in the new app yet" message="This page is still a classic page.">
-            <a href={"/classic" + route.path + route.search}>Open it</a> or <button type="button" class="linkish" onclick={() => navigate("/" + q)}>go to the checklist</button>.
+          <Notice tone="info" title="No such page" message="This address is not a page in taxfold.">
+            <button type="button" class="linkish" onclick={() => navigate("/" + q)}>Go to the checklist</button>
           </Notice>
         {/if}
         <p class="notice muted small">{meta.notice}</p>

@@ -1,0 +1,421 @@
+package web
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/CathalByrneGit/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/pdf/pdftest"
+)
+
+// postJSON sends a JSON body with the session cookie.
+func postJSON(t *testing.T, s *Server, h http.Handler, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	b, _ := json.Marshal(body)
+	req := authed(s, httptest.NewRequest("POST", path, bytes.NewReader(b)))
+	req.Header.Set("Content-Type", "application/json")
+	return do(h, req)
+}
+
+func decode(t *testing.T, w *httptest.ResponseRecorder, v any) {
+	t.Helper()
+	if err := json.Unmarshal(w.Body.Bytes(), v); err != nil {
+		t.Fatalf("decode %d: %v\n%s", w.Code, err, w.Body.String())
+	}
+}
+
+func getAPI(t *testing.T, s *Server, h http.Handler, path string, v any) int {
+	t.Helper()
+	w := do(h, authed(s, httptest.NewRequest("GET", path, nil)))
+	if v != nil {
+		decode(t, w, v)
+	}
+	return w.Code
+}
+
+// Writes take JSON only, so a cross-site HTML form cannot reach them; and
+// a cross-origin request is refused before that.
+func TestAPIWritesNeedJSON(t *testing.T) {
+	s, h := setup(t)
+	req := authed(s, httptest.NewRequest("POST", "/api/records/kind", strings.NewReader("id=a&kind=fee")))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if w := do(h, req); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "send JSON") {
+		t.Fatalf("form post: %d %s", w.Code, w.Body.String())
+	}
+	req = authed(s, httptest.NewRequest("POST", "/api/records/kind", strings.NewReader(`{}`)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "https://evil.example")
+	if w := do(h, req); w.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin: %d", w.Code)
+	}
+}
+
+func TestAPIRecordsAndReview(t *testing.T) {
+	s, h := setup(t)
+	if _, err := s.a.Import("aib.csv", mustRead(t, "aib_2026.csv"), ""); err != nil {
+		t.Fatal(err)
+	}
+	var rv struct {
+		Records []model.Record    `json:"records"`
+		Kinds   []string          `json:"kinds"`
+		Queued  map[string]string `json:"queued"`
+	}
+	getAPI(t, s, h, "/api/records?year=2026&kind=dividend_foreign", &rv)
+	if len(rv.Records) != 1 || len(rv.Kinds) == 0 || rv.Queued == nil {
+		t.Fatalf("records = %+v", rv)
+	}
+	id := rv.Records[0].ID
+	if w := postJSON(t, s, h, "/api/records/kind", map[string]string{"id": id, "kind": "no_such_kind"}); w.Code != http.StatusBadRequest {
+		t.Fatalf("bad kind: %d", w.Code)
+	}
+	if w := postJSON(t, s, h, "/api/records/kind", map[string]string{"id": id, "kind": "dividend_irish"}); w.Code != http.StatusOK {
+		t.Fatalf("queue: %d %s", w.Code, w.Body.String())
+	}
+	var review struct {
+		Rows []struct {
+			Edit struct {
+				To string `json:"to"`
+			} `json:"edit"`
+		} `json:"rows"`
+		Unknown int `json:"unknown"`
+	}
+	getAPI(t, s, h, "/api/review?year=2026", &review)
+	if len(review.Rows) != 1 || review.Rows[0].Edit.To != "dividend_irish" {
+		t.Fatalf("review = %+v", review)
+	}
+	// Model off: suggesting reports why, without sending.
+	var sug struct {
+		Error string `json:"error"`
+	}
+	decode(t, postJSON(t, s, h, "/api/review/suggest", map[string]any{"year": 2026, "send": true}), &sug)
+	if sug.Error == "" {
+		t.Fatal("suggest with the model off must say why nothing was sent")
+	}
+	var applied struct {
+		Applied int `json:"applied"`
+	}
+	decode(t, postJSON(t, s, h, "/api/review/apply", map[string]any{}), &applied)
+	if applied.Applied != 1 {
+		t.Fatalf("applied = %+v", applied)
+	}
+	if r, _ := s.a.S.Record(id); r.Kind != model.KindDividendIrish {
+		t.Fatalf("kind after apply = %s", r.Kind)
+	}
+}
+
+func TestAPIImportFormatsAndSettings(t *testing.T) {
+	s, h := setup(t)
+	sample := mustRead(t, filepath.Join("mappings", "examplebank_2026.csv"))
+	spec := string(mustRead(t, filepath.Join("mappings", "examplebank.json")))
+
+	var imp struct {
+		Results []struct {
+			File    string `json:"file"`
+			OK      bool   `json:"ok"`
+			Message string `json:"message"`
+		} `json:"results"`
+	}
+	decode(t, do(h, multipartPost(t, s, "/api/import", nil, map[string][]byte{"files:examplebank_2026.csv": sample})), &imp)
+	if len(imp.Results) != 1 || imp.Results[0].OK || !strings.Contains(imp.Results[0].Message, "no format matches") {
+		t.Fatalf("import before a mapping = %+v", imp)
+	}
+
+	var fr struct {
+		Saved bool   `json:"saved"`
+		Error string `json:"error"`
+		Test  *struct {
+			OK bool `json:"ok"`
+		} `json:"test"`
+	}
+	decode(t, do(h, multipartPost(t, s, "/api/formats", map[string]string{"spec": spec, "action": "test"}, map[string][]byte{"sample:examplebank_2026.csv": sample})), &fr)
+	if fr.Test == nil || !fr.Test.OK || fr.Saved {
+		t.Fatalf("test = %+v", fr)
+	}
+	decode(t, do(h, multipartPost(t, s, "/api/formats", map[string]string{"spec": spec, "action": "save"}, map[string][]byte{"sample:examplebank_2026.csv": sample})), &fr)
+	if !fr.Saved {
+		t.Fatalf("save = %+v", fr)
+	}
+	decode(t, do(h, multipartPost(t, s, "/api/import", nil, map[string][]byte{"files:examplebank_2026.csv": sample})), &imp)
+	if !imp.Results[0].OK {
+		t.Fatalf("import after the mapping = %+v", imp)
+	}
+	var info struct {
+		Files []struct {
+			Name string `json:"name"`
+		} `json:"files"`
+		Profiles []struct {
+			Name string `json:"name"`
+		} `json:"profiles"`
+	}
+	getAPI(t, s, h, "/api/import", &info)
+	if len(info.Files) != 1 || len(info.Profiles) == 0 {
+		t.Fatalf("import info = %+v", info)
+	}
+	var fm struct {
+		Mappings []struct {
+			Name string `json:"name"`
+		} `json:"mappings"`
+	}
+	getAPI(t, s, h, "/api/formats", &fm)
+	if len(fm.Mappings) != 1 {
+		t.Fatalf("formats = %+v", fm)
+	}
+	if w := postJSON(t, s, h, "/api/formats/remove", map[string]string{"name": fm.Mappings[0].Name}); w.Code != http.StatusOK {
+		t.Fatalf("remove: %d %s", w.Code, w.Body.String())
+	}
+
+	// Settings: saved together, or not at all.
+	if w := postJSON(t, s, h, "/api/settings", map[string]any{"paye": true, "marginal": "33"}); w.Code != http.StatusBadRequest {
+		t.Fatalf("bad marginal: %d", w.Code)
+	}
+	w := postJSON(t, s, h, "/api/settings", map[string]any{"paye": true, "marginal": "40", "paye_income": "55,000", "rewards_income": "yes", "exit_rate": "35",
+		"dirt": map[string]string{"Example Bank": "no"}})
+	if w.Code != http.StatusOK {
+		t.Fatalf("settings: %d %s", w.Code, w.Body.String())
+	}
+	set := s.a.S.Settings()
+	if set.MarginalRateBps != 4000 || set.PAYEIncomeCents != 5500000 || set.RewardsIncome != model.Yes || set.ExitTaxRateBps != 3500 || set.DIRTAtSource["Example Bank"] != model.No {
+		t.Fatalf("settings saved = %+v", set)
+	}
+	var sv struct {
+		PAYEIncome string `json:"paye_income"`
+		ExitRate   string `json:"exit_rate"`
+	}
+	getAPI(t, s, h, "/api/settings", &sv)
+	if sv.PAYEIncome != "55000.00" || sv.ExitRate != "35" {
+		t.Fatalf("settings view = %+v", sv)
+	}
+	var ms struct {
+		Enabled bool `json:"enabled"`
+	}
+	decode(t, postJSON(t, s, h, "/api/settings/model", map[string]any{"enabled": true, "provider": "ollama", "name": "fake"}), &ms)
+	if !ms.Enabled {
+		t.Fatalf("model = %+v", ms)
+	}
+	// A rates file uploaded: used, nothing fetched.
+	var fx struct {
+		Loaded bool   `json:"loaded"`
+		First  string `json:"first"`
+	}
+	decode(t, do(h, multipartPost(t, s, "/api/settings/fx", nil, map[string][]byte{"rates:rates.csv": []byte("Date,USD,\n2026-01-07,1.2000,\n")})), &fx)
+	if !fx.Loaded || fx.First != "2026-01-07" {
+		t.Fatalf("fx = %+v", fx)
+	}
+}
+
+func TestAPIValuesDeadlinesChecks(t *testing.T) {
+	s, h := setup(t)
+	if _, err := s.a.Import("funds.csv", mustRead(t, "funds_2026.csv"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if w := postJSON(t, s, h, "/api/values/price", map[string]string{"asset": "dot", "eur": "5.53", "from": "2026-01-01", "to": "2026-01-31"}); w.Code != http.StatusOK {
+		t.Fatalf("price: %d %s", w.Code, w.Body.String())
+	}
+	if w := postJSON(t, s, h, "/api/values/reorg", map[string]string{"date": "2026-11-17", "from": "OLDCO", "to": "NEWCO", "qty": "0.5"}); w.Code != http.StatusBadRequest {
+		t.Fatalf("reorg without a value: %d", w.Code)
+	}
+	if w := postJSON(t, s, h, "/api/values/remove", map[string]string{"id": "v1"}); w.Code != http.StatusOK {
+		t.Fatalf("remove: %d", w.Code)
+	}
+	var vals struct {
+		Values []struct {
+			ID        string `json:"id"`
+			RemovedAt string `json:"removed_at"`
+		} `json:"values"`
+	}
+	getAPI(t, s, h, "/api/values", &vals)
+	if len(vals.Values) != 1 || vals.Values[0].RemovedAt == "" {
+		t.Fatalf("values = %+v", vals)
+	}
+	var cal struct {
+		Deadlines []struct {
+			Kind string `json:"kind"`
+		} `json:"deadlines"`
+	}
+	getAPI(t, s, h, "/api/deadlines", &cal)
+	found := false
+	for _, d := range cal.Deadlines {
+		found = found || d.Kind == "deemed_disposal"
+	}
+	if !found {
+		t.Fatalf("deadlines = %+v", cal)
+	}
+	w := do(h, authed(s, httptest.NewRequest("GET", "/api/deadlines.ics", nil)))
+	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/calendar") {
+		t.Fatalf("ics: %d %s", w.Code, w.Header().Get("Content-Type"))
+	}
+	var checks struct {
+		Year     int `json:"year"`
+		Accounts []struct {
+			Name string `json:"name"`
+		} `json:"accounts"`
+	}
+	if code := getAPI(t, s, h, "/api/checks?year=2026", &checks); code != http.StatusOK || checks.Year != 2026 || checks.Accounts == nil {
+		t.Fatalf("checks: %d %+v", code, checks)
+	}
+	// A scan with the model off: the preview says why it cannot be sent.
+	var scan struct {
+		Error string `json:"error"`
+	}
+	w = do(h, multipartPost(t, s, "/api/import/scan", map[string]string{"action": "preview"}, map[string][]byte{"pdf:scan.pdf": []byte("not a pdf")}))
+	decode(t, w, &scan)
+	if scan.Error == "" {
+		t.Fatalf("scan of a non-PDF: %s", w.Body.String())
+	}
+	if w := postJSON(t, s, h, "/api/import/scan/rows", map[string]string{"name": "x.csv", "csv": ""}); w.Code != http.StatusBadRequest {
+		t.Fatalf("empty scan rows: %d", w.Code)
+	}
+}
+
+// fakeModel answers every chat request with content and counts requests.
+func fakeModel(t *testing.T, content string, check func(body string)) (*httptest.Server, *int) {
+	t.Helper()
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		b, _ := io.ReadAll(r.Body)
+		if check != nil {
+			check(string(b))
+		}
+		out, _ := json.Marshal(map[string]any{"message": map[string]string{"content": content}})
+		w.Write(out)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &n
+}
+
+// A model only proposes: a suggested mapping is tested and logged, never
+// saved; nothing is sent until the person asks; identifiers are redacted.
+func TestAPIModelSuggestsMapping(t *testing.T) {
+	s, h := setup(t)
+	sample := mustRead(t, filepath.Join("mappings", "examplebank_2026.csv"))
+	spec := mustRead(t, filepath.Join("mappings", "examplebank.json"))
+	var fr struct {
+		Spec       string `json:"spec"`
+		Suggestion *struct {
+			Blocked string `json:"blocked"`
+			Sent    bool   `json:"sent"`
+			Prompt  *struct {
+				User string `json:"user"`
+			} `json:"prompt"`
+		} `json:"suggestion"`
+		Test *struct {
+			OK bool `json:"ok"`
+		} `json:"test"`
+	}
+	decode(t, do(h, multipartPost(t, s, "/api/formats", map[string]string{"action": "preview"}, map[string][]byte{"sample:examplebank_2026.csv": sample})), &fr)
+	if fr.Suggestion == nil || fr.Suggestion.Blocked == "" || !strings.Contains(fr.Suggestion.Prompt.User, "EXAMPLE EMPLOYER LTD") || strings.Contains(fr.Suggestion.Prompt.User, "IE00EXMP") {
+		t.Fatalf("preview while off = %+v", fr.Suggestion)
+	}
+	fake, requests := fakeModel(t, string(spec), func(body string) {
+		if strings.Contains(body, "IE00EXMP") {
+			t.Error("unredacted account number sent")
+		}
+	})
+	if w := postJSON(t, s, h, "/api/settings/model", map[string]any{"enabled": true, "provider": "ollama", "name": "fake", "endpoint": fake.URL}); w.Code != http.StatusOK {
+		t.Fatalf("model settings: %d %s", w.Code, w.Body.String())
+	}
+	fr.Suggestion = nil
+	decode(t, do(h, multipartPost(t, s, "/api/formats", map[string]string{"action": "preview"}, map[string][]byte{"sample:examplebank_2026.csv": sample})), &fr)
+	if fr.Suggestion == nil || fr.Suggestion.Blocked != "" || fr.Suggestion.Sent || *requests != 0 {
+		t.Fatalf("preview = %+v, requests %d", fr.Suggestion, *requests)
+	}
+	decode(t, do(h, multipartPost(t, s, "/api/formats", map[string]string{"action": "suggest"}, map[string][]byte{"sample:examplebank_2026.csv": sample})), &fr)
+	if *requests != 1 || !fr.Suggestion.Sent || fr.Test == nil || !fr.Test.OK || !strings.Contains(fr.Spec, `"examplebank"`) {
+		t.Fatalf("suggest = %+v test %+v, requests %d", fr.Suggestion, fr.Test, *requests)
+	}
+	if len(s.a.S.ModelCalls()) != 1 || len(s.a.Mappings()) != 0 {
+		t.Fatal("a suggestion is logged and never saved")
+	}
+}
+
+func TestAPIModelSuggestsKinds(t *testing.T) {
+	s, h := setup(t)
+	if _, err := s.a.Import("raisin.csv", mustRead(t, "raisin_2026.csv"), ""); err != nil {
+		t.Fatal(err)
+	}
+	var target string
+	for _, r := range s.a.S.Records() {
+		if r.Kind == "unknown" {
+			target = r.ID
+		}
+	}
+	reply, _ := json.Marshal(map[string]any{"suggestions": []map[string]string{{"id": target, "kind": "transfer", "reason": "moved to savings"}}})
+	fake, requests := fakeModel(t, string(reply), nil)
+	if err := s.a.SetModel(model.ModelSettings{Enabled: true, Provider: "ollama", Name: "fake", Endpoint: fake.URL}); err != nil {
+		t.Fatal(err)
+	}
+	var run struct {
+		Result struct {
+			Sent   bool `json:"sent"`
+			Prompt *struct {
+				Rows int `json:"rows"`
+			} `json:"prompt"`
+			Queued []struct {
+				Reason string `json:"reason"`
+			} `json:"queued"`
+		} `json:"result"`
+		Error string `json:"error"`
+	}
+	decode(t, postJSON(t, s, h, "/api/review/suggest", map[string]any{"year": 2026}), &run)
+	if run.Result.Sent || run.Result.Prompt == nil || run.Result.Prompt.Rows == 0 || *requests != 0 {
+		t.Fatalf("preview = %+v, requests %d", run, *requests)
+	}
+	decode(t, postJSON(t, s, h, "/api/review/suggest", map[string]any{"year": 2026, "send": true}), &run)
+	if *requests != 1 || len(run.Result.Queued) != 1 || run.Result.Queued[0].Reason != "moved to savings" {
+		t.Fatalf("send = %+v, requests %d", run, *requests)
+	}
+	q := s.a.S.Queue()
+	if len(q) != 1 || q[0].By != "llm:fake" {
+		t.Fatalf("queue = %+v", q)
+	}
+	if r, _ := s.a.S.Record(target); r.Kind != "unknown" {
+		t.Fatal("suggestion applied without the person")
+	}
+}
+
+// A scanned PDF goes only to a model on this computer; the rows come back as
+// CSV for the person to import, checked against the statement's balances.
+func TestAPIScannedPDF(t *testing.T) {
+	s, h := setup(t)
+	scan := pdftest.Build([]pdftest.Page{{Image: pdftest.Sample(40, 50, 10), Encoding: pdftest.JPEG}}, pdftest.Options{})
+	reply := `{"institution":"Example Bank","currency":"EUR","opening_balance":"10.00","closing_balance":"7.50",
+		"rows":[{"page":1,"date":"2026-04-02","description":"EXAMPLE CAFE","amount":"-2.50"}]}`
+	fake, requests := fakeModel(t, reply, nil)
+	if err := s.a.SetModel(model.ModelSettings{Enabled: true, Provider: "ollama", Name: "fake-vision", Endpoint: fake.URL}); err != nil {
+		t.Fatal(err)
+	}
+	type extraction struct {
+		Sent    bool   `json:"sent"`
+		OK      bool   `json:"ok"`
+		CSV     string `json:"csv"`
+		CSVName string `json:"csv_name"`
+		Pages   int    `json:"pages"`
+	}
+	var res struct {
+		Result extraction `json:"result"`
+		Error  string     `json:"error"`
+	}
+	decode(t, do(h, multipartPost(t, s, "/api/import/scan", map[string]string{"action": "preview"}, map[string][]byte{"pdf:march.pdf": scan})), &res)
+	if res.Result.Sent || res.Result.Pages != 1 || *requests != 0 {
+		t.Fatalf("preview = %+v, requests %d", res, *requests)
+	}
+	decode(t, do(h, multipartPost(t, s, "/api/import/scan", map[string]string{"action": "send"}, map[string][]byte{"pdf:march.pdf": scan})), &res)
+	if *requests != 1 || !res.Result.OK || !strings.Contains(res.Result.CSV, "EXAMPLE CAFE,-2.50,EUR") || len(s.a.S.Files()) != 0 {
+		t.Fatalf("send = %+v, requests %d", res, *requests)
+	}
+	var imp struct {
+		OK bool `json:"ok"`
+	}
+	decode(t, postJSON(t, s, h, "/api/import/scan/rows", map[string]string{"name": res.Result.CSVName, "csv": res.Result.CSV}), &imp)
+	recs := s.a.S.Records()
+	if !imp.OK || len(recs) != 1 || recs[0].Profile != "extracted" || recs[0].Institution != "Example Bank" {
+		t.Fatalf("import rows: %+v, records %+v", imp, recs)
+	}
+}
