@@ -53,6 +53,30 @@
   </section>
 
   {#each summary.years as y (y.year)}
+    {#if y.accounts.length}
+      <section>
+        <h2>{y.year} accounts with balances <span class="muted small">average balance and the interest it earned</span></h2>
+        <Table unsorted ariaLabel={`${y.year} accounts with balances`}>
+          {#snippet header()}
+            <TableHeaderCell label="Account" />
+            <TableHeaderCell label="Period" />
+            <TableHeaderCell label="Average balance" numeric />
+            <TableHeaderCell label="Interest" numeric />
+            <TableHeaderCell label="Effective rate" numeric />
+          {/snippet}
+          {#each y.accounts as a (a.account)}
+            <tr>
+              <td>{a.account}</td>
+              <td class="nowrap">{a.from} to {a.to} <span class="muted small">({a.days} days)</span></td>
+              <td class="num">{money(a.average_balance)}</td>
+              <td class="num">{money(a.interest)}</td>
+              <td class="num">{a.effective_rate ?? "—"}</td>
+            </tr>
+          {/each}
+        </Table>
+        <p class="muted small">The effective rate is the interest received, divided by the average balance on the days the statements cover, for a year. It needs at least 30 days of balances and some interest.</p>
+      </section>
+    {/if}
     {#if y.institutions.length}
       <section>
         <h2>{y.year} by institution</h2>
@@ -91,6 +115,9 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+  }
+  .nowrap {
+    white-space: nowrap;
   }
   h2 {
     font-size: var(--font-size-md);

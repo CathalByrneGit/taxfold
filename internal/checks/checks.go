@@ -1,6 +1,7 @@
 // Package checks looks for signs that a tax year's records are incomplete:
-// statements that start late or stop early, months with no records, and
-// transfers between your own accounts where only one side was imported.
+// statements that start late or stop early, months with no records,
+// transfers between your own accounts where only one side was imported, and
+// printed balances that do not follow from the transactions.
 //
 // These are data checks, not tax rules. A finding is a prompt to look, never
 // a figure, and an account with too few records to judge is reported as not
@@ -32,7 +33,7 @@ const (
 // Finding is one thing worth a look.
 type Finding struct {
 	ID      string   `json:"id"`
-	Check   string   `json:"check"` // "coverage", "gap" or "transfer"
+	Check   string   `json:"check"` // "coverage", "gap", "transfer" or "balance"
 	Account string   `json:"account"`
 	Message string   `json:"message"`
 	Refs    []string `json:"refs"`
@@ -81,6 +82,7 @@ func Run(year int, asOf string, recs []model.Record) Result {
 		res.Findings = append(res.Findings, fs...)
 	}
 	res.Findings = append(res.Findings, checkTransfers(year, recs)...)
+	res.Findings = append(res.Findings, checkBalances(year, recs)...)
 	return res
 }
 

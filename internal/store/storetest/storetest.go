@@ -381,6 +381,18 @@ func Run(t *testing.T, open Opener) {
 		}
 	})
 
+	t.Run("Balances", func(t *testing.T) {
+		s, dir := fresh(t)
+		csv := "date,description,amount,currency,balance\n2026-01-02,Opening,100.00,EUR,100.00\n2026-01-03,Shop,-20.00,EUR,\n"
+		if _, err := s.Import("bal.csv", []byte(csv), ""); err != nil {
+			t.Fatal(err)
+		}
+		recs := reopen(t, s, dir).Records()
+		if len(recs) != 2 || recs[0].Balance == nil || recs[0].Balance.Minor != 10000 || recs[0].Balance.Currency != "EUR" || recs[1].Balance != nil {
+			t.Fatalf("balances = %+v / %+v", recs[0].Balance, recs[1].Balance)
+		}
+	})
+
 	t.Run("Inputs", func(t *testing.T) {
 		s, dir := fresh(t)
 		if got := s.Inputs(); got == nil || len(got) != 0 {

@@ -259,8 +259,9 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 		return err
 	}
 	rec, err := tx.PrepareContext(ctx, `INSERT INTO records
-		(id, file_hash, row, profile, institution, account, date, amount_minor, amount_currency, description, withheld_minor, withheld_currency, source_key)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		(id, file_hash, row, profile, institution, account, date, amount_minor, amount_currency, description, withheld_minor, withheld_currency, source_key,
+		 balance_minor, balance_currency)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -274,8 +275,13 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 		if err := validKind(r.Kind); err != nil {
 			return fmt.Errorf("record %s: %w", r.ID, err)
 		}
+		var balMinor any
+		balCur := ""
+		if r.Balance != nil {
+			balMinor, balCur = r.Balance.Minor, r.Balance.Currency
+		}
 		if _, err := rec.ExecContext(ctx, r.ID, f.Hash, r.Row, r.Profile, r.Institution, r.Account, r.Date,
-			r.Amount.Minor, r.Amount.Currency, r.Description, r.Withheld.Minor, r.Withheld.Currency, r.Key); err != nil {
+			r.Amount.Minor, r.Amount.Currency, r.Description, r.Withheld.Minor, r.Withheld.Currency, r.Key, balMinor, balCur); err != nil {
 			return fmt.Errorf("record %s: %w", r.ID, err)
 		}
 		v := r.Version
@@ -827,7 +833,7 @@ func loadFiles(ctx context.Context, q querier) ([]store.File, error) {
 func loadRecords(ctx context.Context, q querier) ([]model.Record, error) {
 	rows, err := q.QueryContext(ctx, `SELECT r.id, r.file_hash, r.row, r.profile, r.institution, r.account, r.date,
 			r.amount_minor, r.amount_currency, r.description, r.withheld_minor, r.withheld_currency,
-			v.kind, v.kind_by, v.version, r.source_key
+			v.kind, v.kind_by, v.version, r.source_key, r.balance_minor, r.balance_currency
 		FROM records r
 		JOIN record_versions v ON v.record_id = r.id
 			AND v.version = (SELECT MAX(version) FROM record_versions WHERE record_id = r.id)
@@ -839,11 +845,16 @@ func loadRecords(ctx context.Context, q querier) ([]model.Record, error) {
 	out := []model.Record{}
 	for rows.Next() {
 		var r model.Record
-		var kind string
+		var kind, balCur string
+		var bal sql.NullInt64
 		if err := rows.Scan(&r.ID, &r.FileHash, &r.Row, &r.Profile, &r.Institution, &r.Account, &r.Date,
 			&r.Amount.Minor, &r.Amount.Currency, &r.Description, &r.Withheld.Minor, &r.Withheld.Currency,
-			&kind, &r.KindBy, &r.Version, &r.Key); err != nil {
+			&kind, &r.KindBy, &r.Version, &r.Key, &bal, &balCur); err != nil {
 			return nil, err
+		}
+		if bal.Valid {
+			b := money.New(bal.Int64, balCur)
+			r.Balance = &b
 		}
 		r.Kind = model.Kind(kind)
 		out = append(out, r)

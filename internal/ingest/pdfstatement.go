@@ -58,10 +58,11 @@ func IsPDF(data []byte) bool {
 }
 
 type pdfTxn struct {
-	page   int
-	date   string
-	desc   string
-	amount money.Amount
+	page    int
+	date    string
+	desc    string
+	amount  money.Amount
+	balance money.Amount // the running total after this line, reconciled with the printed balances
 }
 
 // parsePDF reads a text PDF statement with a known layout.
@@ -106,8 +107,10 @@ func parsePDF(data []byte, profile string) (*Result, error) {
 	res := &Result{FileHash: hash, Profile: p.Name, Institution: p.Institution, Verified: p.Verified,
 		Records: []model.Record{}, Warnings: warnings}
 	for i, t := range txns {
+		bal := t.balance
 		res.Records = append(res.Records, model.Record{
-			ID: fmt.Sprintf("%s-%d", hash[:12], i+1), FileHash: hash, Row: i + 1, Profile: p.Name, Institution: p.Institution,
+			Balance: &bal,
+			ID:      fmt.Sprintf("%s-%d", hash[:12], i+1), FileHash: hash, Row: i + 1, Profile: p.Name, Institution: p.Institution,
 			Account: fmt.Sprintf("PDF p.%d", t.page), Date: t.date, Amount: t.amount, Description: t.desc,
 			Kind: model.KindUnknown, Withheld: money.New(0, t.amount.Currency), Version: 1,
 		})
@@ -260,7 +263,7 @@ func readPDFTable(pages []pdf.TextPage, lay *pdfLayout) ([]pdfTxn, []string, err
 				}
 				checks++
 			}
-			txns = append(txns, pdfTxn{page: page.Number, date: date, desc: text, amount: amt})
+			txns = append(txns, pdfTxn{page: page.Number, date: date, desc: text, amount: amt, balance: *running})
 		}
 	}
 	switch {

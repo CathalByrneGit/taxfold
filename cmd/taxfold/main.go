@@ -811,6 +811,19 @@ func cmdSummary(out io.Writer, a *app.App, c common) error {
 	}
 	tw.Flush()
 	for _, y := range s.Years {
+		if len(y.Accounts) > 0 {
+			fmt.Fprintf(out, "\n%d accounts with balances\n", y.Year)
+			tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', tabwriter.AlignRight)
+			fmt.Fprintln(tw, "ACCOUNT\tFROM\tTO\tAVERAGE BALANCE\tINTEREST\tEFFECTIVE RATE\t")
+			for _, a := range y.Accounts {
+				rate := a.EffectiveRate
+				if rate == "" {
+					rate = "-"
+				}
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t\n", a.Account, a.From, a.To, a.AverageBalance.Decimal(), a.Interest.Decimal(), rate)
+			}
+			tw.Flush()
+		}
 		if len(y.Institutions) == 0 {
 			continue
 		}

@@ -130,6 +130,7 @@
           <dt>Institution</dt><dd>{selected.institution}{selected.account ? ` · ${selected.account}` : ""}</dd>
           <dt>Kind</dt><dd>{selected.kind} <span class="muted small">({selected.kind_by || "rule"})</span></dd>
           {#if selected.withheld.Minor}<dt>Tax withheld</dt><dd>{money(selected.withheld)}</dd>{/if}
+          {#if selected.balance}<dt>Balance after</dt><dd>{money(selected.balance)}</dd>{/if}
           <dt>Source</dt><dd class="small">{selected.profile}, row {selected.row} of file {selected.file_hash.slice(0, 12)}</dd>
         </dl>
         <div class="change">

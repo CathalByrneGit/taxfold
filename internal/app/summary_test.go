@@ -69,3 +69,31 @@ func TestPlanValuesHoldingsWithPrices(t *testing.T) {
 		t.Fatalf("holding = %+v", h)
 	}
 }
+
+// An account with balances gets an average balance and an effective rate:
+// €10,000 all year and €100 interest is 1.00%.
+func TestEffectiveInterestRate(t *testing.T) {
+	a, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	csv := "date,description,amount,currency,institution,balance\n" +
+		"2026-01-01,Deposit,10000.00,EUR,Savings,10000.00\n" +
+		"2026-12-31,Interest payment,100.00,EUR,Savings,10100.00\n"
+	if _, err := a.Import("savings.csv", []byte(csv), ""); err != nil {
+		t.Fatal(err)
+	}
+	s, err := a.Summary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Years) != 1 || len(s.Years[0].Accounts) != 1 {
+		t.Fatalf("accounts = %+v", s.Years)
+	}
+	acc := s.Years[0].Accounts[0]
+	// 364 days at 10,000 and one at 10,100: average 10,000.27; 100 x 365 / sum = 1.00%.
+	if acc.Days != 365 || acc.EffectiveRate != "1.00%" || acc.Interest.Minor != 10000 || acc.AverageBalance.Minor != 1000027 {
+		t.Fatalf("account = %+v", acc)
+	}
+}

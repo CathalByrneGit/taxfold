@@ -129,6 +129,7 @@ export interface SummaryYear {
   losses: Amount;
   disposals: number;
   institutions: SummaryInst[];
+  accounts: { account: string; from: string; to: string; days: number; average_balance: Amount; interest: Amount; effective_rate?: string }[];
 }
 
 export interface Summary {
@@ -232,6 +233,7 @@ export interface TaxRecord {
   kind: string;
   kind_by: string;
   withheld: Amount;
+  balance?: Amount;
   version: number;
 }
 

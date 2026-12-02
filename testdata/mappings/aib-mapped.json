@@ -5,6 +5,7 @@
   "date": {"column": "posted transactions date", "formats": ["DD/MM/YYYY", "D/M/YYYY", "DD-MM-YYYY", "DD MMM YYYY"]},
   "amount": {"debit": "debit amount", "credit": "credit amount"},
   "currency": {"column": "posted currency", "default": "EUR"},
+  "balance": "balance",
   "description": ["description1", "description2", "description3"],
   "account": {"column": "posted account", "redact": true}
 }

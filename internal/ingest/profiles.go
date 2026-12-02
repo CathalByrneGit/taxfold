@@ -17,8 +17,9 @@ type draft struct {
 	Institution string // overrides the profile's institution when set
 	Amount      money.Amount
 	Withheld    money.Amount
-	Kind        model.Kind // optional: set only when the format states it unambiguously
-	Key         string     // optional: same transaction across overlapping exports
+	Balance     *money.Amount // the statement's balance after this row, if it shows one
+	Kind        model.Kind    // optional: set only when the format states it unambiguously
+	Key         string        // optional: same transaction across overlapping exports
 }
 
 // rowOut is what a mixed profile makes of one row: a cash record, a trade,
@@ -131,6 +132,19 @@ var (
 	iso = []string{"2006-01-02"}
 )
 
+// optionalBalance reads a balance column, or nil when it is missing or empty.
+func optionalBalance(r row, col, currency string) (*money.Amount, error) {
+	s := r.get(col)
+	if s == "" {
+		return nil, nil
+	}
+	a, err := parseAmount(s, currency)
+	if err != nil {
+		return nil, fmt.Errorf("balance: %w", err)
+	}
+	return &a, nil
+}
+
 // debitCredit combines separate debit and credit columns into one signed amount.
 func debitCredit(debit, credit, currency string) (money.Amount, error) {
 	d, err := optionalAmount(debit, currency)
@@ -193,7 +207,11 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			return &draft{Date: date, Amount: amt, Account: r.get("product"),
+			bal, err := optionalBalance(r, "balance", cur)
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Account: r.get("product"), Balance: bal,
 				Description: join(r.get("type"), r.get("description"))}, nil
 		},
 	})
@@ -259,7 +277,11 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			return &draft{Date: date, Amount: amt, Account: model.Redact(r.get("posted account")),
+			bal, err := optionalBalance(r, "balance", cur)
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Account: model.Redact(r.get("posted account")), Balance: bal,
 				Description: join(r.get("description1"), r.get("description2"), r.get("description3"))}, nil
 		},
 	})
@@ -278,7 +300,11 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			return &draft{Date: date, Amount: amt, Description: r.get("details")}, nil
+			bal, err := optionalBalance(r, "balance", "EUR")
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Description: r.get("details"), Balance: bal}, nil
 		},
 	})
 
@@ -296,7 +322,11 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			return &draft{Date: date, Amount: amt, Description: r.get("description")}, nil
+			bal, err := optionalBalance(r, "balance", "EUR")
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Description: r.get("description"), Balance: bal}, nil
 		},
 	})
 
@@ -304,7 +334,7 @@ func init() {
 	register(&Profile{
 		Name: "generic", Institution: "Other", Verified: true,
 		Headers: []string{"date", "description", "amount", "currency"},
-		Notes:   "taxfold template: date (YYYY-MM-DD), description, amount (signed), currency, optional institution.",
+		Notes:   "taxfold template: date (YYYY-MM-DD), description, amount (signed), currency, optional institution and balance (after the row).",
 		Record: func(r row) (*draft, error) {
 			amt, err := parseAmount(r.get("amount"), r.get("currency"))
 			if err != nil {
@@ -314,7 +344,11 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			return &draft{Date: date, Amount: amt, Account: r.get("institution"), Description: r.get("description")}, nil
+			bal, err := optionalBalance(r, "balance", r.get("currency"))
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Account: r.get("institution"), Description: r.get("description"), Balance: bal}, nil
 		},
 	})
 

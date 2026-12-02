@@ -31,8 +31,10 @@ type Mapping struct {
 	Currency    CurrencySpec `json:"currency"`
 	Description []string     `json:"description"` // joined with spaces, empty cells left out
 	Account     *AccountSpec `json:"account,omitempty"`
-	KeepIf      *Filter      `json:"keep_if,omitempty"` // rows that fail are skipped
-	Kinds       []KindRule   `json:"kinds,omitempty"`   // first match wins
+	// Balance, if set, is the column with the account balance after each row.
+	Balance string     `json:"balance,omitempty"`
+	KeepIf  *Filter    `json:"keep_if,omitempty"` // rows that fail are skipped
+	Kinds   []KindRule `json:"kinds,omitempty"`   // first match wins
 }
 
 // DateSpec says where the date is and how it is written.
@@ -189,6 +191,7 @@ func (m *Mapping) normalise() error {
 			return fmt.Errorf("description: empty column name")
 		}
 	}
+	m.Balance = lower(m.Balance)
 	if m.Account != nil {
 		if m.Account.Column = lower(m.Account.Column); m.Account.Column == "" {
 			return fmt.Errorf("account.column is required when account is given")
@@ -238,7 +241,7 @@ func goLayout(f string) (string, error) {
 
 // Columns lists every column the mapping reads, required or optional.
 func (m *Mapping) Columns() []string {
-	cols := append([]string{m.Date.Column, m.Amount.Column, m.Amount.Debit, m.Amount.Credit, m.Amount.Fee, m.Currency.Column}, m.Description...)
+	cols := append([]string{m.Date.Column, m.Amount.Column, m.Amount.Debit, m.Amount.Credit, m.Amount.Fee, m.Currency.Column, m.Balance}, m.Description...)
 	if m.Account != nil {
 		cols = append(cols, m.Account.Column)
 	}
@@ -321,6 +324,11 @@ func (m *Mapping) Profile() *Profile {
 				parts[i] = r.get(c)
 			}
 			d := &draft{Date: date, Amount: amt, Description: join(parts...)}
+			if m.Balance != "" {
+				if d.Balance, err = optionalBalance(r, m.Balance, cur); err != nil {
+					return nil, err
+				}
+			}
 			if m.Account != nil {
 				d.Account = r.get(m.Account.Column)
 				if m.Account.Redact && d.Account != "" {

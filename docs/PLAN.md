@@ -87,9 +87,10 @@ Open items first, then what is done (for the record).
    the old classic-page screenshots in `docs/screenshots/` once PR #3 is merged.
 2. **2027 rates**: USC bands and PRSI for 2027 once Revenue and the DSP
    publish them (2027 is flagged until then); check the rest of the 2027 table.
-3. **Account balances**: keep a statement's running balance at import
-   (`Record.Balance`, profiles, a migration). Unlocks running-balance gap
-   checks and an effective interest rate per account.
+3. **Account balances**: done 2026-12-02 (`Record.Balance`, migration 0008;
+   AIB, BOI CSV and PDF, Revolut, PTSB, generic, mappings). Checks compare
+   balances within and between statements; Year by year shows average
+   balance and effective interest rate per account.
 4. **Verify bank profiles** against real exports (shape only) and flip
    `Verified`: AIB, PTSB, bunq, Raisin, Revolut current account.
 5. **ETFs from ISINs**: recognise funds automatically (exit tax, not CGT) from

@@ -107,11 +107,20 @@ transactions; taxfold does not need it.
 ## Templates
 
 Cash (`generic`): one row per payment, signed amount (money in positive).
+`institution` and `balance` (the account balance after the row) are optional.
 
 ```csv
-date,description,amount,currency,institution
-2026-03-31,Interest payment,12.40,EUR,Example Bank
+date,description,amount,currency,institution,balance
+2026-03-31,Interest payment,12.40,EUR,Example Bank,1012.40
 ```
+
+**Balances.** Where a statement shows the balance after each row (AIB, Bank
+of Ireland CSV and PDF, Revolut, PTSB, the template above, or a mapping's
+`balance` column), taxfold keeps it. The Checks page then compares each
+balance with the one before plus the transaction, and the last balance of
+one statement with the first of the next: a difference means a transaction
+or a statement is missing. Year by year shows each such account's average
+balance and the effective interest rate it paid.
 
 Trades (`trades`): one row per buy or sell of shares, crypto, funds or ETFs,
 totals in EUR. `class` and `isin` are optional.
@@ -192,6 +201,7 @@ cash format written as a mapping.
 | `amount.negate` | no | `true` if the export shows money out as positive |
 | `currency.column`, `currency.default` | at least one | The column wins when filled; otherwise the default (an ISO code such as `EUR`) |
 | `description` | yes | Columns joined with spaces, empty cells left out |
+| `balance` | no | Column with the account balance after each row (for balance checks and interest rates) |
 | `account.column`, `account.redact` | no | Kept as the account; `redact` keeps only the last four characters (use it for IBANs) |
 | `keep_if.column`, `keep_if.equals` | no | Only rows whose column equals one of the values (ignoring case) are kept, e.g. completed payments |
 | `kinds` | no | `[{column, contains, kind}]`: set a kind when a column contains a word, first match wins. Use only where the export says so plainly |

@@ -167,7 +167,7 @@ func parse(data []byte, header []string, rows [][]string, p *Profile, errs *[]Ro
 		rec := model.Record{
 			ID: id, FileHash: hash, Row: rowNo, Profile: p.Name, Institution: firstNonEmpty(d.Institution, p.Institution),
 			Account: d.Account, Date: d.Date, Amount: d.Amount, Description: d.Description,
-			Kind: model.KindUnknown, Withheld: d.Withheld, Version: 1, Key: d.Key,
+			Kind: model.KindUnknown, Withheld: d.Withheld, Version: 1, Key: d.Key, Balance: d.Balance,
 		}
 		if rec.Withheld.Currency == "" {
 			rec.Withheld = money.New(0, rec.Amount.Currency)

@@ -68,7 +68,10 @@ type Record struct {
 	Kind        Kind         `json:"kind"`
 	KindBy      string       `json:"kind_by"`  // "rule:<id>", "user", or "profile"
 	Withheld    money.Amount `json:"withheld"` // tax already deducted (e.g. DWT), if known
-	Version     int          `json:"version"`
+	// Balance is the account balance the statement shows after this
+	// transaction, when it gives one.
+	Balance *money.Amount `json:"balance,omitempty"`
+	Version int           `json:"version"`
 	// Key identifies the same transaction across overlapping exports, when
 	// the source gives one (e.g. an exact timestamp). Empty if not.
 	Key string `json:"key,omitempty"`
