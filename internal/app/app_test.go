@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/CathalByrneGit/taxfold/internal/model"
@@ -61,5 +62,29 @@ func TestDividendWithholdingSetting(t *testing.T) {
 	}
 	if err := a.SetDividendWithholding("Revolut", "ZZ"); err == nil {
 		t.Error("a country without a treaty rate must be refused")
+	}
+}
+
+// Explain's lists are [] even when a figure has no records or trades.
+func TestExplainListsNeverNull(t *testing.T) {
+	a, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if _, err := a.Import("c.csv", []byte("date,description,amount,currency\n2026-03-31,Interest payment,12.50,EUR\n"), ""); err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Report(2026)
+	if err != nil || len(res.Figures) == 0 {
+		t.Fatal(err)
+	}
+	ex, err := a.Explain(2026, res.Figures[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(ex)
+	if strings.Contains(string(b), "null") {
+		t.Fatalf("explanation has null lists: %s", b)
 	}
 }

@@ -176,7 +176,14 @@ func (a *App) Explain(year int, id string) (*Explanation, error) {
 		}
 		return nil, fmt.Errorf("no figure %q in %d (have: %s)", id, year, strings.Join(ids, ", "))
 	}
-	ex := &Explanation{Figure: f}
+	// Lists are [], never null (AGENTS.md #9).
+	ex := &Explanation{Figure: f, Records: []model.Record{}, Trades: []model.Trade{}, Rules: []ie.Value{}, Files: []store.File{}}
+	if ex.Figure.Sources == nil {
+		ex.Figure.Sources = []string{}
+	}
+	if ex.Figure.Rules == nil {
+		ex.Figure.Rules = []string{}
+	}
 	want := map[string]bool{}
 	for _, s := range f.Sources {
 		want[s] = true
