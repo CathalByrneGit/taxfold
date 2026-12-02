@@ -4,7 +4,7 @@
 {{if .Error}}<div class="callout bad"><span>{{.Error}}{{if contains .Error "no format matches"}} <a href="/formats">Describe this file's format</a>{{end}}</span></div>{{end}}
 <section class="section">
 <form method="post" action="/import" enctype="multipart/form-data">
-  <div class="form-row"><label>Statement files (CSV, or a Bank of Ireland PDF)</label><input type="file" name="files" accept=".csv,text/csv,.pdf,application/pdf" multiple required></div>
+  <div class="form-row"><label>Statement files (CSV, Excel .xlsx, or a Bank of Ireland PDF)</label><input type="file" name="files" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.pdf,application/pdf" multiple required></div>
   <div class="form-row"><label>Format</label><select name="profile"><option value="">Detect automatically</option>{{range .Data.Profiles}}<option value="{{.Name}}">{{.Name}} ({{.Institution}})</option>{{end}}</select></div>
   <div style="margin-top:12px"><button class="btn primary">Import</button> <span class="small muted">Files stay on this computer. Importing the same file twice changes nothing.</span></div>
 </form>

@@ -56,6 +56,8 @@ func optionalAmount(s, currency string) (money.Amount, error) {
 // parseDate tries each layout and returns the canonical YYYY-MM-DD form.
 func parseDate(s string, layouts ...string) (string, error) {
 	s = strings.TrimSpace(s)
+	// ISO dates (as Excel cells are read) cannot be misread, so every format accepts them.
+	layouts = append(layouts[:len(layouts):len(layouts)], "2006-01-02")
 	for _, l := range layouts {
 		if t, err := time.Parse(l, s); err == nil {
 			return t.Format("2006-01-02"), nil

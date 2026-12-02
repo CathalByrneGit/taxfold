@@ -189,8 +189,15 @@ needs no model: import it (Bank of Ireland is read directly).
 
 ## Parsing rules
 
+- CSV and Excel `.xlsx` are read the same way: the first sheet with a header
+  row and data is used. Excel cells formatted as dates are read as dates (so
+  day and month cannot swap), and numbers as stored (a display format that
+  hides decimals does not lose them). Old `.xls` files must be saved as `.xlsx`
+  or CSV first.
+- Files that are not UTF-8 are read as Windows-1252, as some Irish banks
+  export, and the import says so.
 - Delimiter is detected (`,`, `;` or tab). A UTF-8 BOM is ignored.
 - Amounts accept `1,234.56`, `1.234,56`, `3,50`, `€12.00` and `(12.00)`.
-- Dates accept `YYYY-MM-DD` and `DD/MM/YYYY`; a trailing time is ignored.
+- Dates accept `YYYY-MM-DD` everywhere and `DD/MM/YYYY` where the bank uses it; a trailing time is ignored.
 - Built-in formats redact account numbers to their last four characters on
   import; a mapping does so when its account has `"redact": true`.

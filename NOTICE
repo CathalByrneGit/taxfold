@@ -5,6 +5,13 @@ taxfold organises personal tax records and compiles what to file. It is not
 tax advice.
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+It uses github.com/xuri/excelize/v2 (Copyright The excelize Authors, BSD
+3-Clause License) to read Excel workbooks, and golang.org/x/text (BSD 3-Clause)
+to read Windows-1252 text. excelize brings in golang.org/x/crypto and
+golang.org/x/net (BSD 3-Clause), github.com/richardlehane/mscfb and
+github.com/richardlehane/msoleps (Apache License 2.0), github.com/tiendc/go-deepcopy
+(MIT), github.com/xuri/efp and github.com/xuri/nfp (BSD 3-Clause).
+
 It uses github.com/ledongthuc/pdf (Copyright The Go Authors, BSD 3-Clause
 License, derived from rsc.io/pdf) to read text from PDF statements.
 

@@ -80,7 +80,7 @@ mapping twins.
 1. Verify each bank profile against a real export (shape only) and flip `Verified`.
 2. Apply the 4-week rule instead of only flagging it; same-day matching.
 3. Foreign tax credit per dividend (treaty rate table); USC and PRSI estimates.
-5. XLSX ingest (stdlib `archive/zip` + `encoding/xml`). Text PDFs: Bank of Ireland
+5. XLSX ingest: done with excelize (dates and numbers read as stored). Text PDFs: Bank of Ireland
    statements are done (`boi-pdf`, via the approved `ledongthuc/pdf`); next the
    Revolut trading statement PDF (commissions, ISINs) and Employment Detail Summary.
 6. FX conversion with cached ECB reference rates recorded as evidence.

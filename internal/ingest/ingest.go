@@ -44,7 +44,7 @@ func Parse(data []byte, profile string, extra ...*Profile) (*Result, error) {
 	if IsPDF(data) {
 		return parsePDF(data, profile)
 	}
-	header, rows, err := readCSV(data)
+	header, rows, notes, err := readTable(data)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +63,11 @@ func Parse(data []byte, profile string, extra ...*Profile) (*Result, error) {
 		return nil, fmt.Errorf("no format matches columns %v; use --profile, the generic template, or describe the file with a mapping (see docs/formats.md)", header)
 	}
 
-	return parse(data, header, rows, p, nil)
+	res, err := parse(data, header, rows, p, nil)
+	if res != nil {
+		res.Warnings = append(notes, res.Warnings...)
+	}
+	return res, err
 }
 
 // RowError is a row a profile could not read.
@@ -78,7 +82,7 @@ const maxRowErrors = 50
 // Try reads a file with one profile, collecting bad rows instead of stopping
 // at the first, so a new mapping can be checked before it is saved.
 func Try(data []byte, p *Profile) (*Result, []RowError, error) {
-	header, rows, err := readCSV(data)
+	header, rows, notes, err := readTable(data)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -87,6 +91,9 @@ func Try(data []byte, p *Profile) (*Result, []RowError, error) {
 	}
 	errs := []RowError{}
 	res, err := parse(data, header, rows, p, &errs)
+	if res != nil {
+		res.Warnings = append(notes, res.Warnings...)
+	}
 	return res, errs, err
 }
 

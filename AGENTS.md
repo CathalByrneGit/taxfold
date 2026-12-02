@@ -25,12 +25,19 @@ add a rule here in the same change that fixes it.
 
 - Go version: `go.mod` is the authority (currently Go 1.24). Check unfamiliar
   syntax against the installed toolchain before calling it an error.
-- Pure Go, standard library plus **two approved modules**:
+- Pure Go, standard library plus **three approved modules** (the user asked on
+  2026-12-02 to use existing modules where they clearly beat hand-written code,
+  without redoing finished work):
   - `modernc.org/sqlite` (approved 2026-12-01, pinned to v1.45.0, the newest
     release whose `go.mod` still says Go 1.24; v1.46+ needs Go 1.25+).
   - `github.com/ledongthuc/pdf` (BSD-3, no dependencies, Go 1.24; approved
     2026-12-02) for text PDFs, used only through `internal/pdf/text.go`, which
     turns its panics into errors and reads each page in isolation.
+  - `github.com/xuri/excelize/v2` (BSD-3; pinned to v2.10.1, the newest whose
+    `go.mod` says Go 1.24; v2.11+ needs Go 1.25+) for .xlsx, used only in
+    `internal/ingest/table.go`. It brings `golang.org/x/text` (used for
+    Windows-1252 CSVs), `x/crypto`, `x/net`, `richardlehane/mscfb` and
+    `msoleps` (Apache-2.0), `tiendc/go-deepcopy` (MIT), `xuri/efp`, `xuri/nfp`.
   `CGO_ENABLED=0` must always
   build. Adding any other module needs the user's approval and a note here.
   Before bumping a module, check its `go` directive does not raise ours:
@@ -205,7 +212,8 @@ to every later storage change:
 | Need | Module | Licence | Replaces |
 |---|---|---|---|
 | Storage (added) | `modernc.org/sqlite` | BSD-3 | JSON store |
-| Excel import | `github.com/xuri/excelize/v2` | BSD-3 | hand-rolled zip/xml reader |
+| Excel import (added) | `github.com/xuri/excelize/v2` | BSD-3 | hand-rolled zip/xml reader (planned, not built) |
+| MCP (declined) | `github.com/modelcontextprotocol/go-sdk` | MIT | `internal/mcp`, already built and tested: not worth redoing |
 | PDF text (added) | `github.com/ledongthuc/pdf` | BSD-3 | nothing (text PDFs were refused) |
 | Web UI (later) | Svelte + kit-ui (as docbank/Kishtin) | Apache-2.0 | html/template pages |
 

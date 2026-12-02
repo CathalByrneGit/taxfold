@@ -354,14 +354,14 @@ func Signature(header []string) string {
 
 // Header reads only the header row of a file, lower-cased.
 func Header(data []byte) ([]string, error) {
-	h, _, err := readCSV(data)
+	h, _, _, err := readTable(data)
 	return h, err
 }
 
 // Sample returns a file's header (lower-cased) and up to n data rows, for
 // showing a file's shape without reading it with any profile.
 func Sample(data []byte, n int) ([]string, [][]string, error) {
-	h, rows, err := readCSV(data)
+	h, rows, _, err := readTable(data)
 	if err != nil {
 		return nil, nil, err
 	}
