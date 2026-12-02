@@ -94,8 +94,9 @@ mapping twins.
    the export and Revenue's crypto manual (Part 02-01-03) is silent on staking,
    so they enter the pool at zero cost and are flagged. Still to do: a way to
    set a value on imported rewards (and on spin-off shares such as GEHC, with
-   the parent's cost apportioned under s584), token migrations (MATIC to POL),
-   and income treatment once Revenue states one.
+   the parent's cost apportioned under s584), and income treatment once Revenue
+   states one. Token migrations and ticker changes: done (`rename` side in the
+   trades template).
 7. Form 11 scope: rental income, self-employment, preliminary tax.
 8. AI and analytics: see the next section. A1 (`taxfold mcp`), A2 (mappings)
    A3 (model-suggested mappings), A4 (scanned PDFs), A5 (kind suggestions) and

@@ -387,7 +387,8 @@ func Run(t *testing.T, open Opener) {
 			t.Fatal(err)
 		}
 		tr := reopen(t, s, dir).Trades()
-		if len(tr) != 2 || tr[1].Side != model.Split || tr[1].Qty != 3*model.QtyScale || tr[1].Total.Minor != 0 {
+		if len(tr) != 3 || tr[1].Side != model.Split || tr[1].Qty != 3*model.QtyScale || tr[1].Total.Minor != 0 ||
+			tr[2].Side != model.Rename || tr[2].Asset != "NEWT" || tr[2].From != "SPLT" || tr[2].Qty != 0 {
 			t.Fatalf("trades = %+v", tr)
 		}
 	})
@@ -556,4 +557,4 @@ func Run(t *testing.T, open Opener) {
 }
 
 // splitTemplate is a trades-template file with a split, for store tests.
-const splitTemplate = "date,asset,side,quantity,total_eur\n2026-01-02,SPLT,buy,1,10.00\n2026-02-02,SPLT,split,3,\n"
+const splitTemplate = "date,asset,side,quantity,total_eur,from\n2026-01-02,SPLT,buy,1,10.00,\n2026-02-02,SPLT,split,3,,\n2026-03-02,NEWT,rename,,,splt\n"

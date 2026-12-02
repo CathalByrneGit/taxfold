@@ -283,8 +283,8 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 		}
 	}
 	tr, err := tx.PrepareContext(ctx, `INSERT INTO trades
-		(id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin, source_key)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		(id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin, source_key, from_asset)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -299,7 +299,7 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 			}
 		}
 		if _, err := tr.ExecContext(ctx, t.ID, f.Hash, t.Row, t.Date, t.Asset, string(t.Side), t.Qty,
-			t.Total.Minor, t.Total.Currency, string(t.Class), t.ISIN, t.Key); err != nil {
+			t.Total.Minor, t.Total.Currency, string(t.Class), t.ISIN, t.Key, t.From); err != nil {
 			return fmt.Errorf("trade %s: %w", t.ID, err)
 		}
 	}
@@ -779,7 +779,7 @@ func loadRecords(ctx context.Context, q querier) ([]model.Record, error) {
 }
 
 func loadTrades(ctx context.Context, q querier) ([]model.Trade, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin, source_key
+	rows, err := q.QueryContext(ctx, `SELECT id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin, source_key, from_asset
 		FROM trades ORDER BY date, id`)
 	if err != nil {
 		return nil, err
@@ -791,7 +791,7 @@ func loadTrades(ctx context.Context, q querier) ([]model.Trade, error) {
 		var side, class string
 		var total money.Amount
 		if err := rows.Scan(&t.ID, &t.FileHash, &t.Row, &t.Date, &t.Asset, &side, &t.Qty,
-			&total.Minor, &total.Currency, &class, &t.ISIN, &t.Key); err != nil {
+			&total.Minor, &total.Currency, &class, &t.ISIN, &t.Key, &t.From); err != nil {
 			return nil, err
 		}
 		t.Side, t.Class, t.Total = model.Side(side), model.AssetClass(class), total

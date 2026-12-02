@@ -87,7 +87,8 @@ as stocks.
   gain or loss, as for a move to your own wallet, and is flagged: paying
   someone in crypto is a disposal, so enter that as a sale. **Receive** is
   flagged and not added, because it is often your own coins coming back.
-- **Token migrations** (such as MATIC to POL) have no row; enter them yourself.
+- **Token migrations** (such as MATIC to POL) have no row: add a `rename` row
+  with the trades template (see below).
 
 The annual "Costs and Charges Report" PDF is a regulatory summary with no
 transactions; taxfold does not need it.
@@ -114,6 +115,16 @@ date,asset,side,quantity,total_eur,class,isin
 - `side` can also be `split`: `quantity` is then the change in shares held
   (negative for a consolidation) and `total_eur` is left empty; the cost of
   the holding does not change.
+- `side` can also be `rename`, for a ticker change or a token migration
+  (MATIC to POL): put the new name in `asset` and the old one in an extra
+  `from` column. The whole holding moves with its cost and purchase dates.
+  Leave `quantity` empty to keep the quantity, or give the new quantity for a
+  swap that is not one for one.
+
+  ```csv
+  date,asset,side,quantity,total_eur,class,from
+  2024-09-04,POL,rename,,,crypto,MATIC
+  ```
 - `class` is `share` (default), `crypto`, or `fund` (also `etf`, `ucits`).
   Funds and ETFs are taxed under the exit-tax regime, not CGT.
 - `isin` matters for funds: its first two letters say where the fund is based.

@@ -342,23 +342,32 @@ func init() {
 	register(&Profile{
 		Name: "trades", Institution: "Trades", Verified: true,
 		Headers: []string{"date", "asset", "side", "quantity", "total_eur"},
-		Notes:   "taxfold template: date, asset, side (buy|sell|split; a split's quantity is the signed change, total_eur empty), quantity, total_eur (paid incl. fees for buys, received net of fees for sells); optional class (share|crypto|fund) and isin.",
+		Notes: "taxfold template: date, asset, side (buy|sell|split|rename; a split's quantity is the signed change, total_eur empty; a rename moves the holding " +
+			"named in the from column to asset, with its cost, and quantity is the new quantity or empty to keep it), quantity, total_eur (paid incl. fees for buys, " +
+			"received net of fees for sells); optional class (share|crypto|fund), isin and from.",
 		Trade: func(r row) (*model.Trade, error) {
 			date, err := parseDate(r.get("date"), append(iso, dmy...)...)
 			if err != nil {
 				return nil, err
 			}
 			side := model.Side(strings.ToLower(r.get("side")))
-			if side != model.Buy && side != model.Sell && side != model.Split {
-				return nil, fmt.Errorf("side must be buy, sell or split, got %q", r.get("side"))
+			if side != model.Buy && side != model.Sell && side != model.Split && side != model.Rename {
+				return nil, fmt.Errorf("side must be buy, sell, split or rename, got %q", r.get("side"))
+			}
+			from := strings.ToUpper(strings.TrimSpace(r.get("from")))
+			if side == model.Rename && from == "" {
+				return nil, fmt.Errorf("a rename needs the old name in the from column")
 			}
 			var qty int64
-			if side == model.Split {
+			switch {
+			case side == model.Rename && strings.TrimSpace(r.get("quantity")) == "":
+				// keep the quantity held
+			case side == model.Split:
 				// a split's quantity is the signed change in shares held
 				if qty, err = signedQty(r.get("quantity")); err == nil && qty == 0 {
 					err = fmt.Errorf("a split needs a non-zero quantity change")
 				}
-			} else {
+			default:
 				qty, err = parseQty(r.get("quantity"))
 			}
 			if err != nil {
@@ -368,7 +377,7 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			if side != model.Split && strings.TrimSpace(r.get("total_eur")) == "" {
+			if (side == model.Buy || side == model.Sell) && strings.TrimSpace(r.get("total_eur")) == "" {
 				return nil, fmt.Errorf("total_eur is required for a %s", side)
 			}
 			if total.Minor < 0 {
@@ -379,7 +388,7 @@ func init() {
 				return nil, err
 			}
 			return &model.Trade{Date: date, Asset: strings.ToUpper(r.get("asset")), Side: side, Qty: qty, Total: total,
-				Class: class, ISIN: strings.ToUpper(r.get("isin"))}, nil
+				Class: class, ISIN: strings.ToUpper(r.get("isin")), From: from}, nil
 		},
 	})
 }

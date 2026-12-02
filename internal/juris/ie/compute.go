@@ -385,6 +385,28 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 				rewards = append(rewards, t)
 			}
 			continue
+		case model.Rename:
+			// s584: the holding continues under the new name with its cost and
+			// dates; only the quantity may change (e.g. a 1:1 token swap keeps it).
+			var held int64
+			for _, l := range pools[t.From] {
+				held += l.qty
+			}
+			if t.From == "" || t.From == t.Asset || held == 0 {
+				res.Flags = append(res.Flags, Flag{ID: "cgt.rename." + t.ID,
+					Message: fmt.Sprintf("%s renamed to %s on %s, but taxfold has no %s holding then. Import the earlier buys.", t.From, t.Asset, t.Date, t.From),
+					Refs:    []string{t.ID}})
+				continue
+			}
+			moved := pools[t.From]
+			if t.Qty > 0 && t.Qty != held {
+				moved = rescale(moved, held, t.Qty, func(l *lot) *int64 { return &l.qty })
+			}
+			merged := append(pools[t.Asset], moved...)
+			sort.SliceStable(merged, func(i, j int) bool { return merged[i].date < merged[j].date })
+			pools[t.Asset] = merged
+			delete(pools, t.From)
+			continue
 		case model.Close:
 			// The whole holding goes for the cash received.
 			var held int64

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/CathalByrneGit/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/money"
 )
 
 // TCA 1997 s584: a reorganisation (split or consolidation) is not a
@@ -138,5 +139,44 @@ func TestCryptoRewardsAndMoves(t *testing.T) {
 		if f.ID == "cgt.action.m" && !strings.Contains(f.Message, "sent out of") {
 			t.Fatalf("crypto move message = %s", f.Message)
 		}
+	}
+}
+
+// A rename (ticker change or token migration) moves the holding with its
+// cost and dates; a quantity, if given, rescales it.
+func TestRename(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		newQty int64
+		sell   int64
+		cost   int64
+	}{
+		{"1:1 keeps quantity", 0, 3 * q, 3000},
+		{"1:10 swap", 30 * q, 15 * q, 1500},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			trades := []model.Trade{
+				trade("b1", "2024-01-01", "OLDT", model.Buy, 1*q, 1000),
+				trade("b2", "2024-02-01", "OLDT", model.Buy, 2*q, 2000),
+				trade("n", "2024-12-01", "NEWT", model.Buy, 1*q, 5000), // bought after b1, b2: matched after them
+				{ID: "r", Date: "2025-09-01", Asset: "NEWT", Side: model.Rename, Qty: c.newQty, From: "OLDT", Total: money.New(0, "EUR")},
+				trade("s", "2026-05-01", "NEWT", model.Sell, c.sell, 9000),
+				trade("o", "2026-06-01", "OLDT", model.Sell, 1*q, 100), // nothing left under the old name
+			}
+			res, err := Compute(2026, nil, trades, model.DefaultSettings())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d := disposal(t, res, "s"); d.Cost.Minor != c.cost || d.Lots[0] != "b1" {
+				t.Fatalf("sale = %+v flags %+v", d, res.Flags)
+			}
+			if !hasFlag(res, "cgt.unmatched.o") || hasFlag(res, "cgt.rename.r") {
+				t.Fatalf("flags = %+v", res.Flags)
+			}
+		})
+	}
+	res, err := Compute(2026, nil, []model.Trade{{ID: "r", Date: "2026-01-01", Asset: "B", From: "A", Side: model.Rename, Total: money.New(0, "EUR")}}, model.DefaultSettings())
+	if err != nil || !hasFlag(res, "cgt.rename.r") {
+		t.Fatalf("rename of nothing: %v %+v", err, res)
 	}
 }

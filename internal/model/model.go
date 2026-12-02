@@ -100,11 +100,16 @@ const (
 	// or "learn" rewards). Total is its value if the export gave one, else 0;
 	// the computation flags rewards because their tax treatment is unclear.
 	Reward Side = "reward"
+	// Rename moves the whole holding of From to Asset with its cost and
+	// dates (a ticker change, or a token migration such as MATIC to POL:
+	// a reorganisation, TCA 1997 s584). Qty is the new quantity, or 0 to keep
+	// the quantity held.
+	Rename Side = "rename"
 )
 
 // ValidSide reports whether s is a known trade side.
 func ValidSide(s Side) bool {
-	return s == Buy || s == Sell || s == Split || s == Action || s == Close || s == Reward
+	return s == Buy || s == Sell || s == Split || s == Action || s == Close || s == Reward || s == Rename
 }
 
 // QtyScale is the fixed-point scale for asset quantities (8 decimals, enough for BTC).
@@ -122,7 +127,8 @@ type Trade struct {
 	Total    money.Amount `json:"total"`           // EUR paid (buy, incl. fees) or received (sell, net of fees)
 	Class    AssetClass   `json:"class,omitempty"` // empty means share
 	ISIN     string       `json:"isin,omitempty"`
-	Key      string       `json:"key,omitempty"` // as Record.Key
+	Key      string       `json:"key,omitempty"`  // as Record.Key
+	From     string       `json:"from,omitempty"` // Rename only: the asset the holding moves from
 }
 
 // AssetClass decides which tax regime a trade falls under.
