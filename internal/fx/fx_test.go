@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -62,6 +63,32 @@ func TestRate(t *testing.T) {
 		if _, err := Parse([]byte(bad)); err == nil {
 			t.Errorf("Parse(%q): want an error", bad)
 		}
+	}
+}
+
+// The ECB Data Portal's CSV (long format), as fetched from
+// data-api.ecb.europa.eu/service/data/EXR/D.USD+GBP.EUR.SP00.A?format=csvdata.
+func TestPortalCSV(t *testing.T) {
+	csv := "\ufeffKEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE,OBS_STATUS,TITLE\n" +
+		"EXR.D.GBP.EUR.SP00.A,D,GBP,EUR,SP00,A,2026-01-02,0.8500,A,\"Pound sterling/Euro, 2.15 pm\"\n" +
+		"EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-01-02,1.1500,A,US dollar/Euro\n" +
+		"EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-01-05,1.1600,A,US dollar/Euro\n" +
+		"EXR.M.USD.EUR.SP00.A,M,USD,EUR,SP00,A,2026-01-01,9.9999,A,monthly: ignored\n"
+	tab, err := Parse([]byte(csv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tab.First != "2026-01-02" || tab.Last != "2026-01-05" || strings.Join(tab.Currencies(), ",") != "GBP,USD" {
+		t.Fatalf("table %+v %v", tab, tab.Currencies())
+	}
+	if r, on, err := tab.Rate("USD", "2026-01-04"); err != nil || r != "1.1500" || on != "2026-01-02" {
+		t.Fatalf("USD = %s on %s, %v", r, on, err)
+	}
+	if _, _, err := tab.Rate("GBP", "2026-01-05"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Parse([]byte("KEY,FREQ,CURRENCY,CURRENCY_DENOM,TIME_PERIOD,OBS_VALUE\nX,M,USD,EUR,2026-01,1\n")); err == nil {
+		t.Fatal("a file with no daily rates must be refused")
 	}
 }
 

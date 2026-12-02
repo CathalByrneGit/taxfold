@@ -29,8 +29,12 @@ type FXStatus struct {
 	// NonEUR counts trades whose totals are not in euro and need a rate.
 	NonEUR int `json:"non_eur_trades"`
 	// Missing counts those trades with no rate in the file.
-	Missing int    `json:"missing_rates"`
-	URL     string `json:"url"` // what `fx update` fetches
+	Missing int `json:"missing_rates"`
+	// NonEURPayments and MissingPayments count cash records the same way.
+	NonEURPayments  int      `json:"non_eur_payments"`
+	MissingPayments int      `json:"missing_payment_rates"`
+	Currencies      []string `json:"currencies"` // in the rates file
+	URL             string   `json:"url"`        // what `fx update` fetches
 }
 
 var fxCache struct {
@@ -59,6 +63,19 @@ func (a *App) FXStatus() FXStatus {
 		if _, _, err := tab.Rate(t.Total.Currency, t.Date); err != nil {
 			st.Missing++
 		}
+	}
+	for _, r := range a.S.Records() {
+		if r.Amount.Currency == "EUR" || r.Amount.Currency == "" {
+			continue
+		}
+		st.NonEURPayments++
+		if _, _, err := tab.Rate(r.Amount.Currency, r.Date); err != nil {
+			st.MissingPayments++
+		}
+	}
+	st.Currencies = []string{}
+	if tab != nil {
+		st.Currencies = tab.Currencies()
 	}
 	return st
 }
@@ -166,4 +183,47 @@ func (a *App) toEUR(trades []model.Trade) ([]model.Trade, []ie.Flag, *ie.Value, 
 		Label:  fmt.Sprintf("Trades not in euro converted at the ECB reference rate for the day, or the last day before it with one (rates file %s, %s to %s)", set.SHA256[:12], set.First, set.Last),
 		Source: fx.Page}
 	return out, flags, v, nil
+}
+
+// recordsToEUR converts payments not in euro (and any tax withheld on them)
+// at the ECB rate for their date. Payments with no rate are left as they
+// are; the computation flags them. It returns the rule line for the rate
+// file when any payment was converted.
+func (a *App) recordsToEUR(recs []model.Record) ([]model.Record, *ie.Value, error) {
+	tab, err := a.fxTable()
+	if err != nil || tab == nil {
+		return recs, nil, err
+	}
+	out := make([]model.Record, len(recs))
+	copy(out, recs)
+	n := 0
+	for i, r := range out {
+		if r.Amount.Currency == "EUR" || r.Amount.Currency == "" {
+			continue
+		}
+		rate, _, err := tab.Rate(r.Amount.Currency, r.Date)
+		if err != nil {
+			continue
+		}
+		amt, err := r.Amount.ConvertPer(rate, "EUR")
+		if err != nil {
+			continue
+		}
+		wh := money.New(0, "EUR")
+		if r.Withheld.Minor != 0 {
+			if wh, err = r.Withheld.ConvertPer(rate, "EUR"); err != nil {
+				continue
+			}
+		}
+		out[i].Description = fmt.Sprintf("%s · %s at %s %s/EUR (ECB)", r.Description, r.Amount, rate, r.Amount.Currency)
+		out[i].Amount, out[i].Withheld = amt, wh
+		n++
+	}
+	if n == 0 {
+		return out, nil, nil
+	}
+	set := a.S.Settings().FX
+	return out, &ie.Value{ID: "fx.ecb.payments", Value: int64(n), Unit: "payments",
+		Label:  fmt.Sprintf("Payments not in euro converted at the ECB reference rate for the day, or the last day before it with one (rates file %s, %s to %s)", set.SHA256[:12], set.First, set.Last),
+		Source: fx.Page}, nil
 }

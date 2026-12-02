@@ -155,7 +155,7 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 		}
 		if r.Amount.Currency != "EUR" && r.Kind != model.KindTransfer && r.Kind != model.KindSpending {
 			res.Flags = append(res.Flags, Flag{ID: "non-eur." + r.ID,
-				Message: fmt.Sprintf("%s %s is not in EUR. Convert it at the rate on the payment date and enter it via the generic template.", r.Date, r.Amount), Refs: []string{r.ID}})
+				Message: fmt.Sprintf("%s %s is not in euro and taxfold has no exchange rate for that day, so it is left out. Fetch the ECB rates (`taxfold fx update`, or Exchange rates on the Settings page).", r.Date, r.Amount), Refs: []string{r.ID}})
 			continue
 		}
 		switch r.Kind {

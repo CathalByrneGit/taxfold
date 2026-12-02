@@ -52,7 +52,8 @@ Commands:
   fx                    show the exchange-rate file used for trades not in euro
   fx update             fetch the ECB's euro reference rates (the only time taxfold
                         contacts the ECB; kept by SHA-256 as evidence)
-  fx import FILE        use a copy of eurofxref-hist.zip (or .csv) you downloaded
+  fx import FILE        use a rates file you downloaded: eurofxref-hist.zip (or .csv),
+                        or a CSV from the ECB Data Portal (data.ecb.europa.eu)
   records               list imported records
   set-kind ID KIND      queue a change to a record's classification
   review [apply|discard] show, apply or discard queued changes
@@ -907,7 +908,7 @@ func cmdFX(out io.Writer, a *app.App, c common, pos []string) error {
 	} else {
 		fmt.Fprintf(out, "ECB reference rates %s to %s, from %s (%s), SHA-256 %s.\n", st.First, st.Last, st.Source, st.Fetched, st.SHA256)
 	}
-	fmt.Fprintf(out, "%d trade(s) not in euro, %d without a rate.\n", st.NonEUR, st.Missing)
+	fmt.Fprintf(out, "%d trade(s) not in euro, %d without a rate; %d payment(s) not in euro, %d without a rate.\n", st.NonEUR, st.Missing, st.NonEURPayments, st.MissingPayments)
 	return nil
 }
 

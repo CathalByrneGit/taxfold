@@ -92,3 +92,47 @@ func TestTradesConvertedAtECBRates(t *testing.T) {
 		t.Fatal("a bad file replaced the good one")
 	}
 }
+
+// A dividend paid in dollars is converted at the ECB rate for its date,
+// here from an ECB Data Portal CSV.
+func TestPaymentsConvertedAtECBRates(t *testing.T) {
+	a, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	csv := "date,description,amount,currency\n2026-01-04,Dividend EXAMPLE CORP,115.00,USD\n2026-02-02,Card payment,-20.00,EUR\n"
+	if _, err := a.Import("usd.csv", []byte(csv), ""); err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Report(2026)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasFlagPrefix(res, "non-eur.") {
+		t.Fatalf("no rate: flags %+v", res.Flags)
+	}
+	if st := a.FXStatus(); st.NonEURPayments != 1 || st.MissingPayments != 1 {
+		t.Fatalf("status = %+v", st)
+	}
+	portal := "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\n" +
+		"EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-01-02,1.1500\n"
+	if _, err := a.ImportFX("usd-rates.csv", []byte(portal)); err != nil {
+		t.Fatal(err)
+	}
+	if res, err = a.Report(2026); err != nil {
+		t.Fatal(err)
+	}
+	// USD 115 on Sunday 4 January at Friday's 1.15 = EUR 100.
+	f, ok := res.Figure("dividends.foreign.gross")
+	if !ok || f.Amount.Minor != 10000 || hasFlagPrefix(res, "non-eur.") {
+		t.Fatalf("dividend = %+v (%v), flags %+v", f, ok, res.Flags)
+	}
+	found := false
+	for _, r := range res.Rules {
+		found = found || r.ID == "fx.ecb.payments" && r.Value == 1
+	}
+	if st := a.FXStatus(); !found || st.MissingPayments != 0 || len(st.Currencies) != 1 || st.Source != "usd-rates.csv" {
+		t.Fatalf("rule %v, status %+v", found, st)
+	}
+}

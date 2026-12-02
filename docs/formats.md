@@ -288,3 +288,22 @@ using" removes a value from reports, but it stays listed.
   original purchase dates. The cash part is a disposal in the year it was
   paid. The matching cash payment is queued on the Review page as
   `sale_proceeds`, so it is not counted as income.
+
+## Exchange rates
+
+Trades and payments not in euro are converted in the report at the ECB's euro
+reference rate for their date, or the last day before it with a rate
+(weekends and holidays). taxfold needs a rates file, and only contacts the ECB
+when you ask:
+
+- `taxfold fx update` (or **Fetch rates from the ECB** on the Settings page)
+  downloads the full history, `eurofxref-hist.zip`.
+- `taxfold fx import FILE` uses a file you downloaded yourself: that zip, the
+  CSV inside it, or a CSV from the [ECB Data Portal](https://data.ecb.europa.eu)
+  (for example `https://data-api.ecb.europa.eu/service/data/EXR/D.USD+GBP.EUR.SP00.A?format=csvdata`).
+  Only daily euro reference rates are read from it.
+
+The file in use is kept by its SHA-256 and named in the report's rules. A new
+file replaces the old one. Without a rate, a trade or payment is left out of
+the figures and flagged. Revolut trading rows keep Revolut's own rate from the
+export.

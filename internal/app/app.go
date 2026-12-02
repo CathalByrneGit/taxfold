@@ -104,13 +104,17 @@ func (a *App) Report(year int) (*ie.Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	recs, payRule, err := a.recordsToEUR(a.S.Records())
+	if err != nil {
+		return nil, err
+	}
 	reorgs := a.activeReorgs()
-	res, err := ie.Compute(year, a.S.Records(), trades, a.S.Settings(), ie.Inputs{Reorgs: reorgs})
+	res, err := ie.Compute(year, recs, trades, a.S.Settings(), ie.Inputs{Reorgs: reorgs})
 	if err != nil {
 		return nil, err
 	}
 	res.Flags = append(res.Flags, flags...)
-	for _, r := range []*ie.Value{rule, priceRule} {
+	for _, r := range []*ie.Value{rule, payRule, priceRule} {
 		if r != nil {
 			res.Rules = append(res.Rules, *r)
 		}

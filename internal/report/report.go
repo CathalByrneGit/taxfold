@@ -106,6 +106,8 @@ func Value(v ie.Value) string {
 		return fmt.Sprintf("%d days", v.Value)
 	case "trades":
 		return fmt.Sprintf("%d trades", v.Value)
+	case "payments":
+		return fmt.Sprintf("%d payments", v.Value)
 	case "entries":
 		return fmt.Sprintf("%d entries", v.Value)
 	default:
