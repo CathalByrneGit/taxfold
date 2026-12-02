@@ -6,6 +6,7 @@ taxfold detects the format from a CSV's header row. Force one with
 | Profile | Institution | Status | Required columns |
 |---|---|---|---|
 | `revolut` | Revolut | unverified | Type, Product, Started Date, Completed Date, Description, Amount, Fee, Currency, State |
+| `revolut-trading` | Revolut (stocks) | verified (shape, 2026-12-02) | Date, Ticker, Type, Quantity, Price per share, Total Amount, Currency, FX Rate |
 | `bunq` | bunq | unverified | Date, Interest Date, Amount, Account, Counterparty, Name, Description |
 | `raisin` | Raisin | unverified | Booking date, Transaction type, Amount, Currency, Partner bank |
 | `aib` | AIB | unverified | Posted Account, Posted Transactions Date, Description1, Debit Amount, Credit Amount |
@@ -20,6 +21,36 @@ export and has only been tested on synthetic files. If your file is rejected
 or rows look wrong, describe the file with a [mapping](#your-own-formats-mappings),
 or use the `generic` template, and open an issue describing the header row
 (never attach the real file).
+
+## Revolut stocks (trading account)
+
+In the Revolut app, export the trading account statement as **CSV** (Excel),
+not PDF: the CSV has every buy, sell, dividend and cash movement with the
+exchange rate for each row.
+
+- **Export all time, not one year.** Capital gains need the purchase cost of
+  every share you sell, and shares sold this year may have been bought years
+  ago. Choose the widest period the app offers (from when you opened the
+  account), once. After that, export whenever you like (yearly is enough):
+  rows already imported from an earlier export are recognised by their exact
+  timestamp and skipped, so overlapping exports never double-count.
+- **Euro conversion.** Amounts are converted to euro at the FX Rate on each
+  row (Revolut's rate for that day), to the nearest cent. Each record keeps the
+  original amount and rate in its description. For CGT this converts the cost
+  at the purchase date and the proceeds at the sale date, as Revenue requires,
+  so currency movements are part of the gain or loss.
+- **Dividends** are usually paid after US (or other foreign) withholding tax.
+  taxfold records the amount received; check the gross and the tax withheld on
+  Revolut's annual tax statement. They are classified as foreign dividends,
+  with the usual prompt to reclassify any Irish company.
+- **Commissions** are not in this export. If you paid any, they are allowable
+  costs taxfold cannot see (the PDF statement lists them).
+- **Mergers, takeovers and splits** are not applied. Cash paid for shares is
+  imported as an unclassified payment for you to review (it may be a sale for
+  CGT); share-only rows are skipped with a warning naming the ticker.
+
+The annual "Costs and Charges Report" PDF is a regulatory summary with no
+transactions; taxfold does not need it.
 
 ## Templates
 

@@ -200,6 +200,40 @@ func (s *Store) Import(name string, raw []byte, profile string, extra ...*ingest
 	if err := store.WriteBlob(s.dir, hash, raw); err != nil {
 		return nil, err
 	}
+	// Rows already imported from an overlapping export are skipped.
+	s.refresh()
+	known := map[string]bool{}
+	for _, r := range s.c.records {
+		if r.Key != "" {
+			known[r.Key] = true
+		}
+	}
+	for _, t := range s.c.trades {
+		if t.Key != "" {
+			known[t.Key] = true
+		}
+	}
+	already := 0
+	recs := res.Records[:0:0]
+	for _, r := range res.Records {
+		if r.Key != "" && known[r.Key] {
+			already++
+			continue
+		}
+		recs = append(recs, r)
+	}
+	trades := res.Trades[:0:0]
+	for _, t := range res.Trades {
+		if t.Key != "" && known[t.Key] {
+			already++
+			continue
+		}
+		trades = append(trades, t)
+	}
+	res.Records, res.Trades = recs, trades
+	if already > 0 {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("%d row(s) were already imported from another file and were skipped", already))
+	}
 	f := store.File{
 		Hash: hash, Name: filepath.Base(name), Profile: res.Profile,
 		ImportedAt: s.stamp(), Records: len(res.Records), Trades: len(res.Trades),
@@ -210,7 +244,7 @@ func (s *Store) Import(name string, raw []byte, profile string, extra ...*ingest
 	if err != nil {
 		return nil, fmt.Errorf("import %s: %w", f.Name, err)
 	}
-	return &store.ImportOutcome{Result: res}, nil
+	return &store.ImportOutcome{Result: res, AlreadyImported: already}, nil
 }
 
 // insertFile adds a file with its records (at their current version) and trades.
@@ -221,8 +255,8 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 		return err
 	}
 	rec, err := tx.PrepareContext(ctx, `INSERT INTO records
-		(id, file_hash, row, profile, institution, account, date, amount_minor, amount_currency, description, withheld_minor, withheld_currency)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		(id, file_hash, row, profile, institution, account, date, amount_minor, amount_currency, description, withheld_minor, withheld_currency, source_key)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -237,7 +271,7 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 			return fmt.Errorf("record %s: %w", r.ID, err)
 		}
 		if _, err := rec.ExecContext(ctx, r.ID, f.Hash, r.Row, r.Profile, r.Institution, r.Account, r.Date,
-			r.Amount.Minor, r.Amount.Currency, r.Description, r.Withheld.Minor, r.Withheld.Currency); err != nil {
+			r.Amount.Minor, r.Amount.Currency, r.Description, r.Withheld.Minor, r.Withheld.Currency, r.Key); err != nil {
 			return fmt.Errorf("record %s: %w", r.ID, err)
 		}
 		v := r.Version
@@ -249,8 +283,8 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 		}
 	}
 	tr, err := tx.PrepareContext(ctx, `INSERT INTO trades
-		(id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		(id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin, source_key)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -265,7 +299,7 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 			}
 		}
 		if _, err := tr.ExecContext(ctx, t.ID, f.Hash, t.Row, t.Date, t.Asset, string(t.Side), t.Qty,
-			t.Total.Minor, t.Total.Currency, string(t.Class), t.ISIN); err != nil {
+			t.Total.Minor, t.Total.Currency, string(t.Class), t.ISIN, t.Key); err != nil {
 			return fmt.Errorf("trade %s: %w", t.ID, err)
 		}
 	}
@@ -714,7 +748,7 @@ func loadFiles(ctx context.Context, q querier) ([]store.File, error) {
 func loadRecords(ctx context.Context, q querier) ([]model.Record, error) {
 	rows, err := q.QueryContext(ctx, `SELECT r.id, r.file_hash, r.row, r.profile, r.institution, r.account, r.date,
 			r.amount_minor, r.amount_currency, r.description, r.withheld_minor, r.withheld_currency,
-			v.kind, v.kind_by, v.version
+			v.kind, v.kind_by, v.version, r.source_key
 		FROM records r
 		JOIN record_versions v ON v.record_id = r.id
 			AND v.version = (SELECT MAX(version) FROM record_versions WHERE record_id = r.id)
@@ -729,7 +763,7 @@ func loadRecords(ctx context.Context, q querier) ([]model.Record, error) {
 		var kind string
 		if err := rows.Scan(&r.ID, &r.FileHash, &r.Row, &r.Profile, &r.Institution, &r.Account, &r.Date,
 			&r.Amount.Minor, &r.Amount.Currency, &r.Description, &r.Withheld.Minor, &r.Withheld.Currency,
-			&kind, &r.KindBy, &r.Version); err != nil {
+			&kind, &r.KindBy, &r.Version, &r.Key); err != nil {
 			return nil, err
 		}
 		r.Kind = model.Kind(kind)
@@ -739,7 +773,7 @@ func loadRecords(ctx context.Context, q querier) ([]model.Record, error) {
 }
 
 func loadTrades(ctx context.Context, q querier) ([]model.Trade, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin
+	rows, err := q.QueryContext(ctx, `SELECT id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin, source_key
 		FROM trades ORDER BY date, id`)
 	if err != nil {
 		return nil, err
@@ -751,7 +785,7 @@ func loadTrades(ctx context.Context, q querier) ([]model.Trade, error) {
 		var side, class string
 		var total money.Amount
 		if err := rows.Scan(&t.ID, &t.FileHash, &t.Row, &t.Date, &t.Asset, &side, &t.Qty,
-			&total.Minor, &total.Currency, &class, &t.ISIN); err != nil {
+			&total.Minor, &total.Currency, &class, &t.ISIN, &t.Key); err != nil {
 			return nil, err
 		}
 		t.Side, t.Class, t.Total = model.Side(side), model.AssetClass(class), total

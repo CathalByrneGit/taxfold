@@ -114,6 +114,9 @@ type ModelCall struct {
 type ImportOutcome struct {
 	Duplicate bool           `json:"duplicate"`
 	Result    *ingest.Result `json:"result"`
+	// AlreadyImported counts rows skipped because an earlier, overlapping
+	// export already supplied them (same source key).
+	AlreadyImported int `json:"already_imported"`
 }
 
 // BlobDir is where imported files are kept by SHA-256, for every backend.

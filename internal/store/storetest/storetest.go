@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -377,6 +378,50 @@ func Run(t *testing.T, open Opener) {
 		}
 		if got := reopen(t, s, dir).Mappings(); len(got) != 1 || got[0].Name != "bank-b" {
 			t.Fatalf("after remove: %+v", got)
+		}
+	})
+
+	t.Run("OverlappingExports", func(t *testing.T) {
+		s, dir := fresh(t)
+		full := Fixture(t, "revolut_trading_2026.csv")
+		lines := strings.SplitAfter(string(full), "\n")
+		// An earlier, shorter export: header plus the first four rows.
+		early := strings.Join(lines[:5], "")
+		out, err := s.Import("early.csv", []byte(early), "")
+		if err != nil || out.AlreadyImported != 0 {
+			t.Fatalf("early export: %+v, %v", out, err)
+		}
+		before := len(s.Records()) + len(s.Trades())
+		if before != 4 {
+			t.Fatalf("early export gave %d rows", before)
+		}
+		out, err = s.Import("full.csv", full, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.AlreadyImported != 4 {
+			t.Fatalf("already imported = %d, want 4", out.AlreadyImported)
+		}
+		total := len(s.Records()) + len(s.Trades())
+		if total != before+len(out.Result.Records)+len(out.Result.Trades) {
+			t.Fatalf("rows %d, want %d", total, before+len(out.Result.Records)+len(out.Result.Trades))
+		}
+		seen := map[string]bool{}
+		for _, r := range s.Records() {
+			if r.Key == "" || seen[r.Key] {
+				t.Fatalf("missing or repeated key on %+v", r)
+			}
+			seen[r.Key] = true
+		}
+		for _, tr := range s.Trades() {
+			if tr.Key == "" || seen[tr.Key] {
+				t.Fatalf("missing or repeated key on %+v", tr)
+			}
+			seen[tr.Key] = true
+		}
+		files := reopen(t, s, dir).Files()
+		if len(files) != 2 || files[1].Records+files[1].Trades != len(out.Result.Records)+len(out.Result.Trades) {
+			t.Fatalf("files = %+v", files)
 		}
 	})
 
