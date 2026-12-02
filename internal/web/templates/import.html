@@ -9,6 +9,44 @@
   <div style="margin-top:12px"><button class="btn primary">Import</button> <span class="small muted">Files stay on this computer. Importing the same file twice changes nothing.</span></div>
 </form>
 </section>
+<section class="section" id="scan"><div class="section-head"><h2>Scanned PDF statement</h2><span class="hint">read by a model on this computer, then checked against the statement's balances</span></div>
+{{with .Data.Model}}{{if not .Enabled}}<p class="small muted">To read a scanned (photographed or printed-and-scanned) PDF statement, <a href="/settings#model">turn on model suggestions</a> with a vision model on this computer, e.g. llava or llama3.2-vision in Ollama. A bank's CSV export is always better if you can get one.</p>
+{{else}}
+<form method="post" action="/import/scan" enctype="multipart/form-data">
+  <div class="form-row"><label>PDF statement (scanned pages){{with $.Data.Scan}}{{if .Name}} <span class="small muted">· using {{.Name}} (already attached)</span>{{end}}{{end}}</label><input type="file" name="pdf" accept=".pdf,application/pdf"></div>
+  {{with $.Data.Scan}}{{if .PDF}}<input type="hidden" name="pdf_b64" value="{{.PDF}}"><input type="hidden" name="pdf_name" value="{{.Name}}">{{end}}{{end}}
+  {{with $.Data.Scan}}{{with .E}}{{if not .Sent}}
+  <div style="padding:16px;border:1px solid var(--border-default);border-radius:var(--radius-md);margin:12px 0">
+    <div class="section-head"><h2>What would be sent</h2><span class="hint">{{.Pages}} page image(s) of {{.File}} · {{.ImageBytes}} bytes · SHA-256 {{printf "%.12s" .Prompt.SHA256}}…</span></div>
+    {{if .Blocked}}<div class="callout"><span>Cannot send: {{.Blocked}}</span></div>
+    {{else}}<div class="small">To <strong>{{.Model}}</strong> at <span class="mono">{{.Endpoint}}</span>, on this computer. The page images are sent as they are: they cannot be redacted, which is why taxfold never sends them off this computer.</div>{{end}}
+    {{range .Skipped}}<div class="small muted">Skipped: {{.}}</div>{{end}}
+    <details class="small" style="margin-top:8px"><summary>Instructions sent with them</summary><pre class="prompt">{{.Prompt.System}}</pre></details>
+    {{if not .Blocked}}<div style="margin-top:12px"><button class="btn primary" name="action" value="send">Send to my model</button> <span class="small muted">Logged with the time, model and a hash of the pages.</span></div>{{end}}
+  </div>
+  {{end}}{{end}}{{end}}
+  <div style="margin-top:12px"><button class="btn" name="action" value="preview">Show what would be sent</button></div>
+</form>
+{{with $.Data.Scan}}{{with .E}}{{if .Sent}}
+<div style="margin-top:16px">
+  {{if .Invalid}}<div class="callout bad"><span>The reply was not usable: {{.Invalid}}</span></div>{{if .Reply}}<pre class="prompt">{{.Reply}}</pre>{{end}}
+  {{else}}
+  {{if .OK}}<div class="callout ok"><span>{{len .Rows}} rows read from {{.Pages}} page(s). Opening {{.Opening}} plus the rows equals the closing balance {{.Closing}}. Compare them with the statement, then import.</span></div>
+  {{else}}<div class="callout bad"><span>Not checked: these rows cannot be imported as they are. Compare them with the statement and fix the CSV, then import it above.</span></div>{{end}}
+  {{range .Problems}}<div class="callout"><span>{{.}}</span></div>{{end}}
+  {{range .RowProblems}}<div class="small muted">{{.}}</div>{{end}}
+  {{range .Warnings}}<div class="small muted">{{.}}</div>{{end}}
+  {{if .Rows}}<table style="margin-top:8px"><thead><tr><th>Page</th><th>Date</th><th>Description</th><th class="num">Amount</th></tr></thead><tbody>
+  {{range .Rows}}<tr><td>{{.Page}}</td><td>{{.Date}}</td><td>{{.Description}}</td><td class="num">{{.Amount}}</td></tr>{{end}}</tbody></table>{{end}}
+  <div style="display:flex;gap:8px;margin-top:12px">
+    {{if .OK}}<form method="post" action="/import/scan/rows"><input type="hidden" name="csv_b64" value="{{$.Data.Scan.CSVB64}}"><input type="hidden" name="csv_name" value="{{.CSVName}}"><button class="btn primary">Import these rows</button></form>{{end}}
+    {{if .Rows}}<form method="post" action="/import/scan/csv"><input type="hidden" name="csv_b64" value="{{$.Data.Scan.CSVB64}}"><input type="hidden" name="csv_name" value="{{.CSVName}}"><button class="btn">Download rows (CSV)</button></form>{{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}{{end}}{{end}}
+{{end}}{{end}}
+</section>
 <section class="section"><div class="section-head"><h2>Imported files</h2></div>
 <table><thead><tr><th>File</th><th>Format</th><th class="num">Records</th><th class="num">Trades</th><th>Imported</th></tr></thead><tbody>
 {{range .Data.Files}}<tr><td>{{.Name}}</td><td>{{.Profile}}</td><td class="num">{{.Records}}</td><td class="num">{{.Trades}}</td><td>{{.ImportedAt}}</td></tr>{{else}}<tr><td colspan="5" class="muted">None yet.</td></tr>{{end}}

@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -100,6 +101,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /review/discard", s.reviewDiscard)
 	mux.HandleFunc("GET /import", s.importPage)
 	mux.HandleFunc("POST /import", s.importPost)
+	mux.HandleFunc("POST /import/scan", s.importScan)
+	mux.HandleFunc("POST /import/scan/rows", s.importScanRows)
+	mux.HandleFunc("POST /import/scan/csv", s.downloadScanRows)
 	mux.HandleFunc("GET /settings", s.settings)
 	mux.HandleFunc("POST /settings", s.settingsPost)
 	mux.HandleFunc("POST /settings/model", s.settingsModelPost)
@@ -343,15 +347,122 @@ func (s *Server) reviewDiscard(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/review?msg=Discarded+queued+changes", http.StatusSeeOther)
 }
 
+type scanData struct {
+	E      *app.Extraction
+	PDF    string // the PDF carried between preview and send (base64)
+	Name   string
+	CSVB64 string
+}
+
+func (s *Server) importData(scan *scanData) map[string]any {
+	return map[string]any{"Profiles": s.a.Profiles(), "Files": s.a.S.Files(), "Model": s.a.ModelStatus(), "Scan": scan}
+}
+
+// importScan previews or sends a scanned PDF statement to the local model.
+func (s *Server) importScan(w http.ResponseWriter, r *http.Request) {
+	p := page{Title: "Import"}
+	sd := &scanData{}
+	defer func() {
+		p.Data = s.importData(sd)
+		s.render(w, r, "import", p)
+	}()
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+	if err := r.ParseMultipartForm(maxUpload); err != nil {
+		p.Error = "Upload too large or malformed: " + err.Error()
+		return
+	}
+	var raw []byte
+	if fhs := r.MultipartForm.File["pdf"]; len(fhs) > 0 && fhs[0].Size > 0 {
+		f, err := fhs[0].Open()
+		if err == nil {
+			raw, err = io.ReadAll(io.LimitReader(f, maxFileSize+1))
+			f.Close()
+		}
+		if err != nil || len(raw) > maxFileSize {
+			p.Error = "could not read the PDF (the limit is 10 MB)"
+			return
+		}
+		sd.Name = fhs[0].Filename
+	} else if b := r.FormValue("pdf_b64"); b != "" {
+		var err error
+		if raw, err = base64.StdEncoding.DecodeString(b); err != nil {
+			p.Error = "attach the PDF again"
+			return
+		}
+		sd.Name = r.FormValue("pdf_name")
+	} else {
+		p.Error = "attach a scanned PDF statement"
+		return
+	}
+	sd.PDF = base64.StdEncoding.EncodeToString(raw)
+	var err error
+	if r.FormValue("action") == "send" {
+		sd.E, err = s.a.SendExtraction(r.Context(), sd.Name, raw)
+		if sd.E != nil && sd.E.CSV != "" {
+			sd.CSVB64 = base64.StdEncoding.EncodeToString([]byte(sd.E.CSV))
+		}
+	} else {
+		sd.E, err = s.a.PrepareExtraction(sd.Name, raw)
+	}
+	if err != nil {
+		p.Error = err.Error()
+	}
+}
+
+// scanCSV returns checked rows from a scan, either to import or to download.
+func (s *Server) scanCSV(r *http.Request) ([]byte, string, error) {
+	if err := r.ParseForm(); err != nil {
+		return nil, "", err
+	}
+	raw, err := base64.StdEncoding.DecodeString(r.FormValue("csv_b64"))
+	if err != nil || len(raw) == 0 {
+		return nil, "", fmt.Errorf("no rows to use; read the PDF again")
+	}
+	name := filepath.Base(r.FormValue("csv_name"))
+	if name == "." || name == "/" || name == "" {
+		name = "statement.extracted.csv"
+	}
+	return raw, name, nil
+}
+
+func (s *Server) importScanRows(w http.ResponseWriter, r *http.Request) {
+	raw, name, err := s.scanCSV(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	o, err := s.a.ImportExtraction(name, raw)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	msg := fmt.Sprintf("%s: imported %d rows read from the scan (check them on the Records page)", name, len(o.Result.Records))
+	if o.Duplicate {
+		msg = name + ": already imported"
+	}
+	http.Redirect(w, r, "/import?msg="+url.QueryEscape(msg), http.StatusSeeOther)
+}
+
+func (s *Server) downloadScanRows(w http.ResponseWriter, r *http.Request) {
+	raw, name, err := s.scanCSV(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+	w.Write(raw)
+}
+
 func (s *Server) importPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, "import", page{Title: "Import", Data: map[string]any{"Profiles": s.a.Profiles(), "Files": s.a.S.Files()}})
+	s.render(w, r, "import", page{Title: "Import", Data: s.importData(nil)})
 }
 
 func (s *Server) importPost(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
 	if err := r.ParseMultipartForm(maxUpload); err != nil {
 		s.render(w, r, "import", page{Title: "Import", Error: "Upload too large or malformed: " + err.Error(),
-			Data: map[string]any{"Profiles": s.a.Profiles(), "Files": s.a.S.Files()}})
+			Data: s.importData(nil)})
 		return
 	}
 	var msgs []string
@@ -387,7 +498,7 @@ func (s *Server) importPost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.render(w, r, "import", page{Title: "Import", Msg: strings.Join(msgs, " · "), Error: strings.Join(errs, " · "),
-		Data: map[string]any{"Profiles": s.a.Profiles(), "Files": s.a.S.Files()}})
+		Data: s.importData(nil)})
 }
 
 // maxCarriedSample is the largest sample file carried in the page between

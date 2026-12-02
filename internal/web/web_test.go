@@ -16,6 +16,7 @@ import (
 
 	"github.com/CathalByrneGit/taxfold/internal/app"
 	"github.com/CathalByrneGit/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/pdf/pdftest"
 )
 
 func setup(t *testing.T) (*Server, http.Handler) {
@@ -305,5 +306,57 @@ func TestReviewSuggestKinds(t *testing.T) {
 	}
 	if r, _ := s.a.S.Record(target); r.Kind != "unknown" {
 		t.Fatal("suggestion applied without the person")
+	}
+}
+
+func TestImportScannedPDF(t *testing.T) {
+	s, h := setup(t)
+	scan := pdftest.Build([]pdftest.Page{{Image: pdftest.Sample(40, 50, 10), Encoding: pdftest.JPEG}}, pdftest.Options{})
+	reply := `{"institution":"Example Bank","currency":"EUR","opening_balance":"10.00","closing_balance":"7.50",
+		"rows":[{"page":1,"date":"2026-04-02","description":"EXAMPLE CAFE","amount":"-2.50"}]}`
+	requests := 0
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		out, _ := json.Marshal(map[string]any{"message": map[string]string{"content": reply}})
+		w.Write(out)
+	}))
+	defer fake.Close()
+
+	w := do(h, authed(s, httptest.NewRequest("GET", "/import", nil)))
+	if !strings.Contains(w.Body.String(), "turn on model suggestions") {
+		t.Fatal("with models off, the Import page should explain how to enable scans")
+	}
+	if err := s.a.SetModel(model.ModelSettings{Enabled: true, Provider: "ollama", Name: "fake-vision", Endpoint: fake.URL}); err != nil {
+		t.Fatal(err)
+	}
+	w = do(h, multipartPost(t, s, "/import/scan", map[string]string{"action": "preview"}, map[string][]byte{"pdf:march.pdf": scan}))
+	body := w.Body.String()
+	if !strings.Contains(body, "What would be sent") || !strings.Contains(body, "cannot be redacted") || requests != 0 {
+		t.Fatalf("preview: requests=%d\n%s", requests, body)
+	}
+	b64 := base64.StdEncoding.EncodeToString(scan)
+	w = do(h, multipartPost(t, s, "/import/scan", map[string]string{"action": "send", "pdf_b64": b64, "pdf_name": "march.pdf"}, nil))
+	body = w.Body.String()
+	if requests != 1 || !strings.Contains(body, "equals the closing balance") || !strings.Contains(body, "Import these rows") || len(s.a.S.Files()) != 0 {
+		t.Fatalf("send: requests=%d\n%s", requests, body)
+	}
+	i := strings.Index(body, `name="csv_b64" value="`) + len(`name="csv_b64" value="`)
+	csvB64 := body[i : i+strings.IndexByte(body[i:], '"')]
+	form := "csv_name=march.extracted.csv&csv_b64=" + url.QueryEscape(csvB64)
+
+	req := authed(s, httptest.NewRequest("POST", "/import/scan/csv", strings.NewReader(form)))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w = do(h, req)
+	if !strings.Contains(w.Header().Get("Content-Disposition"), "march.extracted.csv") || !strings.Contains(w.Body.String(), "EXAMPLE CAFE,-2.50,EUR") {
+		t.Fatalf("download: %v\n%s", w.Header(), w.Body.String())
+	}
+	req = authed(s, httptest.NewRequest("POST", "/import/scan/rows", strings.NewReader(form)))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if w = do(h, req); w.Code != http.StatusSeeOther {
+		t.Fatalf("import rows: %d %s", w.Code, w.Body.String())
+	}
+	recs := s.a.S.Records()
+	if len(recs) != 1 || recs[0].Profile != "extracted" || recs[0].Institution != "Example Bank" {
+		t.Fatalf("records = %+v", recs)
 	}
 }
