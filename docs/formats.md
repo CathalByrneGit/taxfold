@@ -13,6 +13,7 @@ taxfold detects the format from a CSV's header row. Force one with
 | `ptsb` | PTSB | unverified | Date, Description, Money In (€), Money Out (€) |
 | `generic` | any | verified | date, description, amount, currency |
 | `trades` | any | verified | date, asset, side, quantity, total_eur |
+| `extracted` | per row | unverified | date, description, amount, currency, institution, page, source_pdf |
 
 **Unverified** means the profile was written from public descriptions of the
 export and has only been tested on synthetic files. If your file is rejected
@@ -123,6 +124,21 @@ On the Formats page, use "Ask my model to suggest one", check what would be
 sent, then "Send to model".
 
 Mappings cover cash statements. Trade histories still use the `trades` template.
+
+## Scanned PDF statements
+
+`taxfold extract FILE.pdf --send --out rows.csv` (or the Import page) sends the
+page images of a scanned statement to a vision model on this computer, checks
+the rows it reads, and writes them in the `extracted` format: one row per
+transaction, with `page` and `source_pdf` (the PDF's SHA-256) pointing back to
+where it came from. The PDF itself is kept with your imported files. A file
+passes only if every row reads and the opening balance plus the rows equals
+the closing balance; otherwise fix the CSV by hand before importing it.
+
+taxfold reads JPEG pages and 8-bit grey or colour pages; black-and-white fax
+encodings (CCITT, JBIG2) and JPEG 2000 are not read, and nor are encrypted PDFs.
+At most 10 pages at a time. PDFs whose pages are text rather than images are
+not read yet.
 
 ## Parsing rules
 

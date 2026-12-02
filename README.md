@@ -91,7 +91,19 @@ taxfold mapping add mybank.json export.csv            # you save it, after check
 taxfold model-calls                                   # every call: when, where, rows, prompt hash
 ```
 
-What is sent: the column names and at most 8 rows, with IBANs, account,
+Two more things a model can do, each previewed before anything is sent:
+
+- **Suggest kinds** for unclassified records (`taxfold review suggest`, or the
+  Review page). At most 40 records go, with descriptions redacted. Each
+  suggestion is queued with the model's name and reason; only you apply it,
+  and a change you queued yourself is never replaced.
+- **Read a scanned PDF statement** (`taxfold extract FILE.pdf`, or the Import
+  page). The page images go to a model **on this computer only**, because an
+  image cannot be redacted. taxfold checks every row and that the opening
+  balance plus the rows equals the closing balance, and gives you a CSV to
+  import. PDFs with real text are not read yet; use the bank's CSV export.
+
+For mappings, what is sent is the column names and at most 8 rows, with IBANs, account,
 card and PPS numbers reduced to their last four characters. The proposal is
 tested on the whole file like any mapping and is never saved or used without
 you. The web app's Settings and Formats pages do the same. An API key is read
