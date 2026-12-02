@@ -81,3 +81,71 @@ func TestRevolutTrading(t *testing.T) {
 		t.Fatalf("missing FX rate must be an error, got %v", err)
 	}
 }
+
+// Rows from the all-time export: Revolut's 2023 move of every position to
+// its Lithuanian company (a holdings check, not a sale), the matching cash
+// move, a position closed for cash, and a dividend-tax correction pair.
+func TestRevolutTradingHistory(t *testing.T) {
+	const header = "Date,Ticker,Type,Quantity,Price per share,Total Amount,Currency,FX Rate\n"
+	csv := header +
+		"2022-01-10T10:00:00.000001Z,EXMA,BUY - MARKET,2,USD 50,USD 100,USD,1.0000\n" +
+		"2022-01-11T10:00:00.000001Z,EXMD,BUY - MARKET,8,USD 1,USD 8,USD,1.0000\n" +
+		"2022-06-01T10:00:00.000001Z,EXMD,STOCK SPLIT,-7,,USD 0,USD,1.0000\n" +
+		"2023-08-06T08:56:25.530602Z,EXMA,TRANSFER FROM REVOLUT TRADING LTD TO REVOLUT SECURITIES EUROPE UAB,2,,USD 0,USD,1.1000\n" +
+		"2023-08-06T08:56:25.533929Z,EXMD,TRANSFER FROM REVOLUT TRADING LTD TO REVOLUT SECURITIES EUROPE UAB,1,,USD 0,USD,1.1000\n" +
+		"2023-08-06T08:56:25.536216Z,EXSP,TRANSFER FROM REVOLUT TRADING LTD TO REVOLUT SECURITIES EUROPE UAB,0.5,,USD 0,USD,1.1000\n" +
+		"2023-08-06T08:56:25.635909Z,,TRANSFER FROM REVOLUT BANK UAB TO REVOLUT SECURITIES EUROPE UAB,,,USD 11.00,USD,1.1000\n" +
+		"2024-03-29T14:25:10.132096Z,EXMD,POSITION CLOSURE,,,USD 0.06,USD,1.0000\n" +
+		"2025-07-02T19:12:06.649367Z,EXMA,DIVIDEND TAX (CORRECTION),,,USD -0.03,USD,1.0000\n" +
+		"2025-07-02T19:12:06.729636Z,EXMA,DIVIDEND TAX (CORRECTION),,,USD 0.03,USD,1.0000\n"
+	res, err := Parse([]byte(csv), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Skipped != 3 {
+		t.Errorf("skipped = %d, want the 3 share moves", res.Skipped)
+	}
+	var closure *model.Trade
+	for i, tr := range res.Trades {
+		if tr.Side == model.Close {
+			closure = &res.Trades[i]
+		}
+	}
+	if closure == nil || closure.Asset != "EXMD" || closure.Qty != 0 || closure.Total.Minor != 6 {
+		t.Fatalf("closure = %+v", closure)
+	}
+	var transfer, net int
+	for _, r := range res.Records {
+		if r.Kind == model.KindTransfer && r.Amount.Minor == 1000 {
+			transfer++
+		}
+		if strings.Contains(r.Description, "DIVIDEND TAX") {
+			net += int(r.Amount.Minor)
+		}
+	}
+	if transfer != 1 || net != 0 || len(res.Records) != 3 {
+		t.Fatalf("records = %+v", res.Records)
+	}
+	joined := strings.Join(res.Warnings, "\n")
+	for _, part := range []string{
+		"EXSP: Revolut moved 0.5 shares on 2023-08-06, but this file's rows give 0",
+		"2 of 3 holdings Revolut moved on 2023-08-06 match",
+		"closed the position for cash",
+		"correction and its reversal cancel out",
+	} {
+		if !strings.Contains(joined, part) {
+			t.Errorf("warnings lack %q:\n%s", part, joined)
+		}
+	}
+	// A holding the rows give but Revolut did not move is reported too.
+	extra := header +
+		"2022-01-10T10:00:00.000001Z,EXMA,BUY - MARKET,2,USD 50,USD 100,USD,1.0000\n" +
+		"2022-01-10T10:00:00.000002Z,EXMB,BUY - MARKET,3,USD 5,USD 15,USD,1.0000\n" +
+		"2023-08-06T08:56:25.530602Z,EXMA,TRANSFER FROM REVOLUT TRADING LTD TO REVOLUT SECURITIES EUROPE UAB,2,,USD 0,USD,1.1000\n"
+	if res, err = Parse([]byte(extra), ""); err != nil {
+		t.Fatal(err)
+	}
+	if joined := strings.Join(res.Warnings, "\n"); !strings.Contains(joined, "not these, which your rows say you held: EXMB (3)") {
+		t.Errorf("warnings:\n%s", joined)
+	}
+}

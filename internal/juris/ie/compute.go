@@ -366,6 +366,7 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 	}
 	pools := map[string][]lot{}
 	byYear := map[int][]Disposal{}
+	var rewards []model.Trade
 	window := int(rules.ShareWindowDays.Value)
 
 	for _, t := range sorted {
@@ -376,6 +377,26 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		case model.Buy:
 			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Date, t.Qty, t.Total.Minor})
 			continue
+		case model.Reward:
+			// Received, not bought: the cost is the value the export gave, else
+			// zero (which overstates a later gain rather than understating it).
+			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Date, t.Qty, t.Total.Minor})
+			if t.Year() == year {
+				rewards = append(rewards, t)
+			}
+			continue
+		case model.Close:
+			// The whole holding goes for the cash received.
+			var held int64
+			for _, l := range pools[t.Asset] {
+				held += l.qty
+			}
+			t.Qty = held
+			if held == 0 {
+				res.Flags = append(res.Flags, Flag{ID: "cgt.close-empty." + t.ID,
+					Message: fmt.Sprintf("%s's position was closed on %s for %s, but taxfold has no %s shares then. Import the earlier buys; the payment is counted as a gain with no cost.", t.Asset, t.Date, t.Total, t.Asset),
+					Refs:    []string{t.ID}})
+			}
 		case model.Split:
 			// s584: a reorganisation is not a disposal; the new holding stands in
 			// the old one's place, so every lot keeps its cost and is rescaled.
@@ -393,6 +414,18 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 			pools[t.Asset] = rescale(pools[t.Asset], held, after, func(l *lot) *int64 { return &l.qty })
 			continue
 		case model.Action:
+			if t.Class == model.ClassCrypto {
+				verb := "sent out of"
+				if t.Qty > 0 {
+					verb = "received into"
+				}
+				res.Flags = append(res.Flags, Flag{ID: "cgt.action." + t.ID,
+					Message: fmt.Sprintf("%s %s was %s the account on %s. taxfold has not applied it. A move between your own wallets is not a disposal, but taxfold no longer sees those coins: "+
+						"enter later sales from the other wallet in the trades template. Paying someone in crypto is a disposal (Revenue's crypto manual, Part 02-01-03): enter it as a sale. Source: %s",
+						qtyText(abs(t.Qty)), t.Asset, verb, t.Date, srcCryptoTDM),
+					Refs: []string{t.ID}})
+				continue
+			}
 			res.Flags = append(res.Flags, Flag{ID: "cgt.action." + t.ID,
 				Message: fmt.Sprintf("A merger or share exchange changed your %s holding by %s on %s. taxfold has not applied it: if you received new shares, the cost usually carries over to them (TCA 1997 s584, s586); "+
 					"if you also received cash, part of the holding was sold and the cost is split by market value. Enter the result in the trades template. Source: %s",
@@ -472,6 +505,8 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		}
 		byYear[t.Year()] = append(byYear[t.Year()], d)
 	}
+
+	rewardFlag(res, year, rewards)
 
 	// Carry net losses forward from earlier years. The exemption is not carried.
 	var carried int64
@@ -632,3 +667,47 @@ func sortedKeys(m map[string]bool) []string {
 }
 
 func slug(s string) string { return strings.ToLower(strings.ReplaceAll(s, " ", "-")) }
+
+// rewardFlag sums the year's crypto rewards per asset in one flag: Revenue's
+// guidance does not say how they are taxed, so taxfold counts no income.
+func rewardFlag(res *Result, year int, rewards []model.Trade) {
+	if len(rewards) == 0 {
+		return
+	}
+	qty := map[string]int64{}
+	var value int64
+	var assets, refs []string
+	unvalued := 0
+	for _, t := range rewards {
+		if _, ok := qty[t.Asset]; !ok {
+			assets = append(assets, t.Asset)
+		}
+		qty[t.Asset] += t.Qty
+		value += t.Total.Minor
+		if t.Total.Minor == 0 {
+			unvalued++
+		}
+		refs = append(refs, t.ID)
+	}
+	sort.Strings(assets)
+	parts := make([]string, len(assets))
+	for i, a := range assets {
+		parts[i] = qtyText(qty[a]) + " " + a
+	}
+	valueNote := fmt.Sprintf("worth %s as exported", eur(value))
+	if unvalued > 0 {
+		valueNote = fmt.Sprintf("%d of them with no value in the export, so taxfold gave those a cost of zero: a later gain on them is overstated, not understated", unvalued)
+	}
+	res.Flags = append(res.Flags, Flag{ID: fmt.Sprintf("crypto.rewards.%d", year),
+		Message: fmt.Sprintf("You received %d crypto rewards in %d (%s), %s. Revenue's crypto manual (Part 02-01-03) does not say how staking or similar rewards are taxed; they may be income when received, at their value then. "+
+			"taxfold has counted no income for them and cannot yet take a value for an imported reward. Check before filing and keep a note of their values. Source: %s",
+			len(rewards), year, strings.Join(parts, ", "), valueNote, srcCryptoTDM),
+		Refs: refs})
+}
+
+func abs(n int64) int64 {
+	if n < 0 {
+		return -n
+	}
+	return n
+}

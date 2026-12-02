@@ -224,8 +224,10 @@ The `ie` package implements, per tax year:
 - **CGT**: share matching (FIFO; s581: shares bought in the 4 weeks before a
   sale are matched first, latest first, and a loss is restricted when the
   shares are bought back within 4 weeks after), splits keep cost (s584), cash
-  takeovers are sales, share exchanges and mixed mergers are flagged (s586), crypto
-  disposals, the €1,270 annual exemption, loss carry-forward, the two payment
+  takeovers are sales, share exchanges and mixed mergers are flagged (s586), a
+  broker's position closure sells the whole holding, crypto disposals (rewards
+  enter at the value given, else zero, and are flagged: Revenue's crypto manual
+  is silent on staking; coins sent or received are flagged), the €1,270 annual exemption, loss carry-forward, the two payment
   periods (gains 1 Jan to 30 Nov due 15 Dec; December gains due 31 Jan) and the
   return deadline (31 October of the following year, Form CG1 or Form 11).
 - **Debts**: losses on simple debts are not allowable for the original creditor

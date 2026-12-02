@@ -27,6 +27,19 @@ type rowOut struct {
 	Record  *draft
 	Trade   *model.Trade
 	Warning string
+	// Checkpoint is a holding the export states at a moment (e.g. shares
+	// moved between a broker's companies). The row is skipped; Post hooks
+	// may compare it with the holding the file's trades give.
+	Checkpoint *checkpoint
+}
+
+// checkpoint is a holding stated by an export: Qty of Asset at the moment
+// in Key (the profile's source key).
+type checkpoint struct {
+	Row   int
+	Asset string
+	Qty   int64
+	Key   string
 }
 
 // Profile describes one export format.

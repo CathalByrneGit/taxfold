@@ -92,10 +92,20 @@ const (
 	// exchange, or a merger paying cash and shares). Qty is the signed change
 	// in this asset; the CGT computation flags it until the person decides.
 	Action Side = "action"
+	// Close disposes of the whole holding for the cash in Total (a broker
+	// closing a position, e.g. a delisted share). Qty is 0 when imported; the
+	// CGT computation uses the quantity held on the day.
+	Close Side = "close"
+	// Reward is an acquisition received rather than bought (crypto staking
+	// or "learn" rewards). Total is its value if the export gave one, else 0;
+	// the computation flags rewards because their tax treatment is unclear.
+	Reward Side = "reward"
 )
 
 // ValidSide reports whether s is a known trade side.
-func ValidSide(s Side) bool { return s == Buy || s == Sell || s == Split || s == Action }
+func ValidSide(s Side) bool {
+	return s == Buy || s == Sell || s == Split || s == Action || s == Close || s == Reward
+}
 
 // QtyScale is the fixed-point scale for asset quantities (8 decimals, enough for BTC).
 const QtyScale = 100_000_000

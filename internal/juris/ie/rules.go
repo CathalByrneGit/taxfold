@@ -55,6 +55,7 @@ const (
 	srcShareExchange = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-19/19-04-10.pdf"
 	srcS584          = "https://www.irishstatutebook.ie/1997/en/act/pub/0039/sec0584.html"
 	srcS581          = "https://www.revenue.ie/en/tax-professionals/tdm-wm/income-tax-capital-gains-tax-corporation-tax/part-19/19-04-03.pdf"
+	srcCryptoTDM     = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-02/02-01-03.pdf"
 	srcUSTreaty      = "https://www.revenue.ie/en/tax-professionals/documents/double-taxation-treaties/u/usa-1997.pdf"
 	srcForeignTax    = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-34/34-00-01.pdf"
 	srcExitTax2026   = "https://www.mccannfitzgerald.com/knowledge/asset-management-and-investment-funds/budget-2027-a-welcome-step-on-deemed-disposal-but-the-job-isnt-finished2"

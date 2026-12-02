@@ -30,6 +30,8 @@ type Result struct {
 	Trades      []model.Trade  `json:"trades"`
 	Skipped     int            `json:"skipped"`
 	Warnings    []string       `json:"warnings"`
+
+	checkpoints []checkpoint
 }
 
 // Hash returns the hex SHA-256 of data. Files are identified by content.
@@ -147,6 +149,10 @@ func parse(data []byte, header []string, rows [][]string, p *Profile, errs *[]Ro
 				warnOrder = append(warnOrder, out.Warning)
 			}
 			warnRows[out.Warning] = append(warnRows[out.Warning], rowNo)
+		}
+		if c := out.Checkpoint; c != nil {
+			c.Row = rowNo
+			res.checkpoints = append(res.checkpoints, *c)
 		}
 		if t := out.Trade; t != nil {
 			t.ID, t.FileHash, t.Row = id, hash, rowNo

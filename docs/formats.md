@@ -8,6 +8,7 @@ taxfold detects the format from a CSV's header row. Force one with
 | `revolut` | Revolut | unverified | Type, Product, Started Date, Completed Date, Description, Amount, Fee, Currency, State |
 | `boi-pdf` | Bank of Ireland | verified (shape, 2026-12-02) | PDF statement with Date, Transaction details, Payments - out, Payments - in, Balance |
 | `revolut-trading` | Revolut (stocks) | verified (shape, 2026-12-02) | Date, Ticker, Type, Quantity, Price per share, Total Amount, Currency, FX Rate |
+| `revolut-crypto` | Revolut (crypto) | verified (shape, 2026-12-02) | Symbol, Type, Quantity, Price, Value, Fees, Date |
 | `bunq` | bunq | unverified | Date, Interest Date, Amount, Account, Counterparty, Name, Description |
 | `raisin` | Raisin | unverified | Booking date, Transaction type, Amount, Currency, Partner bank |
 | `aib` | AIB | unverified | Posted Account, Posted Transactions Date, Description1, Debit Amount, Credit Amount |
@@ -54,6 +55,33 @@ exchange rate for each row.
   or cash and shares, is not applied: it is flagged in the report until you
   enter the result in the trades template, because the cost has to be split
   by market value.
+- **Spin-offs** (for example GE HealthCare from GE) often have no row at all.
+- **Older exports.** In August 2023 Revolut moved every position from Revolut
+  Trading Ltd to Revolut Securities Europe UAB. Those rows are not sales;
+  taxfold skips them and compares each quantity moved with the holding your
+  rows give, and warns about any difference (usually a spin-off). A
+  "POSITION CLOSURE" (a delisted share closed out for cash) is a sale of the
+  whole holding on that day. Dividend tax corrections are imported with the
+  dividends, so a correction and its reversal cancel.
+
+## Revolut crypto
+
+Export the crypto account statement as **CSV**, all time, for the same reason
+as stocks.
+
+- **Buys and sells** become crypto trades. The fee is added to the cost of a
+  buy and taken from the proceeds of a sale.
+- **Dollar prices.** Some older rows are priced in US dollars, and the export
+  gives no exchange rate. taxfold skips them with a warning: enter them in euro
+  in the trades template (`class` crypto).
+- **Staking and learn rewards** add coins, but the export gives them no value,
+  and Revenue's crypto guidance ([Part 02-01-03](https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-02/02-01-03.pdf))
+  does not say how they are taxed. taxfold adds them to your holding at a cost
+  of zero, counts no income, and flags each year's rewards in the report.
+- **Stake and Unstake** keep the coins in your account and are skipped.
+- **Send and Receive** are flagged, not applied: a move between your own
+  wallets is not a disposal, but paying someone in crypto is.
+- **Token migrations** (such as MATIC to POL) have no row; enter them yourself.
 
 The annual "Costs and Charges Report" PDF is a regulatory summary with no
 transactions; taxfold does not need it.

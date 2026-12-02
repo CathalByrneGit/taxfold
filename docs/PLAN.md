@@ -86,7 +86,15 @@ mapping twins.
 5. XLSX ingest: done with excelize (dates and numbers read as stored). Text PDFs: Bank of Ireland
    statements are done (`boi-pdf`, via the approved `ledongthuc/pdf`); next the
    Revolut trading statement PDF (commissions, ISINs) and Employment Detail Summary.
-6. FX conversion with cached ECB reference rates recorded as evidence.
+6. FX conversion with cached ECB reference rates recorded as evidence. The
+   Revolut crypto export prices some 2021-22 buys in dollars with no rate;
+   they are skipped with a warning until this exists.
+9. Crypto (Revolut crypto export, done 2026-12-02): rewards have no value in
+   the export and Revenue's crypto manual (Part 02-01-03) is silent on staking,
+   so they enter the pool at zero cost and are flagged. Still to do: a way to
+   set a value on imported rewards (and on spin-off shares such as GEHC, with
+   the parent's cost apportioned under s584), token migrations (MATIC to POL),
+   and income treatment once Revenue states one.
 7. Form 11 scope: rental income, self-employment, preliminary tax.
 8. AI and analytics: see the next section. A1 (`taxfold mcp`), A2 (mappings)
    A3 (model-suggested mappings), A4 (scanned PDFs), A5 (kind suggestions) and

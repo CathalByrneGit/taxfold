@@ -1,6 +1,7 @@
 package ie
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/CathalByrneGit/taxfold/internal/model"
@@ -72,5 +73,68 @@ func TestRescaleExact(t *testing.T) {
 	big := []l{{900_000_000 * q}}
 	if got := rescale(big, 900_000_000*q, 1_800_000_000*q, func(x *l) *int64 { return &x.qty }); got[0].qty != 1_800_000_000*q {
 		t.Fatalf("large quantities overflowed: %d", got[0].qty)
+	}
+}
+
+// A position closed by the broker for cash disposes of the whole holding.
+func TestPositionClosure(t *testing.T) {
+	trades := []model.Trade{
+		trade("b1", "2022-01-10", "GONE", model.Buy, 2*q, 10000),
+		trade("b2", "2022-02-10", "GONE", model.Buy, 1*q, 5000),
+		trade("x", "2023-04-14", "GONE", model.Split, -2*q, 0), // consolidation: 1 share left
+		trade("c", "2026-03-29", "GONE", model.Close, 0, 6),
+		trade("e", "2026-04-01", "NONE", model.Close, 0, 100),
+	}
+	res, err := Compute(2026, nil, trades, model.DefaultSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := disposal(t, res, "c")
+	if d.Qty != q || d.Cost.Minor != 15000 || d.Gain.Minor != 6-15000 || hasFlag(res, "cgt.close-empty.c") {
+		t.Fatalf("closure = %+v, flags %+v", d, res.Flags)
+	}
+	if !hasFlag(res, "cgt.close-empty.e") {
+		t.Fatalf("closing a holding taxfold lacks must be flagged: %+v", res.Flags)
+	}
+	if fig(t, res, "cgt.losses") != 15000-6 {
+		t.Fatalf("losses = %d", fig(t, res, "cgt.losses"))
+	}
+}
+
+// Crypto rewards join the pool at the value given (zero if none) and the
+// year's rewards are flagged once; coins sent out are flagged, not applied.
+func TestCryptoRewardsAndMoves(t *testing.T) {
+	crypto := func(tr model.Trade) model.Trade { tr.Class = model.ClassCrypto; return tr }
+	trades := []model.Trade{
+		crypto(trade("b", "2025-01-05", "EXC", model.Buy, 1*q, 1000)),
+		crypto(trade("r0", "2025-06-01", "EXC", model.Reward, 1*q, 0)), // earlier year: not in this year's flag
+		crypto(trade("r1", "2026-02-01", "EXC", model.Reward, 1*q, 0)),
+		crypto(trade("r2", "2026-02-02", "EXD", model.Reward, q/2, 300)),
+		crypto(trade("m", "2026-03-01", "EXC", model.Action, -q, 0)),
+		crypto(trade("s", "2026-11-01", "EXC", model.Sell, 3*q, 9000)),
+	}
+	res, err := Compute(2026, nil, trades, model.DefaultSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := disposal(t, res, "s"); d.Cost.Minor != 1000 || hasFlag(res, "cgt.unmatched") {
+		t.Fatalf("sale = %+v, flags %+v", d, res.Flags)
+	}
+	var reward *Flag
+	for i, f := range res.Flags {
+		if f.ID == "crypto.rewards.2026" {
+			reward = &res.Flags[i]
+		}
+	}
+	if reward == nil || len(reward.Refs) != 2 || !strings.Contains(reward.Message, "1 EXC, 0.5 EXD") || !strings.Contains(reward.Message, "1 of them with no value") {
+		t.Fatalf("reward flag = %+v", reward)
+	}
+	if !hasFlag(res, "cgt.action.m") {
+		t.Fatalf("flags = %+v", res.Flags)
+	}
+	for _, f := range res.Flags {
+		if f.ID == "cgt.action.m" && !strings.Contains(f.Message, "sent out of") {
+			t.Fatalf("crypto move message = %s", f.Message)
+		}
 	}
 }
