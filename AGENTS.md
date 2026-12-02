@@ -25,9 +25,13 @@ add a rule here in the same change that fixes it.
 
 - Go version: `go.mod` is the authority (currently Go 1.24). Check unfamiliar
   syntax against the installed toolchain before calling it an error.
-- Pure Go, standard library plus **one approved module**: `modernc.org/sqlite`
-  (approved 2026-12-01, pinned to v1.45.0, the newest release whose `go.mod`
-  still says Go 1.24; v1.46+ needs Go 1.25+). `CGO_ENABLED=0` must always
+- Pure Go, standard library plus **two approved modules**:
+  - `modernc.org/sqlite` (approved 2026-12-01, pinned to v1.45.0, the newest
+    release whose `go.mod` still says Go 1.24; v1.46+ needs Go 1.25+).
+  - `github.com/ledongthuc/pdf` (BSD-3, no dependencies, Go 1.24; approved
+    2026-12-02) for text PDFs, used only through `internal/pdf/text.go`, which
+    turns its panics into errors and reads each page in isolation.
+  `CGO_ENABLED=0` must always
   build. Adding any other module needs the user's approval and a note here.
   Before bumping a module, check its `go` directive does not raise ours:
   `curl -s https://proxy.golang.org/<module>/@v/<version>.mod | grep '^go '`.
@@ -202,7 +206,7 @@ to every later storage change:
 |---|---|---|---|
 | Storage (added) | `modernc.org/sqlite` | BSD-3 | JSON store |
 | Excel import | `github.com/xuri/excelize/v2` | BSD-3 | hand-rolled zip/xml reader |
-| PDF text (Employment Detail Summary, statements) | check licence first; prefer pure Go | - | nothing yet |
+| PDF text (added) | `github.com/ledongthuc/pdf` | BSD-3 | nothing (text PDFs were refused) |
 | Web UI (later) | Svelte + kit-ui (as docbank/Kishtin) | Apache-2.0 | html/template pages |
 
 ## Ireland: first jurisdiction

@@ -28,6 +28,41 @@ type Page struct {
 	Image    image.Image // nil for a page with no image
 	Encoding string
 	Text     string // if set, the page also draws this text
+	Texts    []Text // positioned text, for statement-like layouts
+}
+
+// Text is a string drawn at a position (points from the bottom left) in
+// Helvetica. Width gives its advance so callers can right-align numbers.
+type Text struct {
+	X, Y, Size float64
+	S          string
+}
+
+// GlyphWidth is the advance of every character in the synthetic font, in
+// thousandths of the font size (a fixed width keeps layouts predictable).
+const GlyphWidth = 500
+
+// Width is the width of s at size in the synthetic font.
+func Width(s string, size float64) float64 {
+	return float64(len(s)) * GlyphWidth * size / 1000
+}
+
+// RightAligned returns a Text whose right edge is at x.
+func RightAligned(x, y, size float64, s string) Text {
+	return Text{X: x - Width(s, size), Y: y, Size: size, S: s}
+}
+
+func escapePDF(s string) string {
+	return strings.NewReplacer(`\`, `\\`, "(", `\(`, ")", `\)`).Replace(s)
+}
+
+// fontDict is Helvetica with an explicit width table for printable ASCII.
+func fontDict() string {
+	ws := make([]string, 95)
+	for i := range ws {
+		ws[i] = fmt.Sprint(GlyphWidth)
+	}
+	return "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 126 /Widths [" + strings.Join(ws, " ") + "] >>"
 }
 
 // Options change the file's structure.
@@ -155,12 +190,15 @@ func Build(pages []Page, o Options) []byte {
 			content = fmt.Sprintf("q 612 0 0 792 0 0 cm /Im%d Do Q\n", i)
 		}
 		if p.Text != "" {
-			content += fmt.Sprintf("BT /F1 12 Tf 72 720 Td (%s) Tj ET\n", strings.NewReplacer("(", `\(`, ")", `\)`).Replace(p.Text))
+			content += fmt.Sprintf("BT /F1 12 Tf 72 720 Td (%s) Tj ET\n", escapePDF(p.Text))
+		}
+		for _, t := range p.Texts {
+			content += fmt.Sprintf("BT /F1 %.1f Tf %.2f %.2f Td (%s) Tj ET\n", t.Size, t.X, t.Y, escapePDF(t.S))
 		}
 		contents := w.add(streamObj("/Filter /FlateDecode", deflate([]byte(content))))
 		res := ""
 		if !o.InheritResources {
-			res = fmt.Sprintf("/Resources << /XObject << %s >> /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>", xobj)
+			res = fmt.Sprintf("/Resources << /XObject << %s >> /Font << /F1 %s >> >>", xobj, fontDict())
 		}
 		pn := w.add([]byte(fmt.Sprintf("<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] %s /Contents %d 0 R >>", tree, res, contents)))
 		pageNums = append(pageNums, pn)
