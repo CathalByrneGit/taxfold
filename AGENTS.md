@@ -269,7 +269,11 @@ The `ie` package implements, per tax year:
   `USCExempt`, `PRSIUnearned`; 2026 only so far). USC is stacked on the gross
   pay the person enters (`paye_income_cents`) and never charged on deposit
   interest; PRSI (PAYE only, blended rate for a mid-year change) covers
-  dividends and interest. A year without rates is flagged, never guessed.
+  dividends and interest. A year without rates is flagged, never guessed;
+  the person can enter that year's rates with their source page
+  (`taxfold value rates`), which fill the gap but never override a table.
+  Rates are not fetched: Revenue publishes none machine-readable, and #8
+  allows only ECB and model calls.
 - **Funds/ETFs** (`funds.go`): trades with `Class: fund` skip CGT. Sales are
   matched FIFO per ISIN and taxed at the exit-tax rate for the year (or
   `Settings.ExitTaxRateBps` if set, shown as `settings.exit.rate`); no

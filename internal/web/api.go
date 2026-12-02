@@ -100,6 +100,7 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/values/price", s.apiValuesPrice)
 	mux.HandleFunc("POST /api/values/reorg", s.apiValuesReorg)
 	mux.HandleFunc("POST /api/values/savings", s.apiValuesSavings)
+	mux.HandleFunc("POST /api/values/rates", s.apiValuesRates)
 	mux.HandleFunc("POST /api/values/remove", s.apiValuesRemove)
 }
 
@@ -396,6 +397,16 @@ func (s *Server) apiValuesSavings(w http.ResponseWriter, r *http.Request) {
 	err := readJSON(w, r, &f)
 	if err == nil {
 		v, err = s.a.AddSavings(f)
+	}
+	writeAPI(w, v, err)
+}
+
+func (s *Server) apiValuesRates(w http.ResponseWriter, r *http.Request) {
+	var f app.RatesForm
+	var v app.Value
+	err := readJSON(w, r, &f)
+	if err == nil {
+		v, err = s.a.AddRates(f)
 	}
 	writeAPI(w, v, err)
 }

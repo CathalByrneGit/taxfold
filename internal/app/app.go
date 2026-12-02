@@ -109,7 +109,7 @@ func (a *App) Report(year int) (*ie.Result, error) {
 		return nil, err
 	}
 	reorgs := a.activeReorgs()
-	res, err := ie.Compute(year, recs, trades, a.S.Settings(), ie.Inputs{Reorgs: reorgs})
+	res, err := ie.Compute(year, recs, trades, a.S.Settings(), ie.Inputs{Reorgs: reorgs, Rates: a.enteredRates(year)})
 	if err != nil {
 		return nil, err
 	}

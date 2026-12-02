@@ -85,8 +85,10 @@ Open items first, then what is done (for the record).
    end-to-end tests run by `make check` (as Kishtin's `e2e/`), covering
    import, queue, apply, settings and values with synthetic data. Then delete
    the old classic-page screenshots in `docs/screenshots/` once PR #3 is merged.
-2. **2027 rates**: USC bands and PRSI for 2027 once Revenue and the DSP
-   publish them (2027 is flagged until then); check the rest of the 2027 table.
+2. **2027 rates**: add USC bands and PRSI to the 2027 table once Revenue and
+   the DSP publish them. Until then a person can enter them, with the source
+   page, in the app (done 2026-12-02: `taxfold value rates`, Values page);
+   entered rates only fill a gap.
 3. **Account balances**: done 2026-12-02 (`Record.Balance`, migration 0008;
    AIB, BOI CSV and PDF, Revolut, PTSB, generic, mappings). Checks compare
    balances within and between statements; Year by year shows average

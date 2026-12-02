@@ -226,6 +226,9 @@ func TestAPIValuesDeadlinesChecks(t *testing.T) {
 	if w := postJSON(t, s, h, "/api/values/savings", map[string]string{"institution": "Raisin", "opened": "2025-07-01", "amount": "10000", "rate": "3"}); w.Code != http.StatusBadRequest {
 		t.Fatalf("savings without maturity: %d", w.Code)
 	}
+	if w := postJSON(t, s, h, "/api/values/rates", map[string]any{"year": 2026, "usc_exempt": "13000", "usc_bands": "12012:0.5,:8", "prsi": "4", "source": "https://www.revenue.ie/"}); w.Code != http.StatusBadRequest {
+		t.Fatalf("rates for a year taxfold has: %d", w.Code)
+	}
 	if w := postJSON(t, s, h, "/api/values/remove", map[string]string{"id": "v1"}); w.Code != http.StatusOK {
 		t.Fatalf("remove: %d", w.Code)
 	}

@@ -136,16 +136,39 @@ func eur(m int64) money.Amount { return money.New(m, "EUR") }
 // Inputs are values the person entered that no file holds.
 type Inputs struct {
 	Reorgs []model.Reorg
+	// Rates are USC and PRSI rates the person entered for a year taxfold's
+	// tables do not have yet. They only fill gaps: a year with built-in
+	// rates keeps them.
+	Rates *EnteredRates
+}
+
+// EnteredRates are a year's USC and PRSI rates as the person entered them,
+// already checked, as rule values whose Source is the page they gave.
+type EnteredRates struct {
+	USCExempt    Value
+	USCBands     []USCBand
+	PRSIUnearned Value
 }
 
 func Compute(year int, recs []model.Record, trades []model.Trade, set model.Settings, inputs ...Inputs) (*Result, error) {
 	var in Inputs
 	for _, i := range inputs {
 		in.Reorgs = append(in.Reorgs, i.Reorgs...)
+		if i.Rates != nil {
+			in.Rates = i.Rates
+		}
 	}
 	rules, err := For(year)
 	if err != nil {
 		return nil, err
+	}
+	if r := in.Rates; r != nil {
+		if len(rules.USCBands) == 0 {
+			rules.USCExempt, rules.USCBands = r.USCExempt, r.USCBands
+		}
+		if rules.PRSIUnearned.ID == "" {
+			rules.PRSIUnearned = r.PRSIUnearned
+		}
 	}
 	// Empty slices, never nil, so JSON output always has [] (stable schema for agents).
 	res := &Result{Jurisdiction: "IE", Year: year, Notice: Notice, Rules: rules.All(),
@@ -329,7 +352,7 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 		switch {
 		case len(rules.USCBands) == 0 || rules.PRSIUnearned.ID == "":
 			res.Flags = append(res.Flags, Flag{ID: "usc-prsi.no-rates",
-				Message: fmt.Sprintf("taxfold does not have the %d USC and PRSI rates yet, so they are not estimated.", year)})
+				Message: fmt.Sprintf("taxfold does not have the %d USC and PRSI rates yet, so they are not estimated. Once Revenue publishes them, enter them on the Values page (`taxfold value rates`) with the page they came from.", year)})
 		default:
 			if uscBase > 0 && set.PAYEIncomeCents == 0 {
 				res.Flags = append(res.Flags, Flag{ID: "settings.paye-income",

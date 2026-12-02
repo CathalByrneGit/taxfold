@@ -319,6 +319,12 @@ using" removes a value from reports, but it stays listed.
   payments count as interest from that bank (not an Irish bank, so declared
   at the DIRT rate unless you say otherwise in Settings) and are flagged as
   estimates: check them against the bank's interest certificate.
+- **A year's USC and PRSI rates**, for a tax year taxfold does not have yet:
+  `taxfold value rates --rates-year 2027 --usc-exempt 13000 --usc-bands "12012:0.5,28700:2,70044:3,:8" --prsi 4.35 --source https://www.revenue.ie/...`.
+  Revenue publishes no machine-readable rates, so taxfold does not fetch
+  them; you copy them once from Revenue (USC) and the Department of Social
+  Protection (PRSI). The report cites the page you give. Entered rates only
+  fill a year taxfold lacks; they never replace its own sourced rates.
 - **Mergers and spin-offs** are settled with market values on the day:
 
   ```

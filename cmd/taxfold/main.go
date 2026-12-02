@@ -53,6 +53,10 @@ Commands:
               [--name N] [--note N]
                         a savings account with no export (e.g. Raisin): taxfold
                         works out the interest it pays, as an estimate
+  value rates --year Y --usc-exempt EUR --usc-bands "12012:0.5,28700:2,70044:3,:8"
+              --prsi PCT --source URL
+                        a year's USC and PRSI rates, for a year taxfold does not
+                        have yet (entered rates never replace built-in ones)
   value remove ID       stop using a value (it stays listed)
   fx                    show the exchange-rate file used for trades not in euro
   fx update             fetch the ECB's euro reference rates (the only time taxfold
@@ -176,6 +180,11 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&vf.rate, "rate", "", "savings: yearly interest rate in percent, e.g. 2.75")
 		fs.StringVar(&vf.matures, "matures", "", "savings: maturity date of a fixed term")
 		fs.StringVar(&vf.closed, "closed", "", "savings: the day an easy-access account was closed")
+		fs.IntVar(&vf.year, "rates-year", 0, "rates: the tax year (also --year)")
+		fs.StringVar(&vf.uscExempt, "usc-exempt", "", "rates: USC exemption limit in euro, e.g. 13000")
+		fs.StringVar(&vf.uscBands, "usc-bands", "", "rates: USC bands as limit:rate, the last with no limit, e.g. \"12012:0.5,28700:2,70044:3,:8\"")
+		fs.StringVar(&vf.prsi, "prsi", "", "rates: PRSI on unearned income for the year, in percent, e.g. 4.35")
+		fs.StringVar(&vf.source, "source", "", "rates: the Revenue or gov.ie page the rates came from")
 		fs.StringVar(&vf.pays, "pays", "", "savings: when interest is paid: maturity (default), annually, quarterly or monthly")
 	case "import":
 		fs.StringVar(&profile, "profile", "", "force a profile instead of detecting it")
@@ -913,6 +922,8 @@ func cmdPlan(out io.Writer, a *app.App, c common) error {
 type valueFlags struct {
 	from, to, date, qty, newValue, retained, cash, note            string
 	institution, name, opened, amount, rate, matures, closed, pays string
+	year                                                           int
+	uscExempt, uscBands, prsi, source                              string
 }
 
 func cmdValue(out io.Writer, a *app.App, c common, pos []string, f valueFlags) error {
@@ -944,6 +955,12 @@ func cmdValue(out io.Writer, a *app.App, c common, pos []string, f valueFlags) e
 		return nil
 	case pos[0] == "price" && len(pos) == 3:
 		v, err = a.AddPrice(model.Price{Asset: pos[1], EUR: pos[2], From: f.from, To: f.to, Note: f.note})
+	case pos[0] == "rates" && len(pos) == 1:
+		y := f.year
+		if y == 0 {
+			y = c.year
+		}
+		v, err = a.AddRates(app.RatesForm{Year: y, USCExempt: f.uscExempt, USCBands: f.uscBands, PRSI: f.prsi, Source: f.source, Note: f.note})
 	case pos[0] == "savings" && len(pos) == 1:
 		v, err = a.AddSavings(app.SavingsForm{Institution: f.institution, Name: f.name, Opened: f.opened, Amount: f.amount, Rate: f.rate,
 			Matures: f.matures, Closed: f.closed, Pays: f.pays, Note: f.note})

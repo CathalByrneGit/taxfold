@@ -8,6 +8,7 @@
 
   let price = $state({ asset: "", eur: "", from: "", to: "", note: "" });
   let savings = $state({ institution: "", name: "", opened: "", amount: "", rate: "", matures: "", closed: "", pays: "maturity", note: "" });
+  let rates = $state({ year: "", usc_exempt: "", usc_bands: "", prsi: "", source: "", note: "" });
   let reorg = $state({ date: "", from: "", to: "", qty: "", new_value: "", retained_value: "", cash: "", note: "" });
 
   function load() {
@@ -63,7 +64,7 @@
         {#each values as v (v.id)}
           <tr class:muted={v.removed_at}>
             <td>{v.id}</td>
-            <td><Chip size="sm" tone="neutral">{v.kind === "price" ? "Price" : v.kind === "savings" ? "Savings account" : "Merger or spin-off"}</Chip> {v.summary}</td>
+            <td><Chip size="sm" tone="neutral">{({ price: "Price", savings: "Savings account", rates: "Tax rates", reorg: "Merger or spin-off" } as Record<string, string>)[v.kind] ?? v.kind}</Chip> {v.summary}</td>
             <td class="nowrap">{v.added_at}</td>
             <td>{#if v.removed_at}Removed {v.removed_at}{:else}<Button size="sm" label="Stop using" onclick={() => remove(v.id)} />{/if}</td>
           </tr>
@@ -134,6 +135,26 @@
       surface="solid"
       label="Settle it"
       onclick={() => add("/api/values/reorg", reorg, () => (reorg = { date: "", from: "", to: "", qty: "", new_value: "", retained_value: "", cash: "", note: "" }))}
+    />
+  </SettingsSection>
+
+  <SettingsSection
+    title="Add a year's USC and PRSI rates"
+    description="For a tax year taxfold does not have rates for yet (they are set in each autumn's Budget). Copy them from Revenue's USC page and the Department of Social Protection's PRSI rates, and give the page you used: the report cites it. Entered rates never replace the ones built into taxfold."
+  >
+    <div class="grid">
+      <label>Tax year<TextInput bind:value={rates.year} placeholder="2027" /></label>
+      <label>USC: no USC at or below (€)<TextInput bind:value={rates.usc_exempt} placeholder="13000" /></label>
+      <label>USC bands (limit in € : rate %, the last with no limit)<TextInput bind:value={rates.usc_bands} placeholder="12012:0.5, 28700:2, 70044:3, :8" /></label>
+      <label>PRSI on dividends and interest for the year (%)<TextInput bind:value={rates.prsi} placeholder="4.35" /></label>
+      <label>Source page (https)<TextInput bind:value={rates.source} placeholder="https://www.revenue.ie/..." /></label>
+      <label>Note<TextInput bind:value={rates.note} /></label>
+    </div>
+    <Button
+      tone="info"
+      surface="solid"
+      label="Add rates"
+      onclick={() => add("/api/values/rates", { ...rates, year: Number(rates.year) || 0 }, () => (rates = { year: "", usc_exempt: "", usc_bands: "", prsi: "", source: "", note: "" }))}
     />
   </SettingsSection>
 {/if}
