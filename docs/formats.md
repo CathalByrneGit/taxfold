@@ -6,6 +6,7 @@ taxfold detects the format from a CSV's header row. Force one with
 | Profile | Institution | Status | Required columns |
 |---|---|---|---|
 | `revolut` | Revolut | unverified | Type, Product, Started Date, Completed Date, Description, Amount, Fee, Currency, State |
+| `boi-pdf` | Bank of Ireland | verified (shape, 2026-12-02) | PDF statement with Date, Transaction details, Payments - out, Payments - in, Balance |
 | `revolut-trading` | Revolut (stocks) | verified (shape, 2026-12-02) | Date, Ticker, Type, Quantity, Price per share, Total Amount, Currency, FX Rate |
 | `bunq` | bunq | unverified | Date, Interest Date, Amount, Account, Counterparty, Name, Description |
 | `raisin` | Raisin | unverified | Booking date, Transaction type, Amount, Currency, Partner bank |
@@ -156,6 +157,21 @@ sent, then "Send to model".
 
 Mappings cover cash statements. Trade histories still use the `trades` template.
 
+## Bank of Ireland PDF statements
+
+`taxfold import statement.pdf` reads a Bank of Ireland current account
+statement PDF directly: no model, no CSV needed. It finds the table by its
+column headings, carries each day's date to the lines below it, and checks
+every printed balance (and the carried "BALANCE FORWARD" and "SUBTOTAL"
+lines) against the running total. If any balance does not match, nothing is
+imported and taxfold says which line, rather than guess. Pages without the
+table (the deposit guarantee pages, leaflets) are skipped; a page the PDF
+reader cannot open is named in a warning. Each record's account says which
+page it came from ("PDF p.2").
+
+Other banks' PDFs are not read yet: export CSV where you can. A scanned PDF
+(pictures of pages, no text) can be read with a model, below.
+
 ## Scanned PDF statements
 
 `taxfold extract FILE.pdf --send --out rows.csv` (or the Import page) sends the
@@ -168,8 +184,8 @@ the closing balance; otherwise fix the CSV by hand before importing it.
 
 taxfold reads JPEG pages and 8-bit grey or colour pages; black-and-white fax
 encodings (CCITT, JBIG2) and JPEG 2000 are not read, and nor are encrypted PDFs.
-At most 10 pages at a time. PDFs whose pages are text rather than images are
-not read yet.
+At most 10 pages at a time. A PDF whose pages are text rather than images
+needs no model: import it (Bank of Ireland is read directly).
 
 ## Parsing rules
 

@@ -80,7 +80,9 @@ mapping twins.
 1. Verify each bank profile against a real export (shape only) and flip `Verified`.
 2. Apply the 4-week rule instead of only flagging it; same-day matching.
 3. Foreign tax credit per dividend (treaty rate table); USC and PRSI estimates.
-5. XLSX ingest (stdlib `archive/zip` + `encoding/xml`), then text PDFs (Employment Detail Summary).
+5. XLSX ingest (stdlib `archive/zip` + `encoding/xml`). Text PDFs: Bank of Ireland
+   statements are done (`boi-pdf`, via the approved `ledongthuc/pdf`); next the
+   Revolut trading statement PDF (commissions, ISINs) and Employment Detail Summary.
 6. FX conversion with cached ECB reference rates recorded as evidence.
 7. Form 11 scope: rental income, self-employment, preliminary tax.
 8. AI and analytics: see the next section. A1 (`taxfold mcp`), A2 (mappings)

@@ -41,6 +41,9 @@ func Hash(data []byte) string {
 // Parse reads a CSV export. If profile is empty the profile is detected from
 // the header row. extra adds the person's own mappings to the built-in formats.
 func Parse(data []byte, profile string, extra ...*Profile) (*Result, error) {
+	if IsPDF(data) {
+		return parsePDF(data, profile)
+	}
 	header, rows, err := readCSV(data)
 	if err != nil {
 		return nil, err
@@ -49,6 +52,9 @@ func Parse(data []byte, profile string, extra ...*Profile) (*Result, error) {
 	if profile != "" {
 		if p = Lookup(profile, extra...); p == nil {
 			return nil, fmt.Errorf("unknown profile %q (see `taxfold profiles`)", profile)
+		}
+		if p.pdf != nil {
+			return nil, fmt.Errorf("profile %s reads PDF statements, and this file is not a PDF", p.Name)
 		}
 		if missing := p.missing(header); len(missing) > 0 {
 			return nil, fmt.Errorf("profile %s: file is missing columns %v", p.Name, missing)

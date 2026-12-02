@@ -7,8 +7,9 @@ by when. It runs on your own computer. Ireland is the first country supported.
 
 ## What it does
 
-1. **Import** bank and investment statements: Revolut, bunq, Raisin, AIB,
-   Bank of Ireland, PTSB, or the generic cash and trades templates. For any
+1. **Import** bank and investment statements: Revolut (current account and
+   stocks), bunq, Raisin, AIB, Bank of Ireland (CSV or PDF statement), PTSB, or
+   the generic cash and trades templates. For any
    other bank, describe its export once in a small JSON *mapping*, test it on a
    real file and save it (see [docs/formats.md](docs/formats.md)).
 2. **Classify** each payment (interest, dividend, salary, transfer...). Rules
@@ -101,7 +102,7 @@ Two more things a model can do, each previewed before anything is sent:
   page). The page images go to a model **on this computer only**, because an
   image cannot be redacted. taxfold checks every row and that the opening
   balance plus the rows equals the closing balance, and gives you a CSV to
-  import. PDFs with real text are not read yet; use the bank's CSV export.
+  import. Text PDFs need no model: Bank of Ireland statements import directly.
 
 For mappings, what is sent is the column names and at most 8 rows, with IBANs, account,
 card and PPS numbers reduced to their last four characters. The proposal is

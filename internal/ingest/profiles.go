@@ -43,6 +43,8 @@ type Profile struct {
 	Signature string
 	// reads lists columns a mapping uses beyond Headers, to warn when absent.
 	reads []string
+	// pdf, if set, makes this a text-PDF statement layout instead of a CSV format.
+	pdf *pdfLayout
 
 	Record func(r row) (*draft, error)       // cash statements
 	Trade  func(r row) (*model.Trade, error) // trade histories
@@ -95,6 +97,9 @@ func Detect(header []string, extra ...*Profile) *Profile {
 	}
 	var best *Profile
 	for _, p := range append(extra, registry...) {
+		if p.pdf != nil {
+			continue // PDF layouts are chosen by parsePDF, never from CSV headers
+		}
 		if len(p.missing(header)) > 0 {
 			continue
 		}

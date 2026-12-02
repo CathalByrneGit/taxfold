@@ -91,7 +91,7 @@ func (a *App) PrepareExtraction(name string, raw []byte) (*Extraction, error) {
 		e.Skipped = append(e.Skipped, p.Skipped...)
 		if len(p.Images) == 0 {
 			if p.HasText {
-				return nil, fmt.Errorf("page %d of %s is a text page, not a scan. Text PDFs are not read yet; export the statement as CSV instead", p.Number, e.File)
+				return nil, fmt.Errorf("page %d of %s is a text page, not a scan: no model is needed. Import it with `taxfold import` (Bank of Ireland statements are read directly), or export CSV from your bank", p.Number, e.File)
 			}
 			return nil, fmt.Errorf("page %d of %s has no image taxfold can read%s", p.Number, e.File, skippedNote(p.Skipped))
 		}
