@@ -37,6 +37,9 @@ Commands:
   mapping list|show NAME|remove NAME
   mapping suggest FILE [--send] [--out F]  ask your model to propose a mapping:
                         shows what would be sent; --send sends it (opt-in in settings)
+  extract FILE.pdf [--send] [--out F.csv]  read a scanned PDF statement with your
+                        local model; shows what would be sent; --send reads it and
+                        checks the rows against the statement's balances
   model-calls           every call made to a model: when, where, what (hashes)
   records               list imported records
   set-kind ID KIND      queue a change to a record's classification
@@ -149,6 +152,9 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&mf.name, "model-name", "", "model name, e.g. llama3.1:8b")
 		fs.StringVar(&mf.cloud, "model-cloud", "", "opt in to a model not on this computer by naming its provider; 'none' to opt out")
 		fs.StringVar(&mf.keyEnv, "model-key-env", "", "name of the environment variable holding an API key; 'none' to clear")
+	case "extract":
+		fs.BoolVar(&send, "send", false, "send the page images to your local model")
+		fs.StringVar(&outFile, "out", "", "write the checked rows to this CSV file")
 	case "review":
 		fs.BoolVar(&send, "send", false, "suggest: send the shown prompt to your model")
 	case "mapping":
@@ -178,6 +184,8 @@ func run(args []string, out io.Writer) error {
 		return cmdMapping(out, a, c, pos)
 	case "model-calls":
 		return cmdModelCalls(out, a, c)
+	case "extract":
+		return cmdExtract(out, a, c, pos, send, outFile)
 	case "import":
 		return cmdImport(out, a, c, pos, profile)
 	case "records":
@@ -638,6 +646,89 @@ func cmdSuggestKinds(out io.Writer, a *app.App, c common, send bool) error {
 		fmt.Fprintf(out, "  kept your own queued change for %s\n", id)
 	}
 	fmt.Fprintln(out, "\nNothing is applied yet. Check them with `taxfold review`, then `taxfold review apply` or `taxfold review discard`.")
+	return nil
+}
+
+func cmdExtract(out io.Writer, a *app.App, c common, pos []string, send bool, outFile string) error {
+	if len(pos) != 1 {
+		return errors.New("usage: taxfold extract FILE.pdf [--send] [--out ROWS.csv]")
+	}
+	raw, err := os.ReadFile(pos[0])
+	if err != nil {
+		return err
+	}
+	if !send {
+		e, err := a.PrepareExtraction(pos[0], raw)
+		if err != nil {
+			return err
+		}
+		if c.json {
+			return writeJSON(out, e)
+		}
+		if e.Blocked != "" {
+			fmt.Fprintf(out, "Cannot send: %s\n", e.Blocked)
+		} else {
+			fmt.Fprintf(out, "Would send %d page image(s) of %s (%d KB) to %s at %s (on this computer).\n", e.Pages, e.File, e.ImageBytes>>10, e.Model, e.Endpoint)
+		}
+		for _, s := range e.Skipped {
+			fmt.Fprintf(out, "  skipped: %s\n", s)
+		}
+		fmt.Fprintf(out, "Images are sent as they are: they cannot be redacted. Prompt SHA-256 %s\n\n--- instructions ---\n%s\n", e.Prompt.SHA256, e.Prompt.System)
+		if e.Blocked == "" {
+			fmt.Fprintf(out, "\nNothing has been sent. To send exactly this: taxfold extract %s --send --out ROWS.csv\n", pos[0])
+		}
+		return nil
+	}
+	e, err := a.SendExtraction(context.Background(), pos[0], raw)
+	if e == nil {
+		return err
+	}
+	if c.json {
+		if werr := writeJSON(out, e); werr != nil {
+			return werr
+		}
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Sent %d page(s) of %s to %s (logged: taxfold model-calls).\n", e.Pages, e.File, e.Model)
+	if e.Invalid != "" {
+		fmt.Fprintf(out, "The reply was not usable: %s\n%s\n", e.Invalid, e.Reply)
+		return nil
+	}
+	fmt.Fprintf(out, "%s, %s: %d row(s) read", e.Institution, e.Currency, len(e.Rows))
+	if e.Opening != nil && e.Closing != nil {
+		fmt.Fprintf(out, ", opening %s, closing %s", e.Opening, e.Closing)
+	}
+	fmt.Fprintln(out)
+	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	for _, r := range e.Rows {
+		fmt.Fprintf(tw, "  p.%d\t%s\t%s\t%s\n", r.Page, r.Date, r.Amount, r.Description)
+	}
+	tw.Flush()
+	for _, p := range e.RowProblems {
+		fmt.Fprintf(out, "  row problem: %s\n", p)
+	}
+	for _, p := range e.Problems {
+		fmt.Fprintf(out, "  problem: %s\n", p)
+	}
+	for _, w := range e.Warnings {
+		fmt.Fprintf(out, "  warning: %s\n", w)
+	}
+	if e.OK {
+		fmt.Fprintln(out, "\nResult: every row read and they add up to the statement's closing balance.")
+	} else {
+		fmt.Fprintln(out, "\nResult: not checked. Compare the rows with the statement and fix the CSV before importing.")
+	}
+	if outFile != "" {
+		if err := os.WriteFile(outFile, []byte(e.CSV), 0o600); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Wrote %s. Import it with: taxfold import %s\n", outFile, outFile)
+	} else {
+		fmt.Fprintln(out, "Use --out ROWS.csv to keep the rows, then import that file.")
+	}
 	return nil
 }
 
