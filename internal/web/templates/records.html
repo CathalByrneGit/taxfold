@@ -5,7 +5,7 @@
     {{range .Data.Kinds}}<option value="{{.}}" {{if eq (print .) $.Data.Kind}}selected{{end}}>{{.}}</option>{{end}}</select>
     <button class="btn">Filter</button>
   </form>
-  {{if .Queued}}<a class="btn primary" href="/review?year={{.Year}}">Review {{.Queued}} change{{if gt .Queued 1}}s{{end}}</a>{{end}}
+  {{if .Queued}}<a class="btn primary" href="/classic/review?year={{.Year}}">Review {{.Queued}} change{{if gt .Queued 1}}s{{end}}</a>{{end}}
 </div>{{end}}
 
 {{define "content"}}
@@ -16,7 +16,7 @@
     <table><thead><tr><th>Date</th><th>Institution</th><th>Description</th><th class="num">Amount</th><th>Kind</th></tr></thead><tbody>
     {{range .Data.Records}}{{$q := index $.Data.Queued .ID}}
     <tr class="row-link{{if eq .ID $sel}} selected{{end}}" id="{{.ID}}">
-      <td><a class="cover" href="/records?year={{$.Year}}&kind={{$.Data.Kind}}&sel={{.ID}}#detail">{{.Date}}</a></td>
+      <td><a class="cover" href="/classic/records?year={{$.Year}}&kind={{$.Data.Kind}}&sel={{.ID}}#detail">{{.Date}}</a></td>
       <td>{{.Institution}}</td><td>{{.Description}}</td>
       <td class="num {{if neg .}}neg{{end}}">{{.Amount}}</td>
       <td>{{if $q}}<span class="chip warn">{{$q}} (queued)</span>{{else}}<span class="chip{{if eq (print .Kind) "unknown"}} warn{{end}}">{{.Kind}}</span>{{end}}</td></tr>
@@ -42,7 +42,7 @@
         <dt>Version</dt><dd>{{.Version}}</dd>
       </dl>
       <h3>Kind</h3>
-      <form method="post" action="/records/kind" style="display:flex;gap:6px">
+      <form method="post" action="/classic/records/kind" style="display:flex;gap:6px">
         <input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="year" value="{{$.Year}}"><input type="hidden" name="filter" value="{{$.Data.Kind}}">
         {{$cur := .Kind}}{{$q := index $.Data.Queued .ID}}
         <select name="kind" aria-label="Kind">{{range $.Data.Kinds}}<option value="{{.}}" {{if $q}}{{if eq . $q}}selected{{end}}{{else if eq . $cur}}selected{{end}}>{{.}}</option>{{end}}</select>

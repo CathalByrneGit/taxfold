@@ -40,6 +40,17 @@ add a rule here in the same change that fixes it.
     `msoleps` (Apache-2.0), `tiendc/go-deepcopy` (MIT), `xuri/efp`, `xuri/nfp`.
   `CGO_ENABLED=0` must always
   build. Adding any other module needs the user's approval and a note here.
+- The web app's frontend (approved by the user 2026-12-02, Kishtin's stack):
+  Svelte 5 (runes, TypeScript strict), `@kenn-io/kit-ui` as a git submodule
+  in `frontend/vendor/kit-ui` (Apache-2.0, pinned commit), `@lucide/svelte`,
+  built with Vite and Bun into `frontend/dist/`, embedded with `//go:embed`.
+  Nothing from `dist/` is committed: `make build`, `make test` and
+  `make check` run `make frontend` first, so building from source needs Bun;
+  a plain `go build` fails clearly until then. kit-ui's peers (marked,
+  shiki, DOMPurify, @videojs/html) are installed so its source compiles and
+  are bundled only where used. Never use kit-ui's `browser-telemetry` util
+  (#8). Adding any other npm package needs the user's approval, a pinned
+  version and a line in `NOTICE`.
   Before bumping a module, check its `go` directive does not raise ours:
   `curl -s https://proxy.golang.org/<module>/@v/<version>.mod | grep '^go '`.
 - Storage is SQLite (`internal/store/sqlite`, `taxfold.db` per profile) behind
@@ -76,6 +87,7 @@ add a rule here in the same change that fixes it.
 
 ```
 cmd/taxfold/          CLI entry point only. No business logic.
+frontend/             Svelte 5 + kit-ui web app, built into frontend/dist/ and embedded (embed.go).
 internal/model/       Core types: Record, Kind, Disposal, Settings, Redact.
 internal/money/       Integer-cent arithmetic and currency.
 internal/ingest/      CSV reader, delimiter/date sniffing, source profiles.
@@ -142,9 +154,21 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
    Agents and humans use the same commands. Lists are `[]`, never `null`.
 10. **The web app is local-only.** It binds to 127.0.0.1, requires the random
     token printed at startup, and calls the same packages as the CLI
-    (`internal/app`). No business logic in handlers or templates. Every new
-    feature gets a CLI command and a web route alongside its UI, both calling
-    the same `internal/app` function.
+    (`internal/app`). No business logic in handlers, templates or Svelte
+    components. Every new feature gets a CLI command and a web route
+    alongside its UI, both calling the same `internal/app` function.
+    - The app is moving to Svelte + kit-ui in stages (user, 2026-12-02). The
+      Svelte app is served at `/` and reads the JSON API under `/api/`
+      (`writeAPI`: JSON, errors as `{"error": ...}`). Pages not yet ported
+      stay as the classic html/template pages under `/classic/`, which work
+      without JavaScript; the app's sidebar links to them. Port a page by
+      adding its API endpoint and Svelte view, then remove the classic page
+      only when every page is ported. New pages are Svelte.
+    - Svelte: use kit-ui components (Table with TableSort or `unsorted`,
+      Notice, Chip, Card, MetricCard, Button) instead of hand-rolled ones;
+      `kit-ui-check` and `svelte-check --fail-on-warnings` run in
+      `make check`. Format money only from integer minor units
+      (`frontend/src/lib/api.ts`), never as floating-point euros.
     - Layout follows docbank: left sidebar (`--nav-width` 232px), 56px top bar,
       workspace, and a right inspector (`--inspector-width`) that shows the
       selected figure or record. Pages with nothing to inspect use
@@ -153,8 +177,8 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
       accent, borders not shadows, toned callouts from the 9% / 30% / 72% mix,
       13px base that grows on touch. Use the CSS variables in `layout.html`;
       no hex colours elsewhere.
-    - The CSP forbids inline scripts, so pages must work without JavaScript.
-      Forms submit with a visible button, never `onchange`.
+    - The CSP forbids inline scripts. Classic pages must work without
+      JavaScript; forms there submit with a visible button, never `onchange`.
     - UI text is plain English for someone doing their own taxes. Buttons say
       what they do ("Queue change", "Apply all").
     - PRs that change a page include a screenshot of the real page with
@@ -216,7 +240,7 @@ to every later storage change:
 | Excel import (added) | `github.com/xuri/excelize/v2` | BSD-3 | hand-rolled zip/xml reader (planned, not built) |
 | MCP (declined) | `github.com/modelcontextprotocol/go-sdk` | MIT | `internal/mcp`, already built and tested: not worth redoing |
 | PDF text (added) | `github.com/ledongthuc/pdf` | BSD-3 | nothing (text PDFs were refused) |
-| Web UI (later) | Svelte + kit-ui (as docbank/Kishtin) | Apache-2.0 | html/template pages |
+| Web UI (added, in stages) | Svelte + kit-ui (as docbank/Kishtin) | MIT / Apache-2.0 | html/template pages (kept at /classic until ported) |
 
 ## Ireland: first jurisdiction
 

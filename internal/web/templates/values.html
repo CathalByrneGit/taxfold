@@ -8,12 +8,12 @@
   <td>{{.ID}}</td>
   <td><span class="chip">{{if eq .Kind "price"}}Price{{else}}Merger or spin-off{{end}}</span> {{.Summary}}</td>
   <td class="num">{{.AddedAt}}</td>
-  <td>{{if .RemovedAt}}Removed {{.RemovedAt}}{{else}}<form method="post" action="/values/remove"><input type="hidden" name="id" value="{{.ID}}"><button class="btn">Stop using</button></form>{{end}}</td>
+  <td>{{if .RemovedAt}}Removed {{.RemovedAt}}{{else}}<form method="post" action="/classic/values/remove"><input type="hidden" name="id" value="{{.ID}}"><button class="btn">Stop using</button></form>{{end}}</td>
 </tr>{{end}}
 </tbody></table>{{else}}<div class="empty"><div>Nothing entered yet.</div></div>{{end}}
 </section>
 
-<form method="post" action="/values/price">
+<form method="post" action="/classic/values/price">
 <section class="section"><div class="section-head"><h2>Add a coin price</h2><span class="hint">values rewards on those dates that came with no value</span></div>
   <div class="form-row"><label for="asset">Coin</label><input class="input" id="asset" name="asset" placeholder="DOT" required></div>
   <div class="form-row"><label for="eur">Price in euro, per coin</label><input class="input" id="eur" name="eur" inputmode="decimal" placeholder="5.53" required></div>
@@ -24,7 +24,7 @@
 </section>
 </form>
 
-<form method="post" action="/values/reorg">
+<form method="post" action="/classic/values/reorg">
 <section class="section"><div class="section-head"><h2>Settle a merger or spin-off</h2><span class="hint">with market values on the day</span></div>
   <p class="small muted">Your cost is split in proportion to the values below: the new shares keep their share of the cost and your original purchase dates; any cash is a part sale (TCA 1997 s584). For a spin-off you keep the old shares, so give their value too. The broker's notice or the closing prices that day give these figures.</p>
   <div class="form-row"><label for="rdate">Date</label><input class="input" id="rdate" name="date" type="date" required></div>

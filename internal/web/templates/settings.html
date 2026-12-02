@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="workspace no-inspector"><main class="browser">
 {{if .Msg}}<div class="callout ok">{{.Msg}}</div>{{end}}
-<form method="post" action="/settings">
+<form method="post" action="/classic/settings">
 <section class="section"><div class="section-head"><h2>About you</h2></div>
   <div class="form-row"><label for="paye">I'm a PAYE employee or pensioner</label><input id="paye" type="checkbox" name="paye" {{if .Data.Settings.PAYE}}checked{{end}}></div>
   <div class="form-row"><label for="marginal">Marginal income tax rate</label>
@@ -40,7 +40,7 @@
 <button class="btn primary">Save</button>
 </form>
 
-<form method="post" action="/settings/fx" id="fx" enctype="multipart/form-data">
+<form method="post" action="/classic/settings/fx" id="fx" enctype="multipart/form-data">
 <section class="section" style="margin-top:32px"><div class="section-head"><h2>Exchange rates</h2><span class="hint">for trades not in euro</span></div>
   {{with .Data.FX}}
   {{if .Loaded}}<div class="callout ok"><span>ECB reference rates {{.First}} to {{.Last}}, from {{.Source}} ({{.Fetched}}). File SHA-256 <code>{{.SHA256}}</code>.</span></div>
@@ -53,7 +53,7 @@
 </section>
 </form>
 
-<form method="post" action="/settings/model" id="model">
+<form method="post" action="/classic/settings/model" id="model">
 <section class="section" style="margin-top:32px"><div class="section-head"><h2>Model suggestions</h2><span class="hint">optional; off unless you turn it on</span></div>
   {{with .Data.Model}}
   {{if not .Enabled}}<div class="callout ok"><span>Off. taxfold sends nothing to any model.</span></div>

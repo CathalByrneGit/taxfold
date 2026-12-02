@@ -9,8 +9,8 @@
 <td>{{if .Edit.By}}<span class="chip warn">{{.Edit.By}}</span>{{if .Edit.Reason}} <span class="small muted">{{.Edit.Reason}}</span>{{end}}{{else}}<span class="small muted">you</span>{{end}}</td></tr>{{end}}
 </tbody></table>
 <div style="display:flex;gap:8px;margin-top:16px">
-  <form method="post" action="/review/apply"><button class="btn primary">Apply all</button></form>
-  <form method="post" action="/review/discard"><button class="btn">Discard</button></form>
+  <form method="post" action="/classic/review/apply"><button class="btn primary">Apply all</button></form>
+  <form method="post" action="/classic/review/discard"><button class="btn">Discard</button></form>
 </div>
 <p class="small muted">Model suggestions are only suggestions: check each one. To change one, pick another kind on the Records page; your choice replaces the suggestion.</p>
 {{else}}<div class="empty"><div>No queued changes. Select a record on the Records page to change its kind.</div></div>{{end}}
@@ -18,10 +18,10 @@
 {{if or .Unknown .Run}}
 <section class="section" style="margin-top:32px">
   <div class="section-head"><h2>Unclassified records</h2><span class="hint">{{.Unknown}} in {{$.Year}} with no kind and nothing queued</span></div>
-  {{if not .Model.Enabled}}<p class="small muted">Classify them on the Records page, or <a href="/settings#model">turn on model suggestions</a> to have a model propose kinds for you to review.</p>
-  {{else if .Model.Blocked}}<p class="small muted">Model suggestions are blocked: {{.Model.Blocked}} <a href="/settings#model">Settings</a></p>
+  {{if not .Model.Enabled}}<p class="small muted">Classify them on the Records page, or <a href="/classic/settings#model">turn on model suggestions</a> to have a model propose kinds for you to review.</p>
+  {{else if .Model.Blocked}}<p class="small muted">Model suggestions are blocked: {{.Model.Blocked}} <a href="/classic/settings#model">Settings</a></p>
   {{else}}
-  <form method="post" action="/review/suggest">
+  <form method="post" action="/classic/review/suggest">
     <input type="hidden" name="year" value="{{$.Year}}">
     {{with .Run}}{{if not .Sent}}
     <div style="padding:16px;border:1px solid var(--border-default);border-radius:var(--radius-md);margin-bottom:12px">

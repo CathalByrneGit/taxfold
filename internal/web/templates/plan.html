@@ -28,7 +28,7 @@
     <td>{{with index .Lots 0}}{{.Date}}{{end}}</td>
     <td class="num">{{if .Value}}{{.Value}} <span class="muted small">(€{{.Price}}, {{.PriceID}})</span>{{end}}</td><td class="num">{{if .Unrealised}}{{.Unrealised}}{{end}}</td></tr>{{end}}
 </tbody></table>
-<p class="small muted">Prices are per unit, in euro, for selling the whole holding. Above the break-even price a sale is a gain; up to the tax-free price, selling everything stays within your tax-free room. Compare them with the market price in your broker's app, or add a price on the <a href="/values">Values</a> page covering today to see a value and the gain if sold.</p>
+<p class="small muted">Prices are per unit, in euro, for selling the whole holding. Above the break-even price a sale is a gain; up to the tax-free price, selling everything stays within your tax-free room. Compare them with the market price in your broker's app, or add a price on the <a href="/classic/values">Values</a> page covering today to see a value and the gain if sold.</p>
 {{else}}<div class="empty"><div>No shares or crypto held, from the files imported.</div></div>{{end}}
 </section>
 {{end}}

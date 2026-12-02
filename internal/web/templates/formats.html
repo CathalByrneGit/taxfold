@@ -7,14 +7,14 @@
   <div class="section-head"><h2>Your formats</h2><span class="hint">for banks taxfold does not read yet; always marked unverified</span></div>
   <table><thead><tr><th>Format</th><th>Institution</th><th>Saved</th><th></th></tr></thead><tbody>
   {{range .Mappings}}<tr><td class="mono">{{.Name}}</td><td>{{.Institution}}{{if .Problem}} <span class="chip warn">{{.Problem}}</span>{{end}}</td><td>{{.CreatedAt}}</td>
-    <td class="num"><form method="post" action="/formats/remove"><input type="hidden" name="name" value="{{.Name}}"><button class="btn">Remove</button></form></td></tr>
+    <td class="num"><form method="post" action="/classic/formats/remove"><input type="hidden" name="name" value="{{.Name}}"><button class="btn">Remove</button></form></td></tr>
   {{else}}<tr><td colspan="4" class="muted">None yet. Describe one below.</td></tr>{{end}}
   </tbody></table>
 </section>
 
 <section class="section">
   <div class="section-head"><h2>Describe a format</h2><span class="hint">test it on a real export before saving; nothing is imported</span></div>
-  <form method="post" action="/formats" enctype="multipart/form-data">
+  <form method="post" action="/classic/formats" enctype="multipart/form-data">
     <div class="form-row"><label>Sample file from the bank (CSV){{if .SampleName}} <span class="small muted">· using {{.SampleName}}{{if .SampleB64}} (already attached){{end}}</span>{{end}}</label>
       <input type="file" name="sample" accept=".csv,text/csv"></div>
     {{if .SampleB64}}<input type="hidden" name="sample_b64" value="{{.SampleB64}}"><input type="hidden" name="sample_name" value="{{.SampleName}}">{{end}}
@@ -34,7 +34,7 @@
       <span style="flex:1"></span>
       <button class="btn" name="action" value="preview">Ask my model to suggest one</button>
     </div>
-    <p class="small muted">{{if not .Model.Enabled}}Model suggestions are off. <a href="/settings#model">Turn them on in Settings</a> to have a model propose a mapping.{{else if .Model.Blocked}}Model suggestions are blocked: {{.Model.Blocked}} <a href="/settings#model">Settings</a>{{else}}Asking your model first shows exactly what would be sent; nothing goes until you press Send.{{end}}</p>
+    <p class="small muted">{{if not .Model.Enabled}}Model suggestions are off. <a href="/classic/settings#model">Turn them on in Settings</a> to have a model propose a mapping.{{else if .Model.Blocked}}Model suggestions are blocked: {{.Model.Blocked}} <a href="/classic/settings#model">Settings</a>{{else}}Asking your model first shows exactly what would be sent; nothing goes until you press Send.{{end}}</p>
     {{with .Suggestion}}{{if not .Sent}}
     <div class="section" style="margin-top:16px;padding:16px;border:1px solid var(--border-default);border-radius:var(--radius-md)">
       <div class="section-head"><h2>What would be sent</h2><span class="hint">{{.Prompt.Rows}} rows of {{.File}} · {{.Prompt.Redacted}} cells redacted · SHA-256 {{printf "%.12s" .Prompt.SHA256}}…</span></div>

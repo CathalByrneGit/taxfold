@@ -1,18 +1,18 @@
 {{define "content"}}
 <div class="workspace no-inspector"><main class="browser">
 {{if .Msg}}<div class="callout ok">{{.Msg}}</div>{{end}}
-{{if .Error}}<div class="callout bad"><span>{{.Error}}{{if contains .Error "no format matches"}} <a href="/formats">Describe this file's format</a>{{end}}</span></div>{{end}}
+{{if .Error}}<div class="callout bad"><span>{{.Error}}{{if contains .Error "no format matches"}} <a href="/classic/formats">Describe this file's format</a>{{end}}</span></div>{{end}}
 <section class="section">
-<form method="post" action="/import" enctype="multipart/form-data">
+<form method="post" action="/classic/import" enctype="multipart/form-data">
   <div class="form-row"><label>Statement files (CSV, Excel .xlsx, or a Bank of Ireland PDF)</label><input type="file" name="files" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.pdf,application/pdf" multiple required></div>
   <div class="form-row"><label>Format</label><select name="profile"><option value="">Detect automatically</option>{{range .Data.Profiles}}<option value="{{.Name}}">{{.Name}} ({{.Institution}})</option>{{end}}</select></div>
   <div style="margin-top:12px"><button class="btn primary">Import</button> <span class="small muted">Files stay on this computer. Importing the same file twice changes nothing.</span></div>
 </form>
 </section>
 <section class="section" id="scan"><div class="section-head"><h2>Scanned PDF statement</h2><span class="hint">read by a model on this computer, then checked against the statement's balances</span></div>
-{{with .Data.Model}}{{if not .Enabled}}<p class="small muted">To read a scanned (photographed or printed-and-scanned) PDF statement, <a href="/settings#model">turn on model suggestions</a> with a vision model on this computer, e.g. llava or llama3.2-vision in Ollama. A bank's CSV export is always better if you can get one.</p>
+{{with .Data.Model}}{{if not .Enabled}}<p class="small muted">To read a scanned (photographed or printed-and-scanned) PDF statement, <a href="/classic/settings#model">turn on model suggestions</a> with a vision model on this computer, e.g. llava or llama3.2-vision in Ollama. A bank's CSV export is always better if you can get one.</p>
 {{else}}
-<form method="post" action="/import/scan" enctype="multipart/form-data">
+<form method="post" action="/classic/import/scan" enctype="multipart/form-data">
   <div class="form-row"><label>PDF statement (scanned pages){{with $.Data.Scan}}{{if .Name}} <span class="small muted">· using {{.Name}} (already attached)</span>{{end}}{{end}}</label><input type="file" name="pdf" accept=".pdf,application/pdf"></div>
   {{with $.Data.Scan}}{{if .PDF}}<input type="hidden" name="pdf_b64" value="{{.PDF}}"><input type="hidden" name="pdf_name" value="{{.Name}}">{{end}}{{end}}
   {{with $.Data.Scan}}{{with .E}}{{if not .Sent}}
@@ -39,8 +39,8 @@
   {{if .Rows}}<table style="margin-top:8px"><thead><tr><th>Page</th><th>Date</th><th>Description</th><th class="num">Amount</th></tr></thead><tbody>
   {{range .Rows}}<tr><td>{{.Page}}</td><td>{{.Date}}</td><td>{{.Description}}</td><td class="num">{{.Amount}}</td></tr>{{end}}</tbody></table>{{end}}
   <div style="display:flex;gap:8px;margin-top:12px">
-    {{if .OK}}<form method="post" action="/import/scan/rows"><input type="hidden" name="csv_b64" value="{{$.Data.Scan.CSVB64}}"><input type="hidden" name="csv_name" value="{{.CSVName}}"><button class="btn primary">Import these rows</button></form>{{end}}
-    {{if .Rows}}<form method="post" action="/import/scan/csv"><input type="hidden" name="csv_b64" value="{{$.Data.Scan.CSVB64}}"><input type="hidden" name="csv_name" value="{{.CSVName}}"><button class="btn">Download rows (CSV)</button></form>{{end}}
+    {{if .OK}}<form method="post" action="/classic/import/scan/rows"><input type="hidden" name="csv_b64" value="{{$.Data.Scan.CSVB64}}"><input type="hidden" name="csv_name" value="{{.CSVName}}"><button class="btn primary">Import these rows</button></form>{{end}}
+    {{if .Rows}}<form method="post" action="/classic/import/scan/csv"><input type="hidden" name="csv_b64" value="{{$.Data.Scan.CSVB64}}"><input type="hidden" name="csv_name" value="{{.CSVName}}"><button class="btn">Download rows (CSV)</button></form>{{end}}
   </div>
   {{end}}
 </div>

@@ -23,7 +23,11 @@ golang.org/x/exp, github.com/google/uuid, github.com/dustin/go-humanize,
 github.com/mattn/go-isatty, github.com/ncruces/go-strftime and
 github.com/remyoudompheng/bigfft. Their licence texts ship with each module.
 
-The web app's layout follows docbank
-(Copyright 2026 Kenn Software LLC, Apache License 2.0) and its colour and type
-tokens follow the published kit-ui design guidelines (Copyright 2026 Kenn
-Software LLC, Apache License 2.0); no code from either project is included.
+The web app (frontend/) is built with Svelte (MIT) and Kenn Software's kit-ui
+component library (github.com/kenn-io/kit-ui, Copyright 2026 Kenn Software
+LLC, Apache License 2.0), included as a git submodule and compiled into the
+binary, with @lucide/svelte icons (ISC). kit-ui's optional peers are bundled
+only where used: marked and shiki (MIT), DOMPurify (MPL-2.0 OR Apache-2.0,
+used under Apache-2.0) and @videojs/html (Apache-2.0). Build tools (Vite,
+TypeScript, svelte-check, Bun) are not shipped. The classic pages' layout
+follows docbank (Copyright 2026 Kenn Software LLC, Apache License 2.0).

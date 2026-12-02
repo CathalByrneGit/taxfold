@@ -1,7 +1,7 @@
 {{define "actions"}}<div class="top-actions">
   {{if .Year}}<form method="get"><select name="year" aria-label="Tax year">{{range .Years}}<option value="{{.}}" {{if eq . $.Year}}selected{{end}}>{{.}}</option>{{end}}</select><button class="btn">Go</button></form>{{end}}
   <a class="btn" href="/api/report?year={{.Year}}">JSON</a>
-  <a class="btn primary" href="/import">Import</a>
+  <a class="btn primary" href="/classic/import">Import</a>
 </div>{{end}}
 
 {{define "content"}}
@@ -27,16 +27,16 @@
 
     {{if .Flags}}<section class="section">
       <div class="section-head"><h2>Needs your decision</h2><span class="hint">taxfold won't guess these</span></div>
-      {{range .Flags}}<div class="callout"><span>⚠</span><span>{{.Message}}{{if .Refs}} <a href="/records?year={{$.Year}}">Review {{len .Refs}}</a>{{end}}</span></div>{{end}}
+      {{range .Flags}}<div class="callout"><span>⚠</span><span>{{.Message}}{{if .Refs}} <a href="/classic/records?year={{$.Year}}">Review {{len .Refs}}</a>{{end}}</span></div>{{end}}
     </section>{{end}}
 
     {{if .Figures}}<section class="section">
       <div class="section-head"><h2>Figures</h2><span class="hint">select a figure to see its evidence</span></div>
       <table><thead><tr><th>Figure</th><th>Form</th><th class="num">Amount</th></tr></thead><tbody>
       {{range .Figures}}<tr class="row-link{{if eq .ID $sel}} selected{{end}}">
-        <td><a class="cover" href="/?year={{$.Year}}&fig={{.ID}}#detail">{{.Label}}</a></td>
+        <td><a class="cover" href="/classic/?year={{$.Year}}&fig={{.ID}}#detail">{{.Label}}</a></td>
         <td>{{if .Form}}<span class="chip">{{.Form}}</span>{{else}}<span class="muted">-</span>{{end}}</td>
-        <td class="num"><a class="cover" href="/explain?year={{$.Year}}&id={{.ID}}" title="Explain">{{.Amount}}</a></td></tr>{{end}}
+        <td class="num"><a class="cover" href="/classic/explain?year={{$.Year}}&id={{.ID}}" title="Explain">{{.Amount}}</a></td></tr>{{end}}
       </tbody></table>
     </section>{{end}}
 
@@ -66,7 +66,7 @@
       <table><tbody>{{range .Rules}}{{if .ID}}<tr><td>{{.Label}}</td><td class="num">{{rule .}}</td><td class="num small"><a href="{{.Source}}" target="_blank" rel="noreferrer">Source</a></td></tr>{{end}}{{end}}</tbody></table>
     </section>
     {{else}}
-    <div class="empty"><div><p>Import your bank and investment statements to get started.</p><p><a class="btn primary" href="/import">Import files</a></p></div></div>
+    <div class="empty"><div><p>Import your bank and investment statements to get started.</p><p><a class="btn primary" href="/classic/import">Import files</a></p></div></div>
     {{end}}
     <p class="notice">{{.Notice}}</p>
   </main>

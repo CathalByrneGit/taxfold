@@ -8,7 +8,7 @@
 </div>
 <section class="section">
   <div class="section-head"><h2>Things to look at</h2><span class="hint">prompts to check, not errors; none change your figures</span></div>
-  {{range .Findings}}<div class="callout"><span>⚠</span><span><span class="chip warn">{{.Check}}</span> {{.Message}}{{range $i, $r := .Refs}}{{if eq $i 0}} <a href="/records?year={{$.Year}}&amp;sel={{$r}}#detail">Show record</a>{{end}}{{end}}</span></div>
+  {{range .Findings}}<div class="callout"><span>⚠</span><span><span class="chip warn">{{.Check}}</span> {{.Message}}{{range $i, $r := .Refs}}{{if eq $i 0}} <a href="/classic/records?year={{$.Year}}&amp;sel={{$r}}#detail">Show record</a>{{end}}{{end}}</span></div>
   {{else}}<div class="callout ok">Nothing looks missing for {{.Year}} (as of {{.AsOf}}).</div>{{end}}
 </section>
 <section class="section">

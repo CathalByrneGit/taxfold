@@ -42,6 +42,10 @@ It never files anything with Revenue and never logs in to ROS or myAccount.
 
 ## Quick start
 
+Building needs Go 1.24 and [Bun](https://bun.sh) (for the web app, which is
+compiled into the binary). Clone with `--recurse-submodules`, or let
+`make build` fetch the kit-ui submodule.
+
 ```sh
 make build
 ./bin/taxfold import statements/*.csv
@@ -50,7 +54,7 @@ make build
 ./bin/taxfold explain interest.untaxed --year 2026
 ./bin/taxfold check --year 2026         # anything missing?
 ./bin/taxfold deadlines --ics > taxfold.ics
-./bin/taxfold serve            # local web app, opens on 127.0.0.1
+./bin/taxfold serve            # local web app on 127.0.0.1 (open the printed link)
 ```
 
 Data lives in `~/.taxfold/default` (override with `--dir` or `TAXFOLD_DIR`):

@@ -12,8 +12,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/CathalByrneGit/taxfold/frontend"
 	"html/template"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -94,36 +96,46 @@ func Serve(a *app.App, addr string, out io.Writer) error {
 // Handler returns the routed, authenticated handler.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", s.dashboard)
-	mux.HandleFunc("GET /records", s.records)
-	mux.HandleFunc("POST /records/kind", s.queueKind)
-	mux.HandleFunc("GET /review", s.review)
-	mux.HandleFunc("POST /review/apply", s.reviewApply)
-	mux.HandleFunc("POST /review/suggest", s.reviewSuggest)
-	mux.HandleFunc("POST /review/discard", s.reviewDiscard)
-	mux.HandleFunc("GET /import", s.importPage)
-	mux.HandleFunc("POST /import", s.importPost)
-	mux.HandleFunc("POST /import/scan", s.importScan)
-	mux.HandleFunc("POST /import/scan/rows", s.importScanRows)
-	mux.HandleFunc("POST /import/scan/csv", s.downloadScanRows)
-	mux.HandleFunc("GET /settings", s.settings)
-	mux.HandleFunc("POST /settings", s.settingsPost)
-	mux.HandleFunc("POST /settings/model", s.settingsModelPost)
-	mux.HandleFunc("POST /settings/fx", s.settingsFXPost)
-	mux.HandleFunc("GET /plan", s.plan)
-	mux.HandleFunc("GET /summary", s.summary)
-	mux.HandleFunc("GET /values", s.values)
-	mux.HandleFunc("POST /values/price", s.valuesPrice)
-	mux.HandleFunc("POST /values/reorg", s.valuesReorg)
-	mux.HandleFunc("POST /values/remove", s.valuesRemove)
-	mux.HandleFunc("GET /explain", s.explain)
-	mux.HandleFunc("GET /deadlines", s.deadlines)
-	mux.HandleFunc("GET /checks", s.checks)
-	mux.HandleFunc("GET /formats", s.formats)
-	mux.HandleFunc("POST /formats", s.formatsPost)
-	mux.HandleFunc("POST /formats/remove", s.formatsRemove)
-	mux.HandleFunc("GET /deadlines.ics", s.deadlinesICS)
+	mux.HandleFunc("GET /classic/{$}", s.dashboard)
+	mux.HandleFunc("GET /classic/records", s.records)
+	mux.HandleFunc("POST /classic/records/kind", s.queueKind)
+	mux.HandleFunc("GET /classic/review", s.review)
+	mux.HandleFunc("POST /classic/review/apply", s.reviewApply)
+	mux.HandleFunc("POST /classic/review/suggest", s.reviewSuggest)
+	mux.HandleFunc("POST /classic/review/discard", s.reviewDiscard)
+	mux.HandleFunc("GET /classic/import", s.importPage)
+	mux.HandleFunc("POST /classic/import", s.importPost)
+	mux.HandleFunc("POST /classic/import/scan", s.importScan)
+	mux.HandleFunc("POST /classic/import/scan/rows", s.importScanRows)
+	mux.HandleFunc("POST /classic/import/scan/csv", s.downloadScanRows)
+	mux.HandleFunc("GET /classic/settings", s.settings)
+	mux.HandleFunc("POST /classic/settings", s.settingsPost)
+	mux.HandleFunc("POST /classic/settings/model", s.settingsModelPost)
+	mux.HandleFunc("POST /classic/settings/fx", s.settingsFXPost)
+	mux.HandleFunc("GET /classic/plan", s.plan)
+	mux.HandleFunc("GET /classic/summary", s.summary)
+	mux.HandleFunc("GET /classic/values", s.values)
+	mux.HandleFunc("POST /classic/values/price", s.valuesPrice)
+	mux.HandleFunc("POST /classic/values/reorg", s.valuesReorg)
+	mux.HandleFunc("POST /classic/values/remove", s.valuesRemove)
+	mux.HandleFunc("GET /classic/explain", s.explain)
+	mux.HandleFunc("GET /classic/deadlines", s.deadlines)
+	mux.HandleFunc("GET /classic/checks", s.checks)
+	mux.HandleFunc("GET /classic/formats", s.formats)
+	mux.HandleFunc("POST /classic/formats", s.formatsPost)
+	mux.HandleFunc("POST /classic/formats/remove", s.formatsRemove)
+	mux.HandleFunc("GET /classic/deadlines.ics", s.deadlinesICS)
 	mux.HandleFunc("GET /api/report", s.apiReport)
+	mux.HandleFunc("GET /api/meta", s.apiMeta)
+	mux.HandleFunc("GET /api/plan", s.apiPlan)
+	mux.HandleFunc("GET /api/summary", s.apiSummary)
+	mux.HandleFunc("GET /api/explain", s.apiExplain)
+	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
+	mux.HandleFunc("GET /classic", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/classic/", http.StatusMovedPermanently)
+	})
+	// Everything else is the Svelte app (it routes in the browser).
+	mux.Handle("GET /", s.app())
 	return s.guard(mux)
 }
 
@@ -270,7 +282,7 @@ func (s *Server) queueKind(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	back := "/records?year=" + r.FormValue("year")
+	back := "/classic/records?year=" + r.FormValue("year")
 	if f := r.FormValue("filter"); f != "" {
 		back += "&kind=" + f
 	}
@@ -345,7 +357,7 @@ func (s *Server) reviewApply(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/?msg=Applied+%d+change(s)", n), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/classic/?msg=Applied+%d+change(s)", n), http.StatusSeeOther)
 }
 
 func (s *Server) reviewDiscard(w http.ResponseWriter, r *http.Request) {
@@ -353,7 +365,7 @@ func (s *Server) reviewDiscard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, "/review?msg=Discarded+queued+changes", http.StatusSeeOther)
+	http.Redirect(w, r, "/classic/review?msg=Discarded+queued+changes", http.StatusSeeOther)
 }
 
 type scanData struct {
@@ -449,7 +461,7 @@ func (s *Server) importScanRows(w http.ResponseWriter, r *http.Request) {
 	if o.Duplicate {
 		msg = name + ": already imported"
 	}
-	http.Redirect(w, r, "/import?msg="+url.QueryEscape(msg), http.StatusSeeOther)
+	http.Redirect(w, r, "/classic/import?msg="+url.QueryEscape(msg), http.StatusSeeOther)
 }
 
 func (s *Server) downloadScanRows(w http.ResponseWriter, r *http.Request) {
@@ -611,7 +623,7 @@ func (s *Server) formatsRemove(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	http.Redirect(w, r, "/formats?msg="+url.QueryEscape("Removed "+name+". Records it imported are kept."), http.StatusSeeOther)
+	http.Redirect(w, r, "/classic/formats?msg="+url.QueryEscape("Removed "+name+". Records it imported are kept."), http.StatusSeeOther)
 }
 
 func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
@@ -680,10 +692,10 @@ func (s *Server) settingsFXPost(w http.ResponseWriter, r *http.Request) {
 		_, err = s.a.UpdateFX(r.Context())
 	}
 	if err != nil {
-		http.Redirect(w, r, "/settings?msg="+url.QueryEscape("Exchange rates not updated: "+err.Error())+"#fx", http.StatusSeeOther)
+		http.Redirect(w, r, "/classic/settings?msg="+url.QueryEscape("Exchange rates not updated: "+err.Error())+"#fx", http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, "/settings?msg=Exchange+rates+updated#fx", http.StatusSeeOther)
+	http.Redirect(w, r, "/classic/settings?msg=Exchange+rates+updated#fx", http.StatusSeeOther)
 }
 
 func (s *Server) summary(w http.ResponseWriter, r *http.Request) {
@@ -711,14 +723,14 @@ func (s *Server) values(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) valuesDone(w http.ResponseWriter, r *http.Request, v app.Value, err error) {
 	if err != nil {
-		http.Redirect(w, r, "/values?msg="+url.QueryEscape("Not added: "+err.Error()), http.StatusSeeOther)
+		http.Redirect(w, r, "/classic/values?msg="+url.QueryEscape("Not added: "+err.Error()), http.StatusSeeOther)
 		return
 	}
 	msg := "Added " + v.ID + ": " + v.Summary
 	if v.Reorg != nil && v.Reorg.Cash.Minor > 0 {
 		msg += ". The matching cash payment, if any, is queued as sale proceeds on the Review page."
 	}
-	http.Redirect(w, r, "/values?msg="+url.QueryEscape(msg), http.StatusSeeOther)
+	http.Redirect(w, r, "/classic/values?msg="+url.QueryEscape(msg), http.StatusSeeOther)
 }
 
 func (s *Server) valuesPrice(w http.ResponseWriter, r *http.Request) {
@@ -750,7 +762,7 @@ func (s *Server) valuesRemove(w http.ResponseWriter, r *http.Request) {
 	if err := s.a.RemoveValue(id); err != nil {
 		msg = "Not removed: " + err.Error()
 	}
-	http.Redirect(w, r, "/values?msg="+url.QueryEscape(msg), http.StatusSeeOther)
+	http.Redirect(w, r, "/classic/values?msg="+url.QueryEscape(msg), http.StatusSeeOther)
 }
 
 func (s *Server) settingsModelPost(w http.ResponseWriter, r *http.Request) {
@@ -770,7 +782,7 @@ func (s *Server) settingsModelPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	http.Redirect(w, r, "/settings?msg=Saved+model+settings#model", http.StatusSeeOther)
+	http.Redirect(w, r, "/classic/settings?msg=Saved+model+settings#model", http.StatusSeeOther)
 }
 
 func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
@@ -789,7 +801,7 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 	}
 	set.PAYE = r.FormValue("paye") == "on"
 	if err := s.a.SetPAYEIncome(r.FormValue("paye_income")); err != nil {
-		http.Redirect(w, r, "/settings?msg="+url.QueryEscape("Not saved: "+err.Error()), http.StatusSeeOther)
+		http.Redirect(w, r, "/classic/settings?msg="+url.QueryEscape("Not saved: "+err.Error()), http.StatusSeeOther)
 		return
 	}
 	set.PAYEIncomeCents = s.a.S.Settings().PAYEIncomeCents
@@ -840,7 +852,7 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, "/settings?msg=Saved", http.StatusSeeOther)
+	http.Redirect(w, r, "/classic/settings?msg=Saved", http.StatusSeeOther)
 }
 
 func (s *Server) explain(w http.ResponseWriter, r *http.Request) {
@@ -855,12 +867,77 @@ func (s *Server) explain(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) apiReport(w http.ResponseWriter, r *http.Request) {
 	res, err := s.a.Report(s.year(r))
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
+	writeAPI(w, res, err)
+}
+
+// writeAPI writes v as JSON, or err as a JSON error the app can show.
+func writeAPI(w http.ResponseWriter, v any, err error) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	enc.Encode(res)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		enc.Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	enc.Encode(v)
+}
+
+// Meta is what every page of the app needs: the years with data, the
+// default year, how many changes wait in the review queue, and the notice.
+type Meta struct {
+	Years   []int  `json:"years"`
+	Year    int    `json:"year"`
+	Queued  int    `json:"queued"`
+	Notice  string `json:"notice"`
+	Version string `json:"version"`
+}
+
+func (s *Server) apiMeta(w http.ResponseWriter, r *http.Request) {
+	ys := s.a.Years()
+	writeAPI(w, Meta{Years: ys, Year: ys[0], Queued: len(s.a.S.Queue()), Notice: ie.Notice}, nil)
+}
+
+func (s *Server) apiPlan(w http.ResponseWriter, r *http.Request) {
+	p, err := s.a.Plan(s.year(r))
+	writeAPI(w, p, err)
+}
+
+func (s *Server) apiSummary(w http.ResponseWriter, r *http.Request) {
+	sum, err := s.a.Summary()
+	writeAPI(w, sum, err)
+}
+
+func (s *Server) apiExplain(w http.ResponseWriter, r *http.Request) {
+	e, err := s.a.Explain(s.year(r), r.URL.Query().Get("id"))
+	writeAPI(w, e, err)
+}
+
+// app serves the built Svelte app. Paths that are not files get index.html,
+// so the app's own routes (e.g. /plan) load it too.
+func (s *Server) app() http.Handler {
+	files := frontend.Files()
+	fileServer := http.FileServer(http.FS(files))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := strings.TrimPrefix(r.URL.Path, "/")
+		if p != "" {
+			if f, err := files.Open(p); err == nil {
+				f.Close()
+				if strings.HasPrefix(p, "assets/") {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable") // names carry a content hash
+				}
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+		}
+		index, err := fs.ReadFile(files, "index.html")
+		if err != nil {
+			http.Error(w, "the web app was not built: run `make frontend`", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(index)
+	})
 }

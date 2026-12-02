@@ -5,7 +5,7 @@
 {{if .Years}}
 <section class="section"><div class="section-head"><h2>Year by year</h2><span class="hint">euro, as received</span></div>
 <table><thead><tr><th>Year</th><th class="num">Interest</th><th class="num">Dividends</th><th class="num">Fund distributions</th><th class="num">Fees paid</th><th class="num">Gains</th><th class="num">Losses</th><th class="num">Sales</th></tr></thead><tbody>
-{{range .Years}}<tr><td><a href="/?year={{.Year}}">{{.Year}}</a></td><td class="num">{{.Interest}}</td><td class="num">{{.Dividends}}</td><td class="num">{{.FundDistributions}}</td><td class="num">{{.Fees}}</td><td class="num">{{.Gains}}</td><td class="num">{{.Losses}}</td><td class="num">{{.Disposals}}</td></tr>{{end}}
+{{range .Years}}<tr><td><a href="/classic/?year={{.Year}}">{{.Year}}</a></td><td class="num">{{.Interest}}</td><td class="num">{{.Dividends}}</td><td class="num">{{.FundDistributions}}</td><td class="num">{{.Fees}}</td><td class="num">{{.Gains}}</td><td class="num">{{.Losses}}</td><td class="num">{{.Disposals}}</td></tr>{{end}}
 </tbody></table>
 <p class="small muted">Dividends are what arrived, after any tax withheld. Gains and losses are realised capital gains before losses carried forward and the exemption; each year's report has the tax figures.{{if .NotInEUR}} {{.NotInEUR}} payment(s) not in euro are left out until you fetch exchange rates (Settings).{{end}}</p>
 </section>
