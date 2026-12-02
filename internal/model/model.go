@@ -85,7 +85,17 @@ type Side string
 const (
 	Buy  Side = "buy"
 	Sell Side = "sell"
+	// Split changes the quantity held without cost (a split or consolidation:
+	// a reorganisation under TCA 1997 s584). Qty is the signed change.
+	Split Side = "split"
+	// Action is a corporate action taxfold cannot apply by itself (a share
+	// exchange, or a merger paying cash and shares). Qty is the signed change
+	// in this asset; the CGT computation flags it until the person decides.
+	Action Side = "action"
 )
+
+// ValidSide reports whether s is a known trade side.
+func ValidSide(s Side) bool { return s == Buy || s == Sell || s == Split || s == Action }
 
 // QtyScale is the fixed-point scale for asset quantities (8 decimals, enough for BTC).
 const QtyScale = 100_000_000

@@ -44,19 +44,21 @@ type Rules struct {
 
 // Source URLs. One place, so a moved page is a one-line fix.
 const (
-	srcCGTCalc     = "https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/how-to-calculate-CGT.aspx"
-	srcCGTExempt   = "https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/what-is-exempt-from-cgt.aspx"
-	srcCGTPayFile  = "https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/when-and-how-do-you-pay-and-file-cgt.aspx"
-	srcEUInterest  = "https://www.ccpc.ie/consumers/money/saving/saving-in-other-eu-countries/"
-	srcDividends   = "https://revenue.ie/en/additional-incomes/dividend-income/index.aspx"
-	srcWhichReturn = "https://revenue.ie/en/additional-incomes/do-you-need-to-submit-a-tax-return/index.aspx"
-	srcPayAndFile  = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-41/41-00-28-20250722152008.pdf"
-	srcDebtsS541   = "https://www.irishstatutebook.ie/1997/en/act/pub/0039/sec0541.html"
-	srcS581        = "https://www.revenue.ie/en/tax-professionals/tdm-wm/income-tax-capital-gains-tax-corporation-tax/part-19/19-04-03.pdf"
-	srcUSTreaty    = "https://www.revenue.ie/en/tax-professionals/documents/double-taxation-treaties/u/usa-1997.pdf"
-	srcForeignTax  = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-34/34-00-01.pdf"
-	srcExitTax2026 = "https://www.mccannfitzgerald.com/knowledge/asset-management-and-investment-funds/budget-2027-a-welcome-step-on-deemed-disposal-but-the-job-isnt-finished2"
-	srcExitTax2027 = "https://www.crowe.com/ie/insights/budget-2027-highlights"
+	srcCGTCalc       = "https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/how-to-calculate-CGT.aspx"
+	srcCGTExempt     = "https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/what-is-exempt-from-cgt.aspx"
+	srcCGTPayFile    = "https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/when-and-how-do-you-pay-and-file-cgt.aspx"
+	srcEUInterest    = "https://www.ccpc.ie/consumers/money/saving/saving-in-other-eu-countries/"
+	srcDividends     = "https://revenue.ie/en/additional-incomes/dividend-income/index.aspx"
+	srcWhichReturn   = "https://revenue.ie/en/additional-incomes/do-you-need-to-submit-a-tax-return/index.aspx"
+	srcPayAndFile    = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-41/41-00-28-20250722152008.pdf"
+	srcDebtsS541     = "https://www.irishstatutebook.ie/1997/en/act/pub/0039/sec0541.html"
+	srcShareExchange = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-19/19-04-10.pdf"
+	srcS584          = "https://www.irishstatutebook.ie/1997/en/act/pub/0039/sec0584.html"
+	srcS581          = "https://www.revenue.ie/en/tax-professionals/tdm-wm/income-tax-capital-gains-tax-corporation-tax/part-19/19-04-03.pdf"
+	srcUSTreaty      = "https://www.revenue.ie/en/tax-professionals/documents/double-taxation-treaties/u/usa-1997.pdf"
+	srcForeignTax    = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-34/34-00-01.pdf"
+	srcExitTax2026   = "https://www.mccannfitzgerald.com/knowledge/asset-management-and-investment-funds/budget-2027-a-welcome-step-on-deemed-disposal-but-the-job-isnt-finished2"
+	srcExitTax2027   = "https://www.crowe.com/ie/insights/budget-2027-highlights"
 )
 
 func base(year int) Rules {

@@ -40,15 +40,20 @@ exchange rate for each row.
   original amount and rate in its description. For CGT this converts the cost
   at the purchase date and the proceeds at the sale date, as Revenue requires,
   so currency movements are part of the gain or loss.
-- **Dividends** are usually paid after US (or other foreign) withholding tax.
-  taxfold records the amount received; check the gross and the tax withheld on
-  Revolut's annual tax statement. They are classified as foreign dividends,
-  with the usual prompt to reclassify any Irish company.
+- **Dividends** are usually paid after US withholding tax (15% once you have
+  given Revolut a W-8BEN). Tell taxfold with `taxfold settings --wht
+  Revolut=US` (or on the Settings page): it then counts the gross dividend and
+  a credit for the 15%. Until you do, it counts the amount received and asks.
+  They are classified as foreign dividends, with the usual prompt to
+  reclassify any Irish company.
 - **Commissions** are not in this export. If you paid any, they are allowable
   costs taxfold cannot see (the PDF statement lists them).
-- **Mergers, takeovers and splits** are not applied. Cash paid for shares is
-  imported as an unclassified payment for you to review (it may be a sale for
-  CGT); share-only rows are skipped with a warning naming the ticker.
+- **Corporate actions.** A split or consolidation keeps your cost and changes
+  the number of shares. A takeover paid fully in cash (cash in, the shares
+  gone, in the same moment) is treated as a sale. A merger paying new shares,
+  or cash and shares, is not applied: it is flagged in the report until you
+  enter the result in the trades template, because the cost has to be split
+  by market value.
 
 The annual "Costs and Charges Report" PDF is a regulatory summary with no
 transactions; taxfold does not need it.
@@ -72,6 +77,9 @@ date,asset,side,quantity,total_eur,class,isin
 2018-03-12,WORLD-DIST,buy,2,140.00,fund,IE00SYNTH010
 ```
 
+- `side` can also be `split`: `quantity` is then the change in shares held
+  (negative for a consolidation) and `total_eur` is left empty; the cost of
+  the holding does not change.
 - `class` is `share` (default), `crypto`, or `fund` (also `etf`, `ucits`).
   Funds and ETFs are taxed under the exit-tax regime, not CGT.
 - `isin` matters for funds: its first two letters say where the fund is based.

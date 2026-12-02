@@ -221,7 +221,10 @@ to every later storage change:
 
 The `ie` package implements, per tax year:
 
-- **CGT**: share matching (FIFO, plus the 4-week rule for losses), crypto
+- **CGT**: share matching (FIFO; s581: shares bought in the 4 weeks before a
+  sale are matched first, latest first, and a loss is restricted when the
+  shares are bought back within 4 weeks after), splits keep cost (s584), cash
+  takeovers are sales, share exchanges and mixed mergers are flagged (s586), crypto
   disposals, the €1,270 annual exemption, loss carry-forward, the two payment
   periods (gains 1 Jan to 30 Nov due 15 Dec; December gains due 31 Jan) and the
   return deadline (31 October of the following year, Form CG1 or Form 11).
@@ -230,8 +233,11 @@ The `ie` package implements, per tax year:
   auto-claimed.
 - **Deposit interest**: Irish DIRT-deducted interest vs foreign or untaxed
   interest (declared on Form 12/11 at the DIRT rate).
-- **Dividends**: Irish (25% DWT credit) and foreign (treaty credit), taxed at the
-  marginal rate plus USC and PRSI where applicable.
+- **Dividends**: Irish (25% DWT credit) and foreign, taxed on the gross at the
+  marginal rate. Foreign tax is credited up to the treaty rate (table
+  `DividendTreatyRate`, US 15% so far) and capped at the Irish tax on the
+  dividend; who withheld is a per-institution setting, unknown by default.
+  USC and PRSI are not estimated yet.
 - **Funds/ETFs** (`funds.go`): trades with `Class: fund` skip CGT. Sales are
   matched FIFO per ISIN and taxed at the exit-tax rate for the year (or
   `Settings.ExitTaxRateBps` if set, shown as `settings.exit.rate`); no

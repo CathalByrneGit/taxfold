@@ -78,8 +78,11 @@ mapping twins.
 ### Next
 
 1. Verify each bank profile against a real export (shape only) and flip `Verified`.
-2. Apply the 4-week rule instead of only flagging it; same-day matching.
-3. Foreign tax credit per dividend (treaty rate table); USC and PRSI estimates.
+2. 4-week rule (s581): done for shares (identification and loss restriction);
+   still to do: setting a restricted loss against the later sale of the shares
+   bought back, and corporate actions with market values (share exchanges).
+3. Foreign tax credit per dividend: done for the US (15%); more treaty
+   countries as needed. Still to do: USC and PRSI estimates.
 5. XLSX ingest: done with excelize (dates and numbers read as stored). Text PDFs: Bank of Ireland
    statements are done (`boi-pdf`, via the approved `ledongthuc/pdf`); next the
    Revolut trading statement PDF (commissions, ISINs) and Employment Detail Summary.

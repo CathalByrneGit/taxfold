@@ -2,6 +2,7 @@ package ie
 
 import (
 	"fmt"
+	"math/big"
 	"sort"
 	"strings"
 	"time"
@@ -371,8 +372,32 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		if t.Total.Currency != "EUR" {
 			return fmt.Errorf("trade %s: totals must be in EUR", t.ID)
 		}
-		if t.Side == model.Buy {
+		switch t.Side {
+		case model.Buy:
 			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Date, t.Qty, t.Total.Minor})
+			continue
+		case model.Split:
+			// s584: a reorganisation is not a disposal; the new holding stands in
+			// the old one's place, so every lot keeps its cost and is rescaled.
+			var held int64
+			for _, l := range pools[t.Asset] {
+				held += l.qty
+			}
+			after := held + t.Qty
+			if held <= 0 || after <= 0 {
+				res.Flags = append(res.Flags, Flag{ID: "cgt.split." + t.ID,
+					Message: fmt.Sprintf("A split of %s on %s changes a holding taxfold does not have (held %s, change %s). Import the earlier buys.", t.Asset, t.Date, qtyText(held), qtyText(t.Qty)),
+					Refs:    []string{t.ID}})
+				continue
+			}
+			pools[t.Asset] = rescale(pools[t.Asset], held, after, func(l *lot) *int64 { return &l.qty })
+			continue
+		case model.Action:
+			res.Flags = append(res.Flags, Flag{ID: "cgt.action." + t.ID,
+				Message: fmt.Sprintf("A merger or share exchange changed your %s holding by %s on %s. taxfold has not applied it: if you received new shares, the cost usually carries over to them (TCA 1997 s584, s586); "+
+					"if you also received cash, part of the holding was sold and the cost is split by market value. Enter the result in the trades template. Source: %s",
+					t.Asset, qtyText(t.Qty), t.Date, srcShareExchange),
+				Refs: []string{t.ID}})
 			continue
 		}
 		remaining, cost := t.Qty, int64(0)
@@ -546,6 +571,35 @@ func addDays(date string, n int) string {
 		return date
 	}
 	return t.AddDate(0, 0, n).Format(model.DateLayout)
+}
+
+// rescale changes the total quantity of lots from held to after, keeping each
+// lot's cost and share of the holding; rounding goes to the last lot. Exact
+// integer arithmetic (quantities are fixed point; products can exceed int64).
+func rescale[L any](lots []L, held, after int64, qty func(*L) *int64) []L {
+	out := append([]L(nil), lots...)
+	var total int64
+	for i := range out {
+		q := qty(&out[i])
+		n := new(big.Int).Mul(big.NewInt(*q), big.NewInt(after))
+		n.Quo(n, big.NewInt(held))
+		*q = n.Int64()
+		total += *q
+	}
+	if len(out) > 0 {
+		*qty(&out[len(out)-1]) += after - total
+	}
+	return out
+}
+
+func qtyText(q int64) string {
+	sign := ""
+	if q < 0 {
+		sign, q = "-", -q
+	}
+	s := fmt.Sprintf("%s%d.%08d", sign, q/model.QtyScale, q%model.QtyScale)
+	s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
+	return s
 }
 
 // reacquired is the quantity of the same asset bought in the days after a sale.

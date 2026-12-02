@@ -290,7 +290,7 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 	}
 	defer tr.Close()
 	for _, t := range trades {
-		if t.Side != model.Buy && t.Side != model.Sell {
+		if !model.ValidSide(t.Side) {
 			return fmt.Errorf("trade %s: unknown side %q", t.ID, t.Side)
 		}
 		if t.Class != "" {

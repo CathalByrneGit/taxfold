@@ -171,9 +171,21 @@ func parse(data []byte, header []string, rows [][]string, p *Profile, errs *[]Ro
 		}
 		res.Records = append(res.Records, rec)
 	}
+	if p.Post != nil {
+		for _, w := range p.Post(res) {
+			if _, ok := warnRows[w]; !ok {
+				warnOrder = append(warnOrder, w)
+			}
+			warnRows[w] = append(warnRows[w], 0)
+		}
+	}
 	// One line per distinct warning, naming its rows.
 	for _, w := range warnOrder {
 		rows := warnRows[w]
+		if len(rows) == 1 && rows[0] == 0 {
+			res.Warnings = append(res.Warnings, w) // a file-level warning from Post
+			continue
+		}
 		label := "row"
 		if len(rows) > 1 {
 			label = "rows"

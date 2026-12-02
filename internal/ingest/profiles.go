@@ -49,6 +49,9 @@ type Profile struct {
 	Record func(r row) (*draft, error)       // cash statements
 	Trade  func(r row) (*model.Trade, error) // trade histories
 	Row    func(r row) (rowOut, error)       // exports mixing cash and trades
+	// Post, if set, revisits a parsed file (e.g. to pair rows that together
+	// describe one event) and returns warnings to add.
+	Post func(res *Result) []string
 }
 
 func (p *Profile) missing(header []string) []string {
@@ -326,23 +329,34 @@ func init() {
 	register(&Profile{
 		Name: "trades", Institution: "Trades", Verified: true,
 		Headers: []string{"date", "asset", "side", "quantity", "total_eur"},
-		Notes:   "taxfold template: date, asset, side (buy|sell), quantity, total_eur (paid incl. fees for buys, received net of fees for sells); optional class (share|crypto|fund) and isin.",
+		Notes:   "taxfold template: date, asset, side (buy|sell|split; a split's quantity is the signed change, total_eur empty), quantity, total_eur (paid incl. fees for buys, received net of fees for sells); optional class (share|crypto|fund) and isin.",
 		Trade: func(r row) (*model.Trade, error) {
 			date, err := parseDate(r.get("date"), append(iso, dmy...)...)
 			if err != nil {
 				return nil, err
 			}
 			side := model.Side(strings.ToLower(r.get("side")))
-			if side != model.Buy && side != model.Sell {
-				return nil, fmt.Errorf("side must be buy or sell, got %q", r.get("side"))
+			if side != model.Buy && side != model.Sell && side != model.Split {
+				return nil, fmt.Errorf("side must be buy, sell or split, got %q", r.get("side"))
 			}
-			qty, err := parseQty(r.get("quantity"))
+			var qty int64
+			if side == model.Split {
+				// a split's quantity is the signed change in shares held
+				if qty, err = signedQty(r.get("quantity")); err == nil && qty == 0 {
+					err = fmt.Errorf("a split needs a non-zero quantity change")
+				}
+			} else {
+				qty, err = parseQty(r.get("quantity"))
+			}
 			if err != nil {
 				return nil, err
 			}
-			total, err := parseAmount(r.get("total_eur"), "EUR")
+			total, err := optionalAmount(r.get("total_eur"), "EUR")
 			if err != nil {
 				return nil, err
+			}
+			if side != model.Split && strings.TrimSpace(r.get("total_eur")) == "" {
+				return nil, fmt.Errorf("total_eur is required for a %s", side)
 			}
 			if total.Minor < 0 {
 				total.Minor = -total.Minor

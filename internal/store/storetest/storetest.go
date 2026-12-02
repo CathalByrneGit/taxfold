@@ -381,6 +381,17 @@ func Run(t *testing.T, open Opener) {
 		}
 	})
 
+	t.Run("CorporateActionSides", func(t *testing.T) {
+		s, dir := fresh(t)
+		if _, err := s.Import("split.csv", []byte(splitTemplate), ""); err != nil {
+			t.Fatal(err)
+		}
+		tr := reopen(t, s, dir).Trades()
+		if len(tr) != 2 || tr[1].Side != model.Split || tr[1].Qty != 3*model.QtyScale || tr[1].Total.Minor != 0 {
+			t.Fatalf("trades = %+v", tr)
+		}
+	})
+
 	t.Run("OverlappingExports", func(t *testing.T) {
 		s, dir := fresh(t)
 		full := Fixture(t, "revolut_trading_2026.csv")
@@ -543,3 +554,6 @@ func Run(t *testing.T, open Opener) {
 		}
 	})
 }
+
+// splitTemplate is a trades-template file with a split, for store tests.
+const splitTemplate = "date,asset,side,quantity,total_eur\n2026-01-02,SPLT,buy,1,10.00\n2026-02-02,SPLT,split,3,\n"
