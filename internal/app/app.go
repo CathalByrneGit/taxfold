@@ -4,6 +4,7 @@ package app
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -18,8 +19,13 @@ import (
 // App wraps a store.
 type App struct {
 	S store.Store
+	// Dir is the profile directory (blobs are kept under it).
+	Dir string
 	// Now is the clock, for "today" in deadlines and checks. Tests set it.
 	Now func() time.Time
+	// HTTP and FXSource are for fetching exchange rates; tests set them.
+	HTTP     *http.Client
+	FXSource string
 }
 
 func (a *App) now() time.Time {
@@ -35,7 +41,7 @@ func Open(dir string) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &App{S: s}, nil
+	return &App{S: s, Dir: dir}, nil
 }
 
 // Close closes the store.
@@ -59,7 +65,7 @@ func (a *App) Import(name string, raw []byte, profile string) (*store.ImportOutc
 // The result is never nil (AGENTS.md #9).
 func (a *App) RecordsIn(year int, kind model.Kind) []model.Record {
 	out := []model.Record{}
-	for _, r := range a.S.Records() {
+	for _, r := range a.records() {
 		if r.Year() == year && (kind == "" || r.Kind == kind) {
 			out = append(out, r)
 		}
@@ -90,13 +96,56 @@ func (a *App) QueueKind(id, kind string) error {
 
 // Report computes a tax year.
 func (a *App) Report(year int) (*ie.Result, error) {
-	return ie.Compute(year, a.S.Records(), a.S.Trades(), a.S.Settings())
+	trades, flags, rule, err := a.toEUR(a.S.Trades())
+	if err != nil {
+		return nil, err
+	}
+	trades, priceRule, err := a.applyPrices(trades)
+	if err != nil {
+		return nil, err
+	}
+	recs, payRule, err := a.recordsToEUR(a.records())
+	if err != nil {
+		return nil, err
+	}
+	reorgs := a.activeReorgs()
+	res, err := ie.Compute(year, recs, trades, a.S.Settings(), ie.Inputs{Reorgs: reorgs, Rates: a.enteredRates(year)})
+	if err != nil {
+		return nil, err
+	}
+	res.Flags = append(res.Flags, flags...)
+	var est []string
+	for _, r := range recs {
+		if r.Profile == "entered" && r.Year() == year {
+			est = append(est, r.ID)
+		}
+	}
+	if len(est) > 0 {
+		res.Flags = append(res.Flags, ie.Flag{ID: "savings.estimated",
+			Message: fmt.Sprintf("%d interest payment(s) in %d are worked out from savings accounts you entered (amount, rate and dates), not from a statement. Check them against the bank's annual interest certificate before filing.", len(est), year),
+			Refs:    est})
+	}
+	for _, r := range []*ie.Value{rule, payRule, priceRule} {
+		if r != nil {
+			res.Rules = append(res.Rules, *r)
+		}
+	}
+	if len(reorgs) > 0 {
+		ids := make([]string, len(reorgs))
+		for i, r := range reorgs {
+			ids[i] = r.ID
+		}
+		res.Rules = append(res.Rules, ie.Value{ID: "input.reorgs", Value: int64(len(reorgs)), Unit: "entries",
+			Label:  "Mergers and spin-offs resolved with the market values you entered (" + strings.Join(ids, ", ") + "; cost split by value, TCA 1997 s584)",
+			Source: "your entries: `taxfold value list`"})
+	}
+	return res, nil
 }
 
 // Years returns tax years that have data and are supported, newest first.
 func (a *App) Years() []int {
 	seen := map[int]bool{}
-	for _, r := range a.S.Records() {
+	for _, r := range a.records() {
 		seen[r.Year()] = true
 	}
 	for _, t := range a.S.Trades() {
@@ -138,13 +187,20 @@ func (a *App) Explain(year int, id string) (*Explanation, error) {
 		}
 		return nil, fmt.Errorf("no figure %q in %d (have: %s)", id, year, strings.Join(ids, ", "))
 	}
-	ex := &Explanation{Figure: f}
+	// Lists are [], never null (AGENTS.md #9).
+	ex := &Explanation{Figure: f, Records: []model.Record{}, Trades: []model.Trade{}, Rules: []ie.Value{}, Files: []store.File{}}
+	if ex.Figure.Sources == nil {
+		ex.Figure.Sources = []string{}
+	}
+	if ex.Figure.Rules == nil {
+		ex.Figure.Rules = []string{}
+	}
 	want := map[string]bool{}
 	for _, s := range f.Sources {
 		want[s] = true
 	}
 	hashes := map[string]bool{}
-	for _, r := range a.S.Records() {
+	for _, r := range a.records() {
 		if want[r.ID] {
 			ex.Records = append(ex.Records, r)
 			hashes[r.FileHash] = true
@@ -186,7 +242,7 @@ func ParseTri(s string) (model.Tri, error) {
 func (a *App) Institutions() []string {
 	seen := map[string]bool{}
 	var out []string
-	for _, r := range a.S.Records() {
+	for _, r := range a.records() {
 		if !seen[r.Institution] {
 			seen[r.Institution] = true
 			out = append(out, r.Institution)
@@ -219,4 +275,55 @@ func BpsToPercent(bps int64) string {
 // Checks looks for signs that a year's records are incomplete, as of today.
 func (a *App) Checks(year int) checks.Result {
 	return checks.Run(year, a.now().Format(model.DateLayout), a.S.Records())
+}
+
+// SetDividendWithholding records who withheld tax on an institution's foreign
+// dividends: a country with a treaty rate (e.g. "US"), "none", or "unknown".
+func (a *App) SetDividendWithholding(institution, value string) error {
+	v, err := ParseWithholding(value)
+	if err != nil {
+		return fmt.Errorf("withholding for %s: %w", institution, err)
+	}
+	set := a.S.Settings()
+	if set.DividendWithholding == nil {
+		set.DividendWithholding = map[string]string{}
+	}
+	if v == "" {
+		delete(set.DividendWithholding, institution)
+	} else {
+		set.DividendWithholding[institution] = v
+	}
+	return a.S.UpdateSettings(set)
+}
+
+// ParseWithholding validates a withholding setting: a treaty country code,
+// "none", or "unknown"/"" (returned as "").
+func ParseWithholding(value string) (string, error) {
+	v := strings.TrimSpace(value)
+	switch strings.ToLower(v) {
+	case "unknown", "":
+		return "", nil
+	case "none":
+		return "none", nil
+	}
+	v = strings.ToUpper(v)
+	for _, c := range ie.TreatyCountries() {
+		if c == v {
+			return v, nil
+		}
+	}
+	return "", fmt.Errorf("want none, unknown or one of %v, got %q", ie.TreatyCountries(), value)
+}
+
+// DividendInstitutions lists institutions that paid foreign dividends.
+func (a *App) DividendInstitutions() []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, r := range a.S.Records() {
+		if r.Kind == model.KindDividendForeign && !seen[r.Institution] {
+			seen[r.Institution] = true
+			out = append(out, r.Institution)
+		}
+	}
+	return out
 }

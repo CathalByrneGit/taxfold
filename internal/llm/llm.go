@@ -7,6 +7,7 @@ package llm
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,10 +32,17 @@ const (
 	maxReplySize = 1 << 20
 )
 
-// Request is one prompt.
+// Request is one prompt, optionally with images for a vision model.
 type Request struct {
 	System string
 	User   string
+	Images []Image
+}
+
+// Image is one picture sent with a prompt.
+type Image struct {
+	MIME string // "image/jpeg" or "image/png"
+	Data []byte
 }
 
 // Client sends a prompt and returns the model's text.
@@ -125,15 +133,33 @@ func (c *client) Model() string    { return c.model }
 func (c *client) Endpoint() string { return c.endpoint }
 
 func (c *client) Complete(ctx context.Context, r Request) (string, error) {
-	msgs := []map[string]string{{"role": "system", "content": r.System}, {"role": "user", "content": r.User}}
 	var path string
 	var body map[string]any
 	switch c.provider {
 	case "ollama":
+		user := map[string]any{"role": "user", "content": r.User}
+		if len(r.Images) > 0 {
+			imgs := make([]string, len(r.Images))
+			for i, im := range r.Images {
+				imgs[i] = base64.StdEncoding.EncodeToString(im.Data)
+			}
+			user["images"] = imgs
+		}
+		msgs := []map[string]any{{"role": "system", "content": r.System}, user}
 		path = "/api/chat"
 		body = map[string]any{"model": c.model, "messages": msgs, "stream": false, "format": "json",
 			"options": map[string]any{"temperature": 0}}
 	default:
+		var content any = r.User
+		if len(r.Images) > 0 {
+			parts := []map[string]any{{"type": "text", "text": r.User}}
+			for _, im := range r.Images {
+				parts = append(parts, map[string]any{"type": "image_url",
+					"image_url": map[string]string{"url": "data:" + im.MIME + ";base64," + base64.StdEncoding.EncodeToString(im.Data)}})
+			}
+			content = parts
+		}
+		msgs := []map[string]any{{"role": "system", "content": r.System}, {"role": "user", "content": content}}
 		path = "/v1/chat/completions"
 		body = map[string]any{"model": c.model, "messages": msgs, "temperature": 0}
 	}

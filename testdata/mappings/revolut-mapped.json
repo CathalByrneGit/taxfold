@@ -6,6 +6,7 @@
   "date": {"column": "completed date", "formats": ["YYYY-MM-DD"]},
   "amount": {"column": "amount", "fee": "fee"},
   "currency": {"column": "currency"},
+  "balance": "balance",
   "description": ["type", "description"],
   "account": {"column": "product"},
   "keep_if": {"column": "state", "equals": ["completed"]}

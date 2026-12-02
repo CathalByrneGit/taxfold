@@ -1,8 +1,0 @@
-{{define "content"}}
-<div class="workspace no-inspector"><main class="browser">
-{{if .Error}}<div class="callout bad">{{.Error}}</div>{{end}}
-{{with .Data}}<div style="max-width:720px">{{template "inspector" .}}</div>{{end}}
-<p class="small" style="margin-top:24px"><a href="/?year={{.Year}}">← Back to checklist</a></p>
-<p class="notice">{{.Notice}}</p>
-</main></div>
-{{end}}

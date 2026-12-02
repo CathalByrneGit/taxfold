@@ -8,6 +8,12 @@ import (
 	"github.com/CathalByrneGit/taxfold/internal/money"
 )
 
+// ParseAmount reads an amount as banks write it (see parseAmount).
+func ParseAmount(s, currency string) (money.Amount, error) { return parseAmount(s, currency) }
+
+// ParseQty reads a non-negative decimal quantity into fixed point (8 decimals).
+func ParseQty(s string) (int64, error) { return parseQty(s) }
+
 // parseAmount reads amounts as banks write them: "1,234.56", "1.234,56",
 // "€12.00", "-3,50", "(12.00)". A lone comma followed by exactly two digits is
 // a decimal comma; followed by three digits it is a thousands separator.
@@ -53,6 +59,8 @@ func optionalAmount(s, currency string) (money.Amount, error) {
 // parseDate tries each layout and returns the canonical YYYY-MM-DD form.
 func parseDate(s string, layouts ...string) (string, error) {
 	s = strings.TrimSpace(s)
+	// ISO dates (as Excel cells are read) cannot be misread, so every format accepts them.
+	layouts = append(layouts[:len(layouts):len(layouts)], "2006-01-02")
 	for _, l := range layouts {
 		if t, err := time.Parse(l, s); err == nil {
 			return t.Format("2006-01-02"), nil

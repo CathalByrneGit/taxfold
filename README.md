@@ -7,8 +7,9 @@ by when. It runs on your own computer. Ireland is the first country supported.
 
 ## What it does
 
-1. **Import** bank and investment statements: Revolut, bunq, Raisin, AIB,
-   Bank of Ireland, PTSB, or the generic cash and trades templates. For any
+1. **Import** bank and investment statements: Revolut (current account,
+   stocks and crypto), DEGIRO, bunq, Raisin, AIB, Bank of Ireland (CSV or PDF statement), PTSB, or
+   the generic cash and trades templates, as CSV or Excel (.xlsx). For any
    other bank, describe its export once in a small JSON *mapping*, test it on a
    real file and save it (see [docs/formats.md](docs/formats.md)).
 2. **Classify** each payment (interest, dividend, salary, transfer...). Rules
@@ -18,7 +19,8 @@ by when. It runs on your own computer. Ireland is the first country supported.
    first out, the €1,270 exemption, losses carried forward, both payment periods),
    and funds and ETFs under exit tax (38% for 2026, 35% from 2027, or your own
    rate in settings), with distributions, no loss relief and 8-year deemed
-   disposal reminders.
+   disposal reminders. USC and PRSI on dividends and interest are estimated
+   for 2026 (enter your gross pay in settings for USC).
 4. **Report** a checklist with deadlines, the figures for each form, and a list
    of anything that needs your decision. `explain` traces any figure back to the
    exact rows and the sourced rule behind it.
@@ -28,11 +30,21 @@ by when. It runs on your own computer. Ireland is the first country supported.
    not checked.
 6. **Plan** with a deadlines calendar: every filing and payment date, plus the
    8-year deemed disposal of fund units you still hold, years ahead. Export it
-   to your calendar app as an `.ics` file.
+   to your calendar app as an `.ics` file. `taxfold plan` (the Plan page)
+   shows how much more gain is tax-free this year, when tax on a sale would be
+   due, where the 4-week rule bites, and for each holding the break-even price
+   and the price up to which selling it all stays tax-free (with a value and
+   the gain if sold when you enter a price). `taxfold summary` (Year by year)
+   sets every year side by side: interest, dividends, fees and realised gains,
+   per institution.
 
 It never files anything with Revenue and never logs in to ROS or myAccount.
 
 ## Quick start
+
+Building needs Go 1.24 and [Bun](https://bun.sh) (for the web app, which is
+compiled into the binary). Clone with `--recurse-submodules`, or let
+`make build` fetch the kit-ui submodule.
 
 ```sh
 make build
@@ -42,7 +54,7 @@ make build
 ./bin/taxfold explain interest.untaxed --year 2026
 ./bin/taxfold check --year 2026         # anything missing?
 ./bin/taxfold deadlines --ics > taxfold.ics
-./bin/taxfold serve            # local web app, opens on 127.0.0.1
+./bin/taxfold serve            # local web app on 127.0.0.1 (open the printed link)
 ```
 
 Data lives in `~/.taxfold/default` (override with `--dir` or `TAXFOLD_DIR`):
@@ -91,7 +103,19 @@ taxfold mapping add mybank.json export.csv            # you save it, after check
 taxfold model-calls                                   # every call: when, where, rows, prompt hash
 ```
 
-What is sent: the column names and at most 8 rows, with IBANs, account,
+Two more things a model can do, each previewed before anything is sent:
+
+- **Suggest kinds** for unclassified records (`taxfold review suggest`, or the
+  Review page). At most 40 records go, with descriptions redacted. Each
+  suggestion is queued with the model's name and reason; only you apply it,
+  and a change you queued yourself is never replaced.
+- **Read a scanned PDF statement** (`taxfold extract FILE.pdf`, or the Import
+  page). The page images go to a model **on this computer only**, because an
+  image cannot be redacted. taxfold checks every row and that the opening
+  balance plus the rows equals the closing balance, and gives you a CSV to
+  import. Text PDFs need no model: Bank of Ireland statements import directly.
+
+For mappings, what is sent is the column names and at most 8 rows, with IBANs, account,
 card and PPS numbers reduced to their last four characters. The proposal is
 tested on the whole file like any mapping and is never saved or used without
 you. The web app's Settings and Formats pages do the same. An API key is read
@@ -99,7 +123,7 @@ from an environment variable you name; taxfold never stores it.
 
 ## Status
 
-![taxfold checklist with the figure inspector open](docs/screenshots/checklist.png)
+![taxfold checklist with the figure inspector open](docs/screenshots/app-checklist.png)
 
 Early. Bank formats are unverified against real exports (see
 [docs/formats.md](docs/formats.md)). Scope is a PAYE employee with savings and

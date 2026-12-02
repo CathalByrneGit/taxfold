@@ -7,28 +7,21 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
-	"embed"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"html/template"
+	"github.com/CathalByrneGit/taxfold/frontend"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/CathalByrneGit/taxfold/internal/app"
 	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
-	"github.com/CathalByrneGit/taxfold/internal/model"
-	"github.com/CathalByrneGit/taxfold/internal/report"
 )
-
-//go:embed templates/*.html
-var templatesFS embed.FS
 
 const (
 	cookieName  = "taxfold_session"
@@ -40,7 +33,6 @@ const (
 type Server struct {
 	a     *app.App
 	token string
-	tmpl  map[string]*template.Template
 }
 
 // New builds a server with a fresh random token.
@@ -49,22 +41,7 @@ func New(a *app.App) (*Server, error) {
 	if _, err := rand.Read(b); err != nil {
 		return nil, err
 	}
-	funcs := template.FuncMap{
-		"rule":     report.Value,
-		"qty":      report.Qty,
-		"neg":      func(m model.Record) bool { return m.Amount.Minor < 0 },
-		"contains": strings.Contains,
-	}
-	s := &Server{a: a, token: hex.EncodeToString(b), tmpl: map[string]*template.Template{}}
-	for _, page := range []string{"dashboard", "records", "review", "import", "settings", "explain", "deadlines", "checks", "formats"} {
-		files := []string{"templates/layout.html", "templates/inspector.html", "templates/" + page + ".html"}
-		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templatesFS, files...)
-		if err != nil {
-			return nil, fmt.Errorf("template %s: %w", page, err)
-		}
-		s.tmpl[page] = t
-	}
-	return s, nil
+	return &Server{a: a, token: hex.EncodeToString(b)}, nil
 }
 
 // Token returns the session token (for tests and the startup message).
@@ -90,25 +67,15 @@ func Serve(a *app.App, addr string, out io.Writer) error {
 // Handler returns the routed, authenticated handler.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", s.dashboard)
-	mux.HandleFunc("GET /records", s.records)
-	mux.HandleFunc("POST /records/kind", s.queueKind)
-	mux.HandleFunc("GET /review", s.review)
-	mux.HandleFunc("POST /review/apply", s.reviewApply)
-	mux.HandleFunc("POST /review/discard", s.reviewDiscard)
-	mux.HandleFunc("GET /import", s.importPage)
-	mux.HandleFunc("POST /import", s.importPost)
-	mux.HandleFunc("GET /settings", s.settings)
-	mux.HandleFunc("POST /settings", s.settingsPost)
-	mux.HandleFunc("POST /settings/model", s.settingsModelPost)
-	mux.HandleFunc("GET /explain", s.explain)
-	mux.HandleFunc("GET /deadlines", s.deadlines)
-	mux.HandleFunc("GET /checks", s.checks)
-	mux.HandleFunc("GET /formats", s.formats)
-	mux.HandleFunc("POST /formats", s.formatsPost)
-	mux.HandleFunc("POST /formats/remove", s.formatsRemove)
-	mux.HandleFunc("GET /deadlines.ics", s.deadlinesICS)
 	mux.HandleFunc("GET /api/report", s.apiReport)
+	mux.HandleFunc("GET /api/meta", s.apiMeta)
+	mux.HandleFunc("GET /api/plan", s.apiPlan)
+	mux.HandleFunc("GET /api/summary", s.apiSummary)
+	mux.HandleFunc("GET /api/explain", s.apiExplain)
+	s.routesAPI(mux)
+	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
+	// Everything else is the Svelte app (it routes in the browser).
+	mux.Handle("GET /", s.app())
 	return s.guard(mux)
 }
 
@@ -152,48 +119,6 @@ func (s *Server) eq(t string) bool {
 	return subtle.ConstantTimeCompare([]byte(t), []byte(s.token)) == 1
 }
 
-type page struct {
-	Title   string
-	Nav     string
-	Year    int
-	Years   []int
-	Notice  string
-	Queued  int
-	Error   string
-	Msg     string
-	Data    any
-	Sel     string           // selected item shown in the inspector
-	Inspect *app.Explanation // inspector content on the checklist
-}
-
-func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, p page) {
-	p.Nav, p.Notice, p.Queued = name, ie.Notice, len(s.a.S.Queue())
-	if p.Years == nil {
-		p.Years = s.a.Years()
-	}
-	if p.Msg == "" {
-		p.Msg = r.URL.Query().Get("msg")
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := s.tmpl[name].Execute(w, p); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-	}
-}
-
-func (s *Server) deadlines(w http.ResponseWriter, r *http.Request) {
-	cal, err := s.a.Deadlines()
-	p := page{Title: "Deadlines", Year: s.year(r), Data: cal}
-	if err != nil {
-		p.Error = err.Error()
-	}
-	s.render(w, r, "deadlines", p)
-}
-
-func (s *Server) checks(w http.ResponseWriter, r *http.Request) {
-	y := s.year(r)
-	s.render(w, r, "checks", page{Title: fmt.Sprintf("Checks %d", y), Year: y, Data: s.a.Checks(y)})
-}
-
 func (s *Server) deadlinesICS(w http.ResponseWriter, r *http.Request) {
 	cal, err := s.a.Deadlines()
 	if err != nil {
@@ -217,343 +142,79 @@ func (s *Server) year(r *http.Request) int {
 	return s.a.Years()[0]
 }
 
-func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
-	y := s.year(r)
-	res, err := s.a.Report(y)
-	p := page{Title: fmt.Sprintf("Tax year %d", y), Year: y, Data: res}
-	if err != nil {
-		p.Error = err.Error()
-	}
-	if id := r.URL.Query().Get("fig"); id != "" && err == nil {
-		if ex, err := s.a.Explain(y, id); err == nil {
-			p.Sel, p.Inspect = id, ex
-		}
-	}
-	s.render(w, r, "dashboard", p)
-}
-
-func (s *Server) records(w http.ResponseWriter, r *http.Request) {
-	y := s.year(r)
-	kind := r.URL.Query().Get("kind")
-	recs := s.a.RecordsIn(y, model.Kind(kind))
-	queued := map[string]model.Kind{}
-	for _, e := range s.a.S.Queue() {
-		queued[e.RecordID] = e.To
-	}
-	sel := r.URL.Query().Get("sel")
-	var selected any
-	if rec, ok := s.a.S.Record(sel); ok {
-		selected = rec
-	}
-	s.render(w, r, "records", page{Title: fmt.Sprintf("Records %d", y), Year: y, Sel: sel, Data: map[string]any{
-		"Records": recs, "Kinds": model.Kinds, "Kind": kind, "Queued": queued, "Trades": s.a.TradesIn(y), "Selected": selected,
-	}})
-}
-
-func (s *Server) queueKind(w http.ResponseWriter, r *http.Request) {
-	if err := s.a.QueueKind(r.FormValue("id"), r.FormValue("kind")); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	back := "/records?year=" + r.FormValue("year")
-	if f := r.FormValue("filter"); f != "" {
-		back += "&kind=" + f
-	}
-	http.Redirect(w, r, back+"&sel="+r.FormValue("id")+"#detail", http.StatusSeeOther)
-}
-
-func (s *Server) review(w http.ResponseWriter, r *http.Request) {
-	type row struct {
-		Edit   any
-		Record model.Record
-	}
-	var rows []row
-	for _, e := range s.a.S.Queue() {
-		rec, _ := s.a.S.Record(e.RecordID)
-		rows = append(rows, row{e, rec})
-	}
-	s.render(w, r, "review", page{Title: "Review changes", Year: s.year(r), Data: rows})
-}
-
-func (s *Server) reviewApply(w http.ResponseWriter, r *http.Request) {
-	n, err := s.a.S.ApplyQueue()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	http.Redirect(w, r, fmt.Sprintf("/?msg=Applied+%d+change(s)", n), http.StatusSeeOther)
-}
-
-func (s *Server) reviewDiscard(w http.ResponseWriter, r *http.Request) {
-	if err := s.a.S.DiscardQueue(); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	http.Redirect(w, r, "/review?msg=Discarded+queued+changes", http.StatusSeeOther)
-}
-
-func (s *Server) importPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, "import", page{Title: "Import", Data: map[string]any{"Profiles": s.a.Profiles(), "Files": s.a.S.Files()}})
-}
-
-func (s *Server) importPost(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
-	if err := r.ParseMultipartForm(maxUpload); err != nil {
-		s.render(w, r, "import", page{Title: "Import", Error: "Upload too large or malformed: " + err.Error(),
-			Data: map[string]any{"Profiles": s.a.Profiles(), "Files": s.a.S.Files()}})
-		return
-	}
-	var msgs []string
-	var errs []string
-	for _, fh := range r.MultipartForm.File["files"] {
-		if fh.Size > maxFileSize {
-			errs = append(errs, fh.Filename+": file too large")
-			continue
-		}
-		f, err := fh.Open()
-		if err != nil {
-			errs = append(errs, fh.Filename+": "+err.Error())
-			continue
-		}
-		raw, err := io.ReadAll(f)
-		f.Close()
-		if err != nil {
-			errs = append(errs, fh.Filename+": "+err.Error())
-			continue
-		}
-		o, err := s.a.Import(fh.Filename, raw, r.FormValue("profile"))
-		switch {
-		case err != nil:
-			errs = append(errs, fh.Filename+": "+err.Error())
-		case o.Duplicate:
-			msgs = append(msgs, fh.Filename+": already imported")
-		default:
-			m := fmt.Sprintf("%s: %s, %d records, %d trades", fh.Filename, o.Result.Profile, len(o.Result.Records), len(o.Result.Trades))
-			if !o.Result.Verified {
-				m += " (unverified format: check the rows)"
-			}
-			msgs = append(msgs, m)
-		}
-	}
-	s.render(w, r, "import", page{Title: "Import", Msg: strings.Join(msgs, " · "), Error: strings.Join(errs, " · "),
-		Data: map[string]any{"Profiles": s.a.Profiles(), "Files": s.a.S.Files()}})
-}
-
-// maxCarriedSample is the largest sample file carried in the page between
-// "Test" and "Save format", so the person need not attach it again.
-const maxCarriedSample = 1 << 20
-
-type formatsData struct {
-	Mappings   []app.MappingInfo
-	Spec       string
-	SampleName string
-	SampleB64  string // set after a test when the sample is small enough to carry
-	Test       *app.MappingTest
-	Saved      bool
-	Suggestion *app.Suggestion
-	Model      app.ModelStatus
-}
-
-func (s *Server) formats(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, "formats", page{Title: "Formats", Year: s.year(r), Data: formatsData{Mappings: s.a.Mappings(), Model: s.a.ModelStatus()}})
-}
-
-func (s *Server) formatsPost(w http.ResponseWriter, r *http.Request) {
-	d := formatsData{}
-	p := page{Title: "Formats", Year: s.year(r)}
-	defer func() {
-		d.Mappings, d.Model = s.a.Mappings(), s.a.ModelStatus()
-		p.Data = d
-		s.render(w, r, "formats", p)
-	}()
-	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
-	if err := r.ParseMultipartForm(maxUpload); err != nil {
-		p.Error = "Upload too large or malformed: " + err.Error()
-		return
-	}
-	d.Spec = r.FormValue("spec")
-	raw, name, err := sampleFile(r)
-	if err != nil {
-		p.Error = err.Error()
-		return
-	}
-	d.SampleName = name
-	if len(raw) <= maxCarriedSample {
-		d.SampleB64 = base64.StdEncoding.EncodeToString(raw)
-	}
-	switch action := r.FormValue("action"); action {
-	case "preview":
-		d.Suggestion, err = s.a.PrepareSuggestion(name, raw)
-	case "suggest":
-		d.Suggestion, err = s.a.SendSuggestion(r.Context(), name, raw)
-		if d.Suggestion != nil && d.Suggestion.Spec != "" {
-			d.Spec, d.Test = d.Suggestion.Spec, d.Suggestion.Test
-		}
-	default:
-		if strings.TrimSpace(d.Spec) == "" {
-			p.Error = "paste or write a mapping first, or ask your model to suggest one"
-			return
-		}
-		if action == "save" {
-			d.Test, err = s.a.SaveMapping([]byte(d.Spec), name, raw)
-			if err == nil {
-				d.Saved = true
-				p.Msg = fmt.Sprintf("Saved %s. Files with these columns now import with it.", d.Test.Mapping)
-				return
-			}
-		} else {
-			d.Test, err = s.a.TestMapping([]byte(d.Spec), name, raw)
-		}
-	}
-	if err != nil {
-		p.Error = err.Error()
-	}
-}
-
-// sampleFile returns the uploaded sample, or the one carried from a test.
-func sampleFile(r *http.Request) ([]byte, string, error) {
-	if fhs := r.MultipartForm.File["sample"]; len(fhs) > 0 && fhs[0].Size > 0 {
-		if fhs[0].Size > maxFileSize {
-			return nil, "", fmt.Errorf("%s: file too large", fhs[0].Filename)
-		}
-		f, err := fhs[0].Open()
-		if err != nil {
-			return nil, "", err
-		}
-		defer f.Close()
-		raw, err := io.ReadAll(f)
-		return raw, fhs[0].Filename, err
-	}
-	if b64 := r.FormValue("sample_b64"); b64 != "" {
-		raw, err := base64.StdEncoding.DecodeString(b64)
-		if err != nil {
-			return nil, "", fmt.Errorf("attach the sample file again")
-		}
-		return raw, r.FormValue("sample_name"), nil
-	}
-	return nil, "", fmt.Errorf("attach a sample file from the bank to test the format on")
-}
-
-func (s *Server) formatsRemove(w http.ResponseWriter, r *http.Request) {
-	name := r.FormValue("name")
-	if err := s.a.RemoveMapping(name); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	http.Redirect(w, r, "/formats?msg="+url.QueryEscape("Removed "+name+". Records it imported are kept."), http.StatusSeeOther)
-}
-
-func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
-	set := s.a.S.Settings()
-	type inst struct {
-		Name       string
-		Value      model.Tri
-		AssumeDIRT bool
-	}
-	var insts []inst
-	for _, n := range s.a.Institutions() {
-		v := set.DIRTAtSource[n]
-		if v == "" {
-			v = model.TriUnknown
-		}
-		insts = append(insts, inst{n, v, ie.AssumesDIRT(n)})
-	}
-	exit := ""
-	if set.ExitTaxRateBps > 0 {
-		exit = strings.TrimSuffix(app.BpsToPercent(set.ExitTaxRateBps), "%")
-	}
-	var lawRates []ie.Value
-	for _, y := range ie.Years() {
-		if r, err := ie.For(y); err == nil {
-			lawRates = append(lawRates, r.ExitTaxRate)
-		}
-	}
-	s.render(w, r, "settings", page{Title: "Settings", Data: map[string]any{"Settings": set, "Institutions": insts, "ExitRate": exit,
-		"LawRates": lawRates, "Model": s.a.ModelStatus()}})
-}
-
-func (s *Server) settingsModelPost(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	m := model.ModelSettings{
-		Enabled:       r.FormValue("model_enabled") == "on",
-		Provider:      r.FormValue("model_provider"),
-		Endpoint:      r.FormValue("model_endpoint"),
-		Name:          r.FormValue("model_name"),
-		CloudProvider: r.FormValue("model_cloud"),
-		KeyEnv:        r.FormValue("model_key_env"),
-	}
-	if err := s.a.SetModel(m); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	http.Redirect(w, r, "/settings?msg=Saved+model+settings#model", http.StatusSeeOther)
-}
-
-func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	set := s.a.S.Settings()
-	switch r.FormValue("marginal") {
-	case "20":
-		set.MarginalRateBps = 2000
-	case "40":
-		set.MarginalRateBps = 4000
-	default:
-		set.MarginalRateBps = 0
-	}
-	set.PAYE = r.FormValue("paye") == "on"
-	if v := strings.TrimSpace(r.FormValue("exit_rate")); v == "" {
-		set.ExitTaxRateBps = 0
-	} else {
-		p, err := strconv.ParseFloat(v, 64)
-		if err == nil {
-			set.ExitTaxRateBps, err = app.PercentToBps(p)
-		}
-		if err != nil {
-			http.Error(w, "exit tax rate: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-	}
-	for _, n := range s.a.Institutions() {
-		if v := r.FormValue("dirt:" + n); v != "" {
-			t, err := app.ParseTri(v)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			set.DIRTAtSource[n] = t
-		}
-	}
-	if err := s.a.S.UpdateSettings(set); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	http.Redirect(w, r, "/settings?msg=Saved", http.StatusSeeOther)
-}
-
-func (s *Server) explain(w http.ResponseWriter, r *http.Request) {
-	y := s.year(r)
-	ex, err := s.a.Explain(y, r.URL.Query().Get("id"))
-	p := page{Title: "Explain", Year: y, Data: ex}
-	if err != nil {
-		p.Error = err.Error()
-	}
-	s.render(w, r, "explain", p)
-}
-
 func (s *Server) apiReport(w http.ResponseWriter, r *http.Request) {
 	res, err := s.a.Report(s.year(r))
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
+	writeAPI(w, res, err)
+}
+
+// writeAPI writes v as JSON, or err as a JSON error the app can show.
+func writeAPI(w http.ResponseWriter, v any, err error) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	enc.Encode(res)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		enc.Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	enc.Encode(v)
+}
+
+// Meta is what every page of the app needs: the years with data, the
+// default year, how many changes wait in the review queue, and the notice.
+type Meta struct {
+	Years   []int  `json:"years"`
+	Year    int    `json:"year"`
+	Queued  int    `json:"queued"`
+	Notice  string `json:"notice"`
+	Version string `json:"version"`
+}
+
+func (s *Server) apiMeta(w http.ResponseWriter, r *http.Request) {
+	ys := s.a.Years()
+	writeAPI(w, Meta{Years: ys, Year: ys[0], Queued: len(s.a.S.Queue()), Notice: ie.Notice}, nil)
+}
+
+func (s *Server) apiPlan(w http.ResponseWriter, r *http.Request) {
+	p, err := s.a.Plan(s.year(r))
+	writeAPI(w, p, err)
+}
+
+func (s *Server) apiSummary(w http.ResponseWriter, r *http.Request) {
+	sum, err := s.a.Summary()
+	writeAPI(w, sum, err)
+}
+
+func (s *Server) apiExplain(w http.ResponseWriter, r *http.Request) {
+	e, err := s.a.Explain(s.year(r), r.URL.Query().Get("id"))
+	writeAPI(w, e, err)
+}
+
+// app serves the built Svelte app. Paths that are not files get index.html,
+// so the app's own routes (e.g. /plan) load it too.
+func (s *Server) app() http.Handler {
+	files := frontend.Files()
+	fileServer := http.FileServer(http.FS(files))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := strings.TrimPrefix(r.URL.Path, "/")
+		if p != "" {
+			if f, err := files.Open(p); err == nil {
+				f.Close()
+				if strings.HasPrefix(p, "assets/") {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable") // names carry a content hash
+				}
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+		}
+		index, err := fs.ReadFile(files, "index.html")
+		if err != nil {
+			http.Error(w, "the web app was not built: run `make frontend`", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(index)
+	})
 }

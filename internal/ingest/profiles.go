@@ -14,9 +14,35 @@ type draft struct {
 	Date        string
 	Description string
 	Account     string
+	Institution string // overrides the profile's institution when set
 	Amount      money.Amount
 	Withheld    money.Amount
-	Kind        model.Kind // optional: set only when the format states it unambiguously
+	Balance     *money.Amount // the statement's balance after this row, if it shows one
+	Kind        model.Kind    // optional: set only when the format states it unambiguously
+	Key         string        // optional: same transaction across overlapping exports
+}
+
+// rowOut is what a mixed profile makes of one row: a cash record, a trade,
+// or neither (skipped), with an optional warning for the person.
+type rowOut struct {
+	Record  *draft
+	Trade   *model.Trade
+	Warning string
+	// Checkpoint is a holding the export states at a moment (e.g. shares
+	// moved between a broker's companies). The row is skipped; Post hooks
+	// may compare it with the holding the file's trades give.
+	Checkpoint *checkpoint
+	// Position is a holding listed by a snapshot export (no trade).
+	Position *Position
+}
+
+// checkpoint is a holding stated by an export: Qty of Asset at the moment
+// in Key (the profile's source key).
+type checkpoint struct {
+	Row   int
+	Asset string
+	Qty   int64
+	Key   string
 }
 
 // Profile describes one export format.
@@ -33,9 +59,15 @@ type Profile struct {
 	Signature string
 	// reads lists columns a mapping uses beyond Headers, to warn when absent.
 	reads []string
+	// pdf, if set, makes this a text-PDF statement layout instead of a CSV format.
+	pdf *pdfLayout
 
 	Record func(r row) (*draft, error)       // cash statements
 	Trade  func(r row) (*model.Trade, error) // trade histories
+	Row    func(r row) (rowOut, error)       // exports mixing cash and trades
+	// Post, if set, revisits a parsed file (e.g. to pair rows that together
+	// describe one event) and returns warnings to add.
+	Post func(res *Result) []string
 }
 
 func (p *Profile) missing(header []string) []string {
@@ -84,6 +116,9 @@ func Detect(header []string, extra ...*Profile) *Profile {
 	}
 	var best *Profile
 	for _, p := range append(extra, registry...) {
+		if p.pdf != nil {
+			continue // PDF layouts are chosen by parsePDF, never from CSV headers
+		}
 		if len(p.missing(header)) > 0 {
 			continue
 		}
@@ -99,6 +134,19 @@ var (
 	iso = []string{"2006-01-02"}
 )
 
+// optionalBalance reads a balance column, or nil when it is missing or empty.
+func optionalBalance(r row, col, currency string) (*money.Amount, error) {
+	s := r.get(col)
+	if s == "" {
+		return nil, nil
+	}
+	a, err := parseAmount(s, currency)
+	if err != nil {
+		return nil, fmt.Errorf("balance: %w", err)
+	}
+	return &a, nil
+}
+
 // debitCredit combines separate debit and credit columns into one signed amount.
 func debitCredit(debit, credit, currency string) (money.Amount, error) {
 	d, err := optionalAmount(debit, currency)
@@ -113,6 +161,13 @@ func debitCredit(debit, credit, currency string) (money.Amount, error) {
 		d.Minor = -d.Minor
 	}
 	return c.Sub(d)
+}
+
+func shortHash(h string) string {
+	if len(h) > 12 {
+		return h[:12]
+	}
+	return h
 }
 
 func join(parts ...string) string {
@@ -154,7 +209,11 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			return &draft{Date: date, Amount: amt, Account: r.get("product"),
+			bal, err := optionalBalance(r, "balance", cur)
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Account: r.get("product"), Balance: bal,
 				Description: join(r.get("type"), r.get("description"))}, nil
 		},
 	})
@@ -220,7 +279,11 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			return &draft{Date: date, Amount: amt, Account: model.Redact(r.get("posted account")),
+			bal, err := optionalBalance(r, "balance", cur)
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Account: model.Redact(r.get("posted account")), Balance: bal,
 				Description: join(r.get("description1"), r.get("description2"), r.get("description3"))}, nil
 		},
 	})
@@ -239,7 +302,11 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			return &draft{Date: date, Amount: amt, Description: r.get("details")}, nil
+			bal, err := optionalBalance(r, "balance", "EUR")
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Description: r.get("details"), Balance: bal}, nil
 		},
 	})
 
@@ -257,7 +324,11 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			return &draft{Date: date, Amount: amt, Description: r.get("description")}, nil
+			bal, err := optionalBalance(r, "balance", "EUR")
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Description: r.get("description"), Balance: bal}, nil
 		},
 	})
 
@@ -265,7 +336,7 @@ func init() {
 	register(&Profile{
 		Name: "generic", Institution: "Other", Verified: true,
 		Headers: []string{"date", "description", "amount", "currency"},
-		Notes:   "taxfold template: date (YYYY-MM-DD), description, amount (signed), currency, optional institution.",
+		Notes:   "taxfold template: date (YYYY-MM-DD), description, amount (signed), currency, optional institution and balance (after the row).",
 		Record: func(r row) (*draft, error) {
 			amt, err := parseAmount(r.get("amount"), r.get("currency"))
 			if err != nil {
@@ -275,7 +346,31 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			return &draft{Date: date, Amount: amt, Account: r.get("institution"), Description: r.get("description")}, nil
+			bal, err := optionalBalance(r, "balance", r.get("currency"))
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Account: r.get("institution"), Description: r.get("description"), Balance: bal}, nil
+		},
+	})
+
+	// Rows a model read from a scanned PDF statement (AI plan A4), written by
+	// taxfold after checking them against the statement's balances.
+	register(&Profile{
+		Name: "extracted", Institution: "Scanned statement",
+		Headers: []string{"date", "description", "amount", "currency", "institution", "page", "source_pdf"},
+		Notes:   "Written by taxfold from a scanned PDF read by a model and checked against the statement's balances. source_pdf and page point back to the PDF.",
+		Record: func(r row) (*draft, error) {
+			amt, err := parseAmount(r.get("amount"), r.get("currency"))
+			if err != nil {
+				return nil, err
+			}
+			date, err := parseDate(r.get("date"), iso...)
+			if err != nil {
+				return nil, err
+			}
+			return &draft{Date: date, Amount: amt, Institution: r.get("institution"),
+				Account: "PDF " + shortHash(r.get("source_pdf")) + " p." + r.get("page"), Description: r.get("description")}, nil
 		},
 	})
 
@@ -283,23 +378,43 @@ func init() {
 	register(&Profile{
 		Name: "trades", Institution: "Trades", Verified: true,
 		Headers: []string{"date", "asset", "side", "quantity", "total_eur"},
-		Notes:   "taxfold template: date, asset, side (buy|sell), quantity, total_eur (paid incl. fees for buys, received net of fees for sells); optional class (share|crypto|fund) and isin.",
+		Notes: "taxfold template: date, asset, side (buy|sell|split|rename; a split's quantity is the signed change, total_eur empty; a rename moves the holding " +
+			"named in the from column to asset, with its cost, and quantity is the new quantity or empty to keep it), quantity, total_eur (paid incl. fees for buys, " +
+			"received net of fees for sells); optional class (share|crypto|fund), isin and from.",
 		Trade: func(r row) (*model.Trade, error) {
 			date, err := parseDate(r.get("date"), append(iso, dmy...)...)
 			if err != nil {
 				return nil, err
 			}
 			side := model.Side(strings.ToLower(r.get("side")))
-			if side != model.Buy && side != model.Sell {
-				return nil, fmt.Errorf("side must be buy or sell, got %q", r.get("side"))
+			if side != model.Buy && side != model.Sell && side != model.Split && side != model.Rename {
+				return nil, fmt.Errorf("side must be buy, sell, split or rename, got %q", r.get("side"))
 			}
-			qty, err := parseQty(r.get("quantity"))
+			from := strings.ToUpper(strings.TrimSpace(r.get("from")))
+			if side == model.Rename && from == "" {
+				return nil, fmt.Errorf("a rename needs the old name in the from column")
+			}
+			var qty int64
+			switch {
+			case side == model.Rename && strings.TrimSpace(r.get("quantity")) == "":
+				// keep the quantity held
+			case side == model.Split:
+				// a split's quantity is the signed change in shares held
+				if qty, err = signedQty(r.get("quantity")); err == nil && qty == 0 {
+					err = fmt.Errorf("a split needs a non-zero quantity change")
+				}
+			default:
+				qty, err = parseQty(r.get("quantity"))
+			}
 			if err != nil {
 				return nil, err
 			}
-			total, err := parseAmount(r.get("total_eur"), "EUR")
+			total, err := optionalAmount(r.get("total_eur"), "EUR")
 			if err != nil {
 				return nil, err
+			}
+			if (side == model.Buy || side == model.Sell) && strings.TrimSpace(r.get("total_eur")) == "" {
+				return nil, fmt.Errorf("total_eur is required for a %s", side)
 			}
 			if total.Minor < 0 {
 				total.Minor = -total.Minor
@@ -309,7 +424,7 @@ func init() {
 				return nil, err
 			}
 			return &model.Trade{Date: date, Asset: strings.ToUpper(r.get("asset")), Side: side, Qty: qty, Total: total,
-				Class: class, ISIN: strings.ToUpper(r.get("isin"))}, nil
+				Class: class, ISIN: strings.ToUpper(r.get("isin")), From: from}, nil
 		},
 	})
 }

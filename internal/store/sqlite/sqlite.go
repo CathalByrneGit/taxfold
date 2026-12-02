@@ -54,6 +54,7 @@ type cache struct {
 	history  []store.Edit
 	settings model.Settings
 	mappings []store.Mapping
+	inputs   []store.Input
 	calls    []store.ModelCall
 }
 
@@ -145,6 +146,9 @@ func (s *Store) load(ctx context.Context) error {
 	if c.calls, err = loadModelCalls(ctx, tx); err != nil {
 		return fmt.Errorf("load model calls: %w", err)
 	}
+	if c.inputs, err = loadInputs(ctx, tx); err != nil {
+		return fmt.Errorf("load inputs: %w", err)
+	}
 	if c.mappings, err = loadMappings(ctx, tx); err != nil {
 		return fmt.Errorf("load mappings: %w", err)
 	}
@@ -200,6 +204,40 @@ func (s *Store) Import(name string, raw []byte, profile string, extra ...*ingest
 	if err := store.WriteBlob(s.dir, hash, raw); err != nil {
 		return nil, err
 	}
+	// Rows already imported from an overlapping export are skipped.
+	s.refresh()
+	known := map[string]bool{}
+	for _, r := range s.c.records {
+		if r.Key != "" {
+			known[r.Key] = true
+		}
+	}
+	for _, t := range s.c.trades {
+		if t.Key != "" {
+			known[t.Key] = true
+		}
+	}
+	already := 0
+	recs := res.Records[:0:0]
+	for _, r := range res.Records {
+		if r.Key != "" && known[r.Key] {
+			already++
+			continue
+		}
+		recs = append(recs, r)
+	}
+	trades := res.Trades[:0:0]
+	for _, t := range res.Trades {
+		if t.Key != "" && known[t.Key] {
+			already++
+			continue
+		}
+		trades = append(trades, t)
+	}
+	res.Records, res.Trades = recs, trades
+	if already > 0 {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("%d row(s) were already imported from another file and were skipped", already))
+	}
 	f := store.File{
 		Hash: hash, Name: filepath.Base(name), Profile: res.Profile,
 		ImportedAt: s.stamp(), Records: len(res.Records), Trades: len(res.Trades),
@@ -210,7 +248,7 @@ func (s *Store) Import(name string, raw []byte, profile string, extra ...*ingest
 	if err != nil {
 		return nil, fmt.Errorf("import %s: %w", f.Name, err)
 	}
-	return &store.ImportOutcome{Result: res}, nil
+	return &store.ImportOutcome{Result: res, AlreadyImported: already}, nil
 }
 
 // insertFile adds a file with its records (at their current version) and trades.
@@ -221,8 +259,9 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 		return err
 	}
 	rec, err := tx.PrepareContext(ctx, `INSERT INTO records
-		(id, file_hash, row, profile, institution, account, date, amount_minor, amount_currency, description, withheld_minor, withheld_currency)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		(id, file_hash, row, profile, institution, account, date, amount_minor, amount_currency, description, withheld_minor, withheld_currency, source_key,
+		 balance_minor, balance_currency)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -236,8 +275,13 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 		if err := validKind(r.Kind); err != nil {
 			return fmt.Errorf("record %s: %w", r.ID, err)
 		}
+		var balMinor any
+		balCur := ""
+		if r.Balance != nil {
+			balMinor, balCur = r.Balance.Minor, r.Balance.Currency
+		}
 		if _, err := rec.ExecContext(ctx, r.ID, f.Hash, r.Row, r.Profile, r.Institution, r.Account, r.Date,
-			r.Amount.Minor, r.Amount.Currency, r.Description, r.Withheld.Minor, r.Withheld.Currency); err != nil {
+			r.Amount.Minor, r.Amount.Currency, r.Description, r.Withheld.Minor, r.Withheld.Currency, r.Key, balMinor, balCur); err != nil {
 			return fmt.Errorf("record %s: %w", r.ID, err)
 		}
 		v := r.Version
@@ -249,14 +293,14 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 		}
 	}
 	tr, err := tx.PrepareContext(ctx, `INSERT INTO trades
-		(id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		(id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin, source_key, from_asset)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
 	defer tr.Close()
 	for _, t := range trades {
-		if t.Side != model.Buy && t.Side != model.Sell {
+		if !model.ValidSide(t.Side) {
 			return fmt.Errorf("trade %s: unknown side %q", t.ID, t.Side)
 		}
 		if t.Class != "" {
@@ -265,7 +309,7 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 			}
 		}
 		if _, err := tr.ExecContext(ctx, t.ID, f.Hash, t.Row, t.Date, t.Asset, string(t.Side), t.Qty,
-			t.Total.Minor, t.Total.Currency, string(t.Class), t.ISIN); err != nil {
+			t.Total.Minor, t.Total.Currency, string(t.Class), t.ISIN, t.Key, t.From); err != nil {
 			return fmt.Errorf("trade %s: %w", t.ID, err)
 		}
 	}
@@ -389,10 +433,44 @@ func (s *Store) QueueEdit(id string, to model.Kind) error {
 	from := s.c.records[i].Kind
 	return s.write(func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO queue (record_id, from_kind, to_kind, at) VALUES (?, ?, ?, ?)
-			ON CONFLICT (record_id) DO UPDATE SET from_kind = excluded.from_kind, to_kind = excluded.to_kind, at = excluded.at`,
+			ON CONFLICT (record_id) DO UPDATE SET from_kind = excluded.from_kind, to_kind = excluded.to_kind, at = excluded.at,
+				suggested_by = '', reason = ''`,
 			id, string(from), string(to), s.stamp())
 		return err
 	})
+}
+
+// SuggestEdit queues a suggested change unless the person already queued one.
+func (s *Store) SuggestEdit(id string, to model.Kind, by, reason string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	i, ok := s.c.byID[id]
+	if !ok {
+		return false, fmt.Errorf("no record %q", id)
+	}
+	if err := validKind(to); err != nil {
+		return false, err
+	}
+	if by == "" {
+		return false, fmt.Errorf("suggest edit: say who suggested it")
+	}
+	from := s.c.records[i].Kind
+	queued := false
+	err := s.write(func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `INSERT INTO queue (record_id, from_kind, to_kind, at, suggested_by, reason) VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (record_id) DO UPDATE SET from_kind = excluded.from_kind, to_kind = excluded.to_kind, at = excluded.at,
+				suggested_by = excluded.suggested_by, reason = excluded.reason
+			WHERE queue.suggested_by != ''`,
+			id, string(from), string(to), s.stamp(), by, reason)
+		if err != nil {
+			return err
+		}
+		n, _ := res.RowsAffected()
+		queued = n > 0
+		return nil
+	})
+	return queued, err
 }
 
 // Queue lists pending edits in the order they were first queued.
@@ -425,8 +503,8 @@ func (s *Store) ApplyQueue() (int, error) {
 				e.RecordID, v+1, string(e.To), e.At); err != nil {
 				return fmt.Errorf("record %s: %w", e.RecordID, err)
 			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO history (record_id, from_kind, to_kind, at) VALUES (?, ?, ?, ?)",
-				e.RecordID, string(e.From), string(e.To), e.At); err != nil {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO history (record_id, from_kind, to_kind, at, suggested_by, reason) VALUES (?, ?, ?, ?, ?, ?)",
+				e.RecordID, string(e.From), string(e.To), e.At, e.By, e.Reason); err != nil {
 				return err
 			}
 			n++
@@ -467,6 +545,12 @@ func (s *Store) Settings() model.Settings {
 	cp.DIRTAtSource = make(map[string]model.Tri, len(s.c.settings.DIRTAtSource))
 	for k, v := range s.c.settings.DIRTAtSource {
 		cp.DIRTAtSource[k] = v
+	}
+	if s.c.settings.DividendWithholding != nil {
+		cp.DividendWithholding = make(map[string]string, len(s.c.settings.DividendWithholding))
+		for k, v := range s.c.settings.DividendWithholding {
+			cp.DividendWithholding[k] = v
+		}
 	}
 	return cp
 }
@@ -524,6 +608,56 @@ func (s *Store) RemoveMapping(name string) error {
 	})
 }
 
+// Inputs lists values the person typed in, oldest first.
+func (s *Store) Inputs() []store.Input {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	out := make([]store.Input, len(s.c.inputs))
+	for i, in := range s.c.inputs {
+		in.Body = append(json.RawMessage{}, in.Body...)
+		out[i] = in
+	}
+	return out
+}
+
+// AddInput stores a value with the next ID (v1, v2, ...).
+func (s *Store) AddInput(in store.Input) (store.Input, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if in.Kind == "" || !json.Valid(in.Body) {
+		return in, fmt.Errorf("add input: kind and valid JSON body are required")
+	}
+	in.AddedAt, in.RemovedAt = s.stamp(), ""
+	err := s.write(func(ctx context.Context, tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM inputs").Scan(&n); err != nil {
+			return err
+		}
+		in.ID = fmt.Sprintf("v%d", n+1)
+		_, err := tx.ExecContext(ctx, "INSERT INTO inputs (id, kind, body, added_at) VALUES (?, ?, ?, ?)", in.ID, in.Kind, string(in.Body), in.AddedAt)
+		return err
+	})
+	return in, err
+}
+
+// RemoveInput marks a value removed. Removing one twice is an error.
+func (s *Store) RemoveInput(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at := s.stamp()
+	return s.write(func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "UPDATE inputs SET removed_at = ? WHERE id = ? AND removed_at = ''", at, id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("no value %q (or it was already removed)", id)
+		}
+		return nil
+	})
+}
+
 // RecordModelCall appends evidence of a model call.
 func (s *Store) RecordModelCall(c store.ModelCall) error {
 	s.mu.Lock()
@@ -566,6 +700,25 @@ func loadModelCalls(ctx context.Context, q querier) ([]store.ModelCall, error) {
 			return nil, err
 		}
 		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func loadInputs(ctx context.Context, q querier) ([]store.Input, error) {
+	rows, err := q.QueryContext(ctx, "SELECT id, kind, body, added_at, removed_at FROM inputs ORDER BY rowid")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []store.Input{}
+	for rows.Next() {
+		var in store.Input
+		var body string
+		if err := rows.Scan(&in.ID, &in.Kind, &body, &in.AddedAt, &in.RemovedAt); err != nil {
+			return nil, err
+		}
+		in.Body = json.RawMessage(body)
+		out = append(out, in)
 	}
 	return out, rows.Err()
 }
@@ -680,7 +833,7 @@ func loadFiles(ctx context.Context, q querier) ([]store.File, error) {
 func loadRecords(ctx context.Context, q querier) ([]model.Record, error) {
 	rows, err := q.QueryContext(ctx, `SELECT r.id, r.file_hash, r.row, r.profile, r.institution, r.account, r.date,
 			r.amount_minor, r.amount_currency, r.description, r.withheld_minor, r.withheld_currency,
-			v.kind, v.kind_by, v.version
+			v.kind, v.kind_by, v.version, r.source_key, r.balance_minor, r.balance_currency
 		FROM records r
 		JOIN record_versions v ON v.record_id = r.id
 			AND v.version = (SELECT MAX(version) FROM record_versions WHERE record_id = r.id)
@@ -692,11 +845,16 @@ func loadRecords(ctx context.Context, q querier) ([]model.Record, error) {
 	out := []model.Record{}
 	for rows.Next() {
 		var r model.Record
-		var kind string
+		var kind, balCur string
+		var bal sql.NullInt64
 		if err := rows.Scan(&r.ID, &r.FileHash, &r.Row, &r.Profile, &r.Institution, &r.Account, &r.Date,
 			&r.Amount.Minor, &r.Amount.Currency, &r.Description, &r.Withheld.Minor, &r.Withheld.Currency,
-			&kind, &r.KindBy, &r.Version); err != nil {
+			&kind, &r.KindBy, &r.Version, &r.Key, &bal, &balCur); err != nil {
 			return nil, err
+		}
+		if bal.Valid {
+			b := money.New(bal.Int64, balCur)
+			r.Balance = &b
 		}
 		r.Kind = model.Kind(kind)
 		out = append(out, r)
@@ -705,7 +863,7 @@ func loadRecords(ctx context.Context, q querier) ([]model.Record, error) {
 }
 
 func loadTrades(ctx context.Context, q querier) ([]model.Trade, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin
+	rows, err := q.QueryContext(ctx, `SELECT id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin, source_key, from_asset
 		FROM trades ORDER BY date, id`)
 	if err != nil {
 		return nil, err
@@ -717,7 +875,7 @@ func loadTrades(ctx context.Context, q querier) ([]model.Trade, error) {
 		var side, class string
 		var total money.Amount
 		if err := rows.Scan(&t.ID, &t.FileHash, &t.Row, &t.Date, &t.Asset, &side, &t.Qty,
-			&total.Minor, &total.Currency, &class, &t.ISIN); err != nil {
+			&total.Minor, &total.Currency, &class, &t.ISIN, &t.Key, &t.From); err != nil {
 			return nil, err
 		}
 		t.Side, t.Class, t.Total = model.Side(side), model.AssetClass(class), total
@@ -731,7 +889,7 @@ func loadEdits(ctx context.Context, q querier, table string) ([]store.Edit, erro
 	if table != "queue" && table != "history" {
 		return nil, fmt.Errorf("no edit table %q", table)
 	}
-	rows, err := q.QueryContext(ctx, "SELECT record_id, from_kind, to_kind, at FROM "+table+" ORDER BY seq")
+	rows, err := q.QueryContext(ctx, "SELECT record_id, from_kind, to_kind, at, suggested_by, reason FROM "+table+" ORDER BY seq")
 	if err != nil {
 		return nil, err
 	}
@@ -740,7 +898,7 @@ func loadEdits(ctx context.Context, q querier, table string) ([]store.Edit, erro
 	for rows.Next() {
 		var e store.Edit
 		var from, to string
-		if err := rows.Scan(&e.RecordID, &from, &to, &e.At); err != nil {
+		if err := rows.Scan(&e.RecordID, &from, &to, &e.At, &e.By, &e.Reason); err != nil {
 			return nil, err
 		}
 		e.From, e.To = model.Kind(from), model.Kind(to)

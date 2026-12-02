@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/CathalByrneGit/taxfold/internal/model"
@@ -29,6 +30,11 @@ type Result struct {
 	Trades      []model.Trade  `json:"trades"`
 	Skipped     int            `json:"skipped"`
 	Warnings    []string       `json:"warnings"`
+	// Positions are holdings a snapshot export lists (e.g. DEGIRO's
+	// portfolio); they change no figures.
+	Positions []Position `json:"positions,omitempty"`
+
+	checkpoints []checkpoint
 }
 
 // Hash returns the hex SHA-256 of data. Files are identified by content.
@@ -40,7 +46,10 @@ func Hash(data []byte) string {
 // Parse reads a CSV export. If profile is empty the profile is detected from
 // the header row. extra adds the person's own mappings to the built-in formats.
 func Parse(data []byte, profile string, extra ...*Profile) (*Result, error) {
-	header, rows, err := readCSV(data)
+	if IsPDF(data) {
+		return parsePDF(data, profile)
+	}
+	header, rows, notes, err := readTable(data)
 	if err != nil {
 		return nil, err
 	}
@@ -49,6 +58,9 @@ func Parse(data []byte, profile string, extra ...*Profile) (*Result, error) {
 		if p = Lookup(profile, extra...); p == nil {
 			return nil, fmt.Errorf("unknown profile %q (see `taxfold profiles`)", profile)
 		}
+		if p.pdf != nil {
+			return nil, fmt.Errorf("profile %s reads PDF statements, and this file is not a PDF", p.Name)
+		}
 		if missing := p.missing(header); len(missing) > 0 {
 			return nil, fmt.Errorf("profile %s: file is missing columns %v", p.Name, missing)
 		}
@@ -56,7 +68,11 @@ func Parse(data []byte, profile string, extra ...*Profile) (*Result, error) {
 		return nil, fmt.Errorf("no format matches columns %v; use --profile, the generic template, or describe the file with a mapping (see docs/formats.md)", header)
 	}
 
-	return parse(data, header, rows, p, nil)
+	res, err := parse(data, header, rows, p, nil)
+	if res != nil {
+		res.Warnings = append(notes, res.Warnings...)
+	}
+	return res, err
 }
 
 // RowError is a row a profile could not read.
@@ -71,7 +87,7 @@ const maxRowErrors = 50
 // Try reads a file with one profile, collecting bad rows instead of stopping
 // at the first, so a new mapping can be checked before it is saved.
 func Try(data []byte, p *Profile) (*Result, []RowError, error) {
-	header, rows, err := readCSV(data)
+	header, rows, notes, err := readTable(data)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -80,12 +96,17 @@ func Try(data []byte, p *Profile) (*Result, []RowError, error) {
 	}
 	errs := []RowError{}
 	res, err := parse(data, header, rows, p, &errs)
+	if res != nil {
+		res.Warnings = append(notes, res.Warnings...)
+	}
 	return res, errs, err
 }
 
 // parse maps rows with p. With errs nil the first bad row is an error;
 // otherwise bad rows are collected (up to maxRowErrors) and skipped.
 func parse(data []byte, header []string, rows [][]string, p *Profile, errs *[]RowError) (*Result, error) {
+	warnRows := map[string][]int{}
+	var warnOrder []string
 	hash := Hash(data)
 	res := &Result{FileHash: hash, Profile: p.Name, Institution: p.Institution, Verified: p.Verified}
 	idx := index(header)
@@ -110,37 +131,51 @@ func parse(data []byte, header []string, rows [][]string, p *Profile, errs *[]Ro
 			}
 			return nil
 		}
-		if p.Trade != nil {
-			t, err := p.Trade(r)
-			if err != nil {
-				if ferr := fail(err); ferr != nil {
-					return nil, ferr
-				}
-				continue
-			}
-			if t == nil {
-				res.Skipped++
-				continue
-			}
-			t.ID, t.FileHash, t.Row = id, hash, rowNo
-			res.Trades = append(res.Trades, *t)
-			continue
+		var out rowOut
+		var err error
+		switch {
+		case p.Row != nil:
+			out, err = p.Row(r)
+		case p.Trade != nil:
+			out.Trade, err = p.Trade(r)
+		default:
+			out.Record, err = p.Record(r)
 		}
-		d, err := p.Record(r)
 		if err != nil {
 			if ferr := fail(err); ferr != nil {
 				return nil, ferr
 			}
 			continue
 		}
+		if out.Warning != "" {
+			if _, ok := warnRows[out.Warning]; !ok {
+				warnOrder = append(warnOrder, out.Warning)
+			}
+			warnRows[out.Warning] = append(warnRows[out.Warning], rowNo)
+		}
+		if p := out.Position; p != nil {
+			res.Positions = append(res.Positions, *p)
+		}
+		if c := out.Checkpoint; c != nil {
+			c.Row = rowNo
+			res.checkpoints = append(res.checkpoints, *c)
+		}
+		if t := out.Trade; t != nil {
+			t.ID, t.FileHash, t.Row = id, hash, rowNo
+			res.Trades = append(res.Trades, *t)
+			continue
+		}
+		d := out.Record
 		if d == nil {
-			res.Skipped++
+			if out.Position == nil {
+				res.Skipped++
+			}
 			continue
 		}
 		rec := model.Record{
-			ID: id, FileHash: hash, Row: rowNo, Profile: p.Name, Institution: p.Institution,
+			ID: id, FileHash: hash, Row: rowNo, Profile: p.Name, Institution: firstNonEmpty(d.Institution, p.Institution),
 			Account: d.Account, Date: d.Date, Amount: d.Amount, Description: d.Description,
-			Kind: model.KindUnknown, Withheld: d.Withheld, Version: 1,
+			Kind: model.KindUnknown, Withheld: d.Withheld, Version: 1, Key: d.Key, Balance: d.Balance,
 		}
 		if rec.Withheld.Currency == "" {
 			rec.Withheld = money.New(0, rec.Amount.Currency)
@@ -149,6 +184,35 @@ func parse(data []byte, header []string, rows [][]string, p *Profile, errs *[]Ro
 			rec.Kind, rec.KindBy = d.Kind, "profile"
 		}
 		res.Records = append(res.Records, rec)
+	}
+	if p.Post != nil {
+		for _, w := range p.Post(res) {
+			if _, ok := warnRows[w]; !ok {
+				warnOrder = append(warnOrder, w)
+			}
+			warnRows[w] = append(warnRows[w], 0)
+		}
+	}
+	// One line per distinct warning, naming its rows.
+	for _, w := range warnOrder {
+		rows := warnRows[w]
+		if len(rows) == 1 && rows[0] == 0 {
+			res.Warnings = append(res.Warnings, w) // a file-level warning from Post
+			continue
+		}
+		label := "row"
+		if len(rows) > 1 {
+			label = "rows"
+		}
+		parts := make([]string, 0, len(rows))
+		for i, n := range rows {
+			if i == 10 {
+				parts = append(parts, fmt.Sprintf("and %d more", len(rows)-10))
+				break
+			}
+			parts = append(parts, strconv.Itoa(n))
+		}
+		res.Warnings = append(res.Warnings, fmt.Sprintf("%s %s: %s", label, strings.Join(parts, ", "), w))
 	}
 	return res, nil
 }
@@ -190,6 +254,13 @@ func readCSV(data []byte) ([]string, [][]string, error) {
 		rows = append(rows, rec)
 	}
 	return header, rows, nil
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 func blank(rec []string) bool {

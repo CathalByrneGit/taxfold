@@ -100,6 +100,9 @@ func matchFunds(trades []model.Trade) (map[string][]*fundLot, []fundSale) {
 			pools[key] = append(pools[key], &fundLot{t, t.Qty, t.Total.Minor})
 			continue
 		}
+		if t.Side != model.Sell {
+			continue // corporate actions on funds are flagged by the CGT pass, not matched here
+		}
 		m := fundSale{t: t}
 		remaining := t.Qty
 		pool := pools[key]

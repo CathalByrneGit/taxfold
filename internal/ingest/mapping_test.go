@@ -183,7 +183,7 @@ func TestSignatureAndDetect(t *testing.T) {
 }
 
 func TestMissingOptionalColumnWarns(t *testing.T) {
-	m := loadMapping(t, "aib-mapped") // reads posted currency and description2/3, which are optional
+	m := loadMapping(t, "aib-mapped") // reads posted currency, balance and description2/3, which are optional
 	raw := []byte("Posted Account,Posted Transactions Date,Description1,Debit Amount,Credit Amount\n1234,05/01/2026,SHOP,10.00,\n")
 	res, err := Parse(raw, "", m.Profile())
 	if err != nil {
@@ -195,7 +195,7 @@ func TestMissingOptionalColumnWarns(t *testing.T) {
 			warned = append(warned, w)
 		}
 	}
-	if len(warned) != 3 || res.Records[0].Amount.Minor != -1000 || res.Records[0].Amount.Currency != "EUR" {
+	if len(warned) != 4 || res.Records[0].Amount.Minor != -1000 || res.Records[0].Amount.Currency != "EUR" {
 		t.Fatalf("warnings %v, record %+v", res.Warnings, res.Records[0])
 	}
 }

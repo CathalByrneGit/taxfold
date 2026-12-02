@@ -2,13 +2,10 @@ package web
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
-	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,7 +44,7 @@ func authed(s *Server, req *http.Request) *http.Request {
 
 func TestAuthAndHostChecks(t *testing.T) {
 	s, h := setup(t)
-	if w := do(h, httptest.NewRequest("GET", "/", nil)); w.Code != http.StatusUnauthorized {
+	if w := do(h, httptest.NewRequest("GET", "/api/meta", nil)); w.Code != http.StatusUnauthorized {
 		t.Fatalf("no token: got %d", w.Code)
 	}
 	w := do(h, httptest.NewRequest("GET", "/?token="+s.Token(), nil))
@@ -59,65 +56,10 @@ func TestAuthAndHostChecks(t *testing.T) {
 	if w := do(h, req); w.Code != http.StatusForbidden {
 		t.Fatalf("non-loopback host: got %d", w.Code)
 	}
-	post := authed(s, httptest.NewRequest("POST", "/review/apply", nil))
+	post := authed(s, httptest.NewRequest("POST", "/api/review/apply", nil))
 	post.Header.Set("Origin", "http://evil.example")
 	if w := do(h, post); w.Code != http.StatusForbidden {
 		t.Fatalf("cross-origin POST: got %d", w.Code)
-	}
-}
-
-func TestImportAndDashboard(t *testing.T) {
-	s, h := setup(t)
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	for _, name := range []string{"aib_2026.csv", "trades_2026.csv"} {
-		raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		fw, _ := mw.CreateFormFile("files", name)
-		fw.Write(raw)
-	}
-	mw.Close()
-	req := authed(s, httptest.NewRequest("POST", "/import", &body))
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	w := do(h, req)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "aib, 4 records") {
-		t.Fatalf("import: %d %s", w.Code, w.Body.String())
-	}
-
-	w = do(h, authed(s, httptest.NewRequest("GET", "/?year=2026", nil)))
-	page := w.Body.String()
-	for _, want := range []string{"File your 2026 CGT return", "Chargeable gains", "Not tax advice", "Explain"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("dashboard missing %q", want)
-		}
-	}
-
-	w = do(h, authed(s, httptest.NewRequest("GET", "/explain?year=2026&id=cgt.gains", nil)))
-	if !strings.Contains(w.Body.String(), "trades_2026.csv") {
-		t.Error("explain page should name the source file")
-	}
-
-	w = do(h, authed(s, httptest.NewRequest("GET", "/api/report?year=2026", nil)))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"jurisdiction": "IE"`) {
-		t.Fatalf("api: %d", w.Code)
-	}
-}
-
-func TestDeadlinesPageAndCalendar(t *testing.T) {
-	s, h := setup(t)
-	if _, err := s.a.Import("funds.csv", mustRead(t, "funds_2026.csv"), ""); err != nil {
-		t.Fatal(err)
-	}
-	w := do(h, authed(s, httptest.NewRequest("GET", "/deadlines", nil)))
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "deemed disposal") || !strings.Contains(w.Body.String(), `href="/deadlines.ics"`) {
-		t.Fatalf("deadlines page: %d\n%s", w.Code, w.Body.String())
-	}
-	w = do(h, authed(s, httptest.NewRequest("GET", "/deadlines.ics", nil)))
-	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/calendar") ||
-		!strings.Contains(w.Header().Get("Content-Disposition"), "taxfold-deadlines.ics") || !strings.HasPrefix(w.Body.String(), "BEGIN:VCALENDAR\r\n") {
-		t.Fatalf("calendar: %d %v", w.Code, w.Header())
 	}
 }
 
@@ -128,22 +70,6 @@ func mustRead(t *testing.T, name string) []byte {
 		t.Fatal(err)
 	}
 	return b
-}
-
-func TestChecksPage(t *testing.T) {
-	s, h := setup(t)
-	w := do(h, authed(s, httptest.NewRequest("GET", "/checks?year=2026", nil)))
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "No records in 2026") {
-		t.Fatalf("empty checks page: %d", w.Code)
-	}
-	if _, err := s.a.Import("revolut.csv", mustRead(t, "revolut_2026.csv"), ""); err != nil {
-		t.Fatal(err)
-	}
-	w = do(h, authed(s, httptest.NewRequest("GET", "/checks?year=2026", nil)))
-	body := w.Body.String()
-	if w.Code != http.StatusOK || !strings.Contains(body, "Things to look at") || !strings.Contains(body, "has no matching payment") || !strings.Contains(body, "Show record") {
-		t.Fatalf("checks page: %d\n%s", w.Code, body)
-	}
 }
 
 // multipartPost builds a POST with form fields and optional files.
@@ -165,101 +91,55 @@ func multipartPost(t *testing.T, s *Server, path string, fields map[string]strin
 	return req
 }
 
-func TestFormatsPage(t *testing.T) {
+// The Svelte app is served at / and at its own routes; the JSON API backs it.
+func TestAppAndAPI(t *testing.T) {
 	s, h := setup(t)
-	spec := string(mustRead(t, filepath.Join("mappings", "examplebank.json")))
-	sample := mustRead(t, filepath.Join("mappings", "examplebank_2026.csv"))
-
-	// Before a mapping, importing the file fails and points to Formats.
-	w := do(h, multipartPost(t, s, "/import", nil, map[string][]byte{"files:examplebank_2026.csv": sample}))
-	if !strings.Contains(w.Body.String(), `href="/formats"`) {
-		t.Fatalf("import error should link to Formats:\n%s", w.Body.String())
+	if _, err := s.a.Import("c.csv", []byte("date,description,amount,currency\n2026-03-31,Interest payment,12.50,EUR\n"), ""); err != nil {
+		t.Fatal(err)
 	}
-
-	w = do(h, authed(s, httptest.NewRequest("GET", "/formats", nil)))
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "None yet") {
-		t.Fatalf("formats page: %d", w.Code)
-	}
-
-	w = do(h, multipartPost(t, s, "/formats", map[string]string{"spec": spec, "action": "test"}, map[string][]byte{"sample:examplebank_2026.csv": sample}))
-	body := w.Body.String()
-	if !strings.Contains(body, "Every row read") || !strings.Contains(body, "CREDIT INTEREST") || !strings.Contains(body, `name="sample_b64"`) {
-		t.Fatalf("test result:\n%s", body)
-	}
-	if len(s.a.Mappings()) != 0 {
-		t.Fatal("testing must not save")
-	}
-
-	// Save using the sample carried from the test, without attaching it again.
-	b64 := base64.StdEncoding.EncodeToString(sample)
-	w = do(h, multipartPost(t, s, "/formats", map[string]string{"spec": spec, "action": "save", "sample_b64": b64, "sample_name": "examplebank_2026.csv"}, nil))
-	if !strings.Contains(w.Body.String(), "Saved examplebank") || len(s.a.Mappings()) != 1 {
-		t.Fatalf("save:\n%s", w.Body.String())
-	}
-	w = do(h, authed(s, httptest.NewRequest("GET", "/import", nil)))
-	if !strings.Contains(w.Body.String(), "examplebank") || !strings.Contains(w.Body.String(), ">yours<") {
-		t.Fatal("import page should list the saved format as yours")
-	}
-
-	// Saving without any sample is refused with a plain message.
-	w = do(h, multipartPost(t, s, "/formats", map[string]string{"spec": spec, "action": "save"}, nil))
-	if !strings.Contains(w.Body.String(), "attach a sample file") {
-		t.Fatalf("no sample:\n%s", w.Body.String())
-	}
-
-	req := authed(s, httptest.NewRequest("POST", "/formats/remove", strings.NewReader("name=examplebank")))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if w := do(h, req); w.Code != http.StatusSeeOther || len(s.a.Mappings()) != 0 {
-		t.Fatalf("remove: %d", w.Code)
-	}
-}
-
-func TestModelSettingsAndSuggestion(t *testing.T) {
-	s, h := setup(t)
-	sample := mustRead(t, filepath.Join("mappings", "examplebank_2026.csv"))
-	spec := mustRead(t, filepath.Join("mappings", "examplebank.json"))
-
-	// Off: the preview still shows the redacted sample, and says why it cannot be sent.
-	w := do(h, multipartPost(t, s, "/formats", map[string]string{"action": "preview"}, map[string][]byte{"sample:examplebank_2026.csv": sample}))
-	body := w.Body.String()
-	if !strings.Contains(body, "Cannot send") || !strings.Contains(body, "EXAMPLE EMPLOYER LTD") || strings.Contains(body, "IE00EXMP") || strings.Contains(body, `value="suggest"`) {
-		t.Fatalf("preview while off:\n%s", body)
-	}
-
-	requests := 0
-	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests++
-		b, _ := io.ReadAll(r.Body)
-		if strings.Contains(string(b), "IE00EXMP") {
-			t.Error("unredacted account number sent")
+	for _, path := range []string{"/", "/plan", "/summary?year=2026"} {
+		w := do(h, authed(s, httptest.NewRequest("GET", path, nil)))
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `<div id="app">`) || !strings.Contains(w.Header().Get("Content-Security-Policy"), "default-src 'self'") {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body.String())
 		}
-		out, _ := json.Marshal(map[string]any{"message": map[string]string{"content": string(spec)}})
-		w.Write(out)
-	}))
-	defer fake.Close()
-
-	form := "model_enabled=on&model_provider=ollama&model_name=fake&model_endpoint=" + url.QueryEscape(fake.URL)
-	req := authed(s, httptest.NewRequest("POST", "/settings/model", strings.NewReader(form)))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if w := do(h, req); w.Code != http.StatusSeeOther {
-		t.Fatalf("save model settings: %d %s", w.Code, w.Body.String())
 	}
-	w = do(h, authed(s, httptest.NewRequest("GET", "/settings", nil)))
-	if !strings.Contains(w.Body.String(), "on this computer") {
-		t.Fatal("settings should show the model is on and local")
+	// Without the session cookie the app is refused, like every page.
+	if w := do(h, httptest.NewRequest("GET", "/plan", nil)); w.Code != http.StatusUnauthorized {
+		t.Fatalf("no token: %d", w.Code)
 	}
-
-	w = do(h, multipartPost(t, s, "/formats", map[string]string{"action": "preview"}, map[string][]byte{"sample:examplebank_2026.csv": sample}))
-	if body := w.Body.String(); !strings.Contains(body, `value="suggest"`) || !strings.Contains(body, "What would be sent") || requests != 0 {
-		t.Fatalf("preview: requests=%d\n%s", requests, body)
+	var meta Meta
+	getJSON := func(path string, v any) int {
+		w := do(h, authed(s, httptest.NewRequest("GET", path, nil)))
+		if v != nil {
+			if err := json.Unmarshal(w.Body.Bytes(), v); err != nil {
+				t.Fatalf("%s: %v\n%s", path, err, w.Body.String())
+			}
+		}
+		return w.Code
 	}
-	b64 := base64.StdEncoding.EncodeToString(sample)
-	w = do(h, multipartPost(t, s, "/formats", map[string]string{"action": "suggest", "sample_b64": b64, "sample_name": "examplebank_2026.csv"}, nil))
-	body = w.Body.String()
-	if requests != 1 || !strings.Contains(body, "Sent 5 rows to fake") || !strings.Contains(body, "Every row read") || !strings.Contains(body, "&#34;examplebank&#34;") {
-		t.Fatalf("suggest: requests=%d\n%s", requests, body)
+	if getJSON("/api/meta", &meta); len(meta.Years) == 0 || meta.Notice == "" {
+		t.Fatalf("meta = %+v", meta)
 	}
-	if len(s.a.S.ModelCalls()) != 1 || len(s.a.Mappings()) != 0 {
-		t.Fatal("a suggestion is logged and never saved")
+	var plan struct {
+		Year    int                   `json:"year"`
+		TaxFree struct{ Minor int64 } `json:"tax_free"`
+	}
+	if code := getJSON("/api/plan?year=2026", &plan); code != 200 || plan.Year != 2026 || plan.TaxFree.Minor != 127000 {
+		t.Fatalf("plan: %d %+v", code, plan)
+	}
+	var sum struct {
+		Years []struct{ Year int } `json:"years"`
+	}
+	if code := getJSON("/api/summary", &sum); code != 200 || len(sum.Years) != 1 {
+		t.Fatalf("summary: %d %+v", code, sum)
+	}
+	var e struct {
+		Error string `json:"error"`
+	}
+	if code := getJSON("/api/explain?year=2026&id=no.such.figure", &e); code != http.StatusBadRequest || e.Error == "" {
+		t.Fatalf("explain error: %d %+v", code, e)
+	}
+	if code := getJSON("/api/nothing", nil); code != http.StatusNotFound {
+		t.Fatalf("unknown API path: %d", code)
 	}
 }

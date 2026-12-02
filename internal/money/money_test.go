@@ -53,3 +53,54 @@ func TestString(t *testing.T) {
 		t.Fatalf("got %q", s)
 	}
 }
+
+func TestConvertPer(t *testing.T) {
+	for _, c := range []struct {
+		minor int64
+		rate  string
+		want  int64
+	}{
+		{9000, "1.1994", 7504},     // 75.0375... -> 75.04
+		{17, "1.1626", 15},         // 0.1462... -> 0.15
+		{-16512, "1.1001", -15010}, // -150.095... -> -150.10 (half away from zero)
+		{100, "2", 50},
+		{1, "2", 1},   // 0.005 -> 0.01
+		{-1, "2", -1}, // -0.005 -> -0.01
+		{0, "1.5", 0},
+		{12345, "1", 12345},
+	} {
+		got, err := New(c.minor, "USD").ConvertPer(c.rate, "eur")
+		if err != nil || got.Minor != c.want || got.Currency != "EUR" {
+			t.Errorf("%d / %s = %v, %v; want %d", c.minor, c.rate, got, err, c.want)
+		}
+	}
+	for _, bad := range []string{"", "0", "-1.2", "abc"} {
+		if _, err := New(100, "USD").ConvertPer(bad, "EUR"); err == nil {
+			t.Errorf("rate %q should fail", bad)
+		}
+	}
+}
+
+func TestTimes(t *testing.T) {
+	for _, c := range []struct {
+		qty   int64
+		price string
+		want  int64
+	}{
+		{100000000, "5.53", 553},    // 1 unit
+		{287147, "5.53", 2},         // 0.00287147 x 5.53 = 0.0158...
+		{50000000, "0.01", 1},       // 0.5 x 0.01 = 0.005: half rounds up
+		{12345678900, "0.10", 1235}, // 123.456789 x 0.10
+		{0, "100", 0},
+	} {
+		got, err := Times(c.qty, 100000000, c.price, "EUR")
+		if err != nil || got.Minor != c.want || got.Currency != "EUR" {
+			t.Errorf("Times(%d, %s) = %v, %v; want %d", c.qty, c.price, got, err, c.want)
+		}
+	}
+	for _, bad := range []string{"", "x", "-1"} {
+		if _, err := Times(1, 1, bad, "EUR"); err == nil {
+			t.Errorf("Times price %q: want an error", bad)
+		}
+	}
+}

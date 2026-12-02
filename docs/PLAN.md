@@ -29,6 +29,14 @@ compute and report, from both the CLI and the web app.
   queue a kind change); agents cannot apply, discard or change settings.
 - Completeness checks (`taxfold check`, Checks page, `run_checks`) and a deadlines
   calendar with `.ics` export (`taxfold deadlines`, Deadlines page, `list_deadlines`).
+- Kind suggestions (A5): a model proposes kinds for up to 40 unclassified
+  records; each is queued with "llm:<model>" and its reason (migration 0004),
+  never replacing the person's own queued change (`taxfold review suggest`,
+  Review page).
+- Scanned PDF statements (A4): a stdlib PDF image reader (`internal/pdf`), page
+  images sent only to a local model, rows checked and reconciled against the
+  statement's balances, written as an `extracted` CSV the person imports
+  (`taxfold extract`, Import page).
 - Model-suggested mappings (AI step A3): opt-in model settings (Ollama or
   OpenAI-compatible; local by default, cloud only with a named opt-in, keys from
   the environment), a redacted 8-row prompt shown before sending, every call
@@ -56,26 +64,70 @@ State:
 - Analytics 2 (completeness, without balances) and 3 (deadlines calendar) are
   also on that branch, with screenshots in docs/screenshots.
 
-- A2 (mappings) and A3 (model-suggested mappings) are on the same branch too.
-  A3 was tested against fake model servers only; no real model was run.
+- A2 to A5 are on the same branch too. A3 to A5 were tested against fake model
+  servers only; no real model was run. A4 keeps page and PDF hash per row but
+  not bounding boxes (vision models place them unreliably).
 
-First task for the next session: try A3 with a real local model (Ollama) on
-the synthetic example bank and tune the prompt if needed. Then A5 (queued
-suggestions for unknown records) or A4 (after a text-PDF parser). Other
-candidates are the
+First task for the next session: try A3 to A5 with real local models (Ollama:
+a text model, and a vision model such as llama3.2-vision on a synthetic scan
+with legible text) and tune the prompts. Then a text-PDF reader (Next #5), so
+text PDFs need no model. Other candidates are the
 running-balance check, XLSX ingest, or moving built-in cash profiles onto their
 mapping twins.
 
 ### Next
 
-1. Verify each bank profile against a real export (shape only) and flip `Verified`.
-2. Apply the 4-week rule instead of only flagging it; same-day matching.
-3. Foreign tax credit per dividend (treaty rate table); USC and PRSI estimates.
-5. XLSX ingest (stdlib `archive/zip` + `encoding/xml`), then text PDFs (Employment Detail Summary).
-6. FX conversion with cached ECB reference rates recorded as evidence.
-7. Form 11 scope: rental income, self-employment, preliminary tax.
-8. AI and analytics: see the next section. A1 (`taxfold mcp`), A2 (mappings)
-   A3 (model-suggested mappings) and analytics 2 and 3 are done.
+Open items first, then what is done (for the record).
+
+1. **Web app polish** (Svelte + kit-ui): a command palette (kit-ui
+   CommandPalette: jump to a page, a record, a figure), keyboard shortcuts on
+   Review (moneyflow style: move, change kind, queue, apply), and Playwright
+   end-to-end tests run by `make check` (as Kishtin's `e2e/`), covering
+   import, queue, apply, settings and values with synthetic data. Then delete
+   the old classic-page screenshots in `docs/screenshots/` once PR #3 is merged.
+2. **2027 rates**: add USC bands and PRSI to the 2027 table once Revenue and
+   the DSP publish them. Until then a person can enter them, with the source
+   page, in the app (done 2026-12-02: `taxfold value rates`, Values page);
+   entered rates only fill a gap.
+3. **Account balances**: done 2026-12-02 (`Record.Balance`, migration 0008;
+   AIB, BOI CSV and PDF, Revolut, PTSB, generic, mappings). Checks compare
+   balances within and between statements; Year by year shows average
+   balance and effective interest rate per account.
+4. Savings accounts with no export (Raisin): done 2026-12-02 (`taxfold value
+   savings`, Values page); interest is worked out from the amount, rate and
+   dates and flagged as an estimate.
+   **Verify bank profiles** against real exports (shape only) and flip
+   `Verified`: AIB, PTSB, bunq, Raisin, Revolut current account. DEGIRO
+   (transactions, account statement, portfolio) verified 2026-12-02.
+5. **ETFs from ISINs**: done for DEGIRO (UCITS in the name, or an IE/LU ISIN
+   from a fund provider). Still to do: other brokers' exports with ISINs.
+6. **More dividend treaties** beyond the US (UK, Germany, ...) as needed.
+7. **Form 11 scope**: rental income, self-employment, preliminary tax, the 3%
+   USC surcharge on non-PAYE income over €100,000, medical-card USC, Class S PRSI.
+
+Done:
+
+- 4-week rule (s581) for shares: identification, loss restriction, and release
+  of the restricted loss against a gain on the shares bought back (per lot,
+  capped at that gain). Corporate actions with market values (`taxfold value
+  reorg`), splits, cash takeovers, position closures, renames.
+- Dividends: foreign tax credit (US 15%). USC and PRSI on investment income
+  for 2026.
+- Ingest: XLSX (excelize), Bank of Ireland PDF statements, Revolut trading
+  (all-time history; its totals include commissions, checked against the PDF)
+  and crypto exports. Employment income is out of scope (user, 2026-12-02):
+  Revenue's PAYE records cover it; taxfold only takes gross pay as an optional
+  setting for USC.
+- FX: ECB rates on request (`taxfold fx update`, or `fx import` of
+  eurofxref-hist or an ECB Data Portal CSV); trades and payments not in euro
+  converted at the day's rate, with the file's SHA-256 as evidence.
+- Crypto: rewards enter at zero cost and are flagged (Revenue's manual is
+  silent on staking); coin prices and the rewards-income decision are the
+  person's (`taxfold value`, Settings); token migrations become renames.
+- Analytics: plan, year by year, deadlines, completeness checks (see below).
+- AI: A1 to A5 (see below).
+- Web app: every page in Svelte + kit-ui over the JSON API; html/template
+  pages removed.
 
 ## AI and analytics plan (agreed 2026-12-01)
 
@@ -91,8 +143,8 @@ flag. It never becomes a tax figure or an applied change. Invariants #2
 | A1 (**done**) | `taxfold mcp`: MCP server over stdio. Read tools (years, report, explain, records, files, profiles, settings, review queue) and two write tools (import a file, queue a kind change). No apply, discard or settings tools: those stay with the person. | None: the model lives in the client | An MCP client can import fixtures, compute, explain and queue a change; tests drive the protocol |
 | A2 (**done**) | Declarative source profiles: a JSON mapping (columns, date format, sign convention, institution) usable instead of Go code, saved per header signature, `Verified: false` | None | A hand-written mapping imports a fixture to the same records as its Go profile |
 | A3 (**done**) | Model-proposed mappings for unrecognised files. Redacted headers and a few rows go to a model, which returns an A2 mapping. taxfold parses with it and checks: every row used, sane dates, non-zero amounts (running balances not yet: they need `Record.Balance` kept at import). The person confirms once, then no model is needed for that layout. | Opt-in (allowed by #8 since 2026-12-01) | A wrong mapping is caught by reconciliation in tests (fake model) |
-| A4 | Vision model for scanned PDFs: table rows with page + bounding box as evidence, stored as a derived file linked to the PDF's hash, marked "extracted by <model>", checked against statement totals. Text PDFs get a plain parser first (Next #5). | Opt-in | Extracted rows reconcile with a synthetic statement's totals |
-| A5 | Model suggestions for leftover `unknown` records, as `KindBy: "llm:<model>"` entries in the review queue only | Opt-in | Suggestions never apply without `review apply` |
+| A4 (**done**, no bounding boxes) | Vision model for scanned PDFs: table rows with page + bounding box as evidence, stored as a derived file linked to the PDF's hash, marked "extracted by <model>", checked against statement totals. Text PDFs get a plain parser first (Next #5). | Opt-in | Extracted rows reconcile with a synthetic statement's totals |
+| A5 (**done**) | Model suggestions for leftover `unknown` records, as `KindBy: "llm:<model>"` entries in the review queue only | Opt-in | Suggestions never apply without `review apply` |
 
 **Model provider (A3 to A5):** one small interface with a local backend
 (Ollama or llama.cpp, the default) and an opt-in cloud backend. Each call
@@ -110,17 +162,22 @@ at import; descriptions, amounts and dates are not. The docs must say so plainly
 Each one is an `internal/app` function with a CLI command and a web page, so
 it is also an MCP tool.
 
-1. Tax planning: unused CGT exemption and which sales would use it; selling by
-   30 November vs in December (payment date); when the 4-week rule bites.
+1. Tax planning (**done** 2026-12-02, `taxfold plan`, Plan page, MCP
+   `get_plan`): tax-free room from the exemption and losses, payment dates
+   by sale window, 4-week warnings, break-even and tax-free prices per
+   holding; a closed year shows holdings at 31 December.
 2. Completeness checks (**done**, except balances): late starts, early stops,
    month gaps and one-sided transfers. Still to do: running-balance gaps, which
    need `Record.Balance` kept at import (model, profiles and a schema migration).
 3. Deadlines calendar, including future 8-year deemed disposals; `.ics` export (**done**).
-4. Year over year: interest, dividends, gains and fees per institution;
-   effective interest rate per account and the DIRT it costs.
-5. Unrealised position: cost basis and holding period per asset, with values
-   the person types in until prices and FX exist.
-6. Fees report: broker fees, FX spread, fund fees (some allowable for CGT).
+4. Year over year (**done** 2026-12-02, `taxfold summary`, Year by year page,
+   MCP `get_summary`): interest, dividends, fund distributions, fees and
+   realised gains per year and institution. Still to do: effective interest
+   rate per account (needs balances).
+5. Unrealised position (**done** on the Plan page): cost, holding period,
+   break-even, and value and gain if sold at a price the person entered.
+6. Fees report (**done** as part of the summary): fee payments less refunds.
+   Commissions sit inside trade totals; FX spreads are not in exports.
 7. Preliminary tax estimate (with Form 11 scope).
 
 ### Order of work
@@ -179,6 +236,4 @@ type Jurisdiction interface {
 
 ## Later options
 
-- Move the web app to Svelte with kit-ui (as in docbank and Kishtin) once a
-  Node toolchain is available in development; the CSS variables already use
-  kit-ui's token names and values.
+- Svelte + kit-ui web app: done 2026-12-02 (polish is Next #1).

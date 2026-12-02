@@ -25,10 +25,32 @@ add a rule here in the same change that fixes it.
 
 - Go version: `go.mod` is the authority (currently Go 1.24). Check unfamiliar
   syntax against the installed toolchain before calling it an error.
-- Pure Go, standard library plus **one approved module**: `modernc.org/sqlite`
-  (approved 2026-12-01, pinned to v1.45.0, the newest release whose `go.mod`
-  still says Go 1.24; v1.46+ needs Go 1.25+). `CGO_ENABLED=0` must always
+- Pure Go, standard library plus **three approved modules** (the user asked on
+  2026-12-02 to use existing modules where they clearly beat hand-written code,
+  without redoing finished work):
+  - `modernc.org/sqlite` (approved 2026-12-01, pinned to v1.45.0, the newest
+    release whose `go.mod` still says Go 1.24; v1.46+ needs Go 1.25+).
+  - `github.com/ledongthuc/pdf` (BSD-3, no dependencies, Go 1.24; approved
+    2026-12-02) for text PDFs, used only through `internal/pdf/text.go`, which
+    turns its panics into errors and reads each page in isolation.
+  - `github.com/xuri/excelize/v2` (BSD-3; pinned to v2.10.1, the newest whose
+    `go.mod` says Go 1.24; v2.11+ needs Go 1.25+) for .xlsx, used only in
+    `internal/ingest/table.go`. It brings `golang.org/x/text` (used for
+    Windows-1252 CSVs), `x/crypto`, `x/net`, `richardlehane/mscfb` and
+    `msoleps` (Apache-2.0), `tiendc/go-deepcopy` (MIT), `xuri/efp`, `xuri/nfp`.
+  `CGO_ENABLED=0` must always
   build. Adding any other module needs the user's approval and a note here.
+- The web app's frontend (approved by the user 2026-12-02, Kishtin's stack):
+  Svelte 5 (runes, TypeScript strict), `@kenn-io/kit-ui` as a git submodule
+  in `frontend/vendor/kit-ui` (Apache-2.0, pinned commit), `@lucide/svelte`,
+  built with Vite and Bun into `frontend/dist/`, embedded with `//go:embed`.
+  Nothing from `dist/` is committed: `make build`, `make test` and
+  `make check` run `make frontend` first, so building from source needs Bun;
+  a plain `go build` fails clearly until then. kit-ui's peers (marked,
+  shiki, DOMPurify, @videojs/html) are installed so its source compiles and
+  are bundled only where used. Never use kit-ui's `browser-telemetry` util
+  (#8). Adding any other npm package needs the user's approval, a pinned
+  version and a line in `NOTICE`.
   Before bumping a module, check its `go` directive does not raise ours:
   `curl -s https://proxy.golang.org/<module>/@v/<version>.mod | grep '^go '`.
 - Storage is SQLite (`internal/store/sqlite`, `taxfold.db` per profile) behind
@@ -65,6 +87,7 @@ add a rule here in the same change that fixes it.
 
 ```
 cmd/taxfold/          CLI entry point only. No business logic.
+frontend/             Svelte 5 + kit-ui web app, built into frontend/dist/ and embedded (embed.go).
 internal/model/       Core types: Record, Kind, Disposal, Settings, Redact.
 internal/money/       Integer-cent arithmetic and currency.
 internal/ingest/      CSV reader, delimiter/date sniffing, source profiles.
@@ -75,10 +98,12 @@ internal/classify/    Keyword rules that suggest a Kind for each record.
 internal/checks/      Completeness checks (coverage, month gaps, one-sided transfers). Data checks, not tax rules.
 internal/juris/ie/    Ireland: rules by tax year, CGT, DIRT, dividends, checklist.
 internal/report/      Markdown and JSON rendering of a computed result.
-internal/web/         Local web app (net/http + embedded html/template).
+internal/web/         Local web app: the JSON API (api.go) and serving the embedded Svelte app.
 internal/mcp/         `taxfold mcp`: MCP server (JSON-RPC over stdio) for AI agents.
 internal/llm/         Opt-in model client (Ollama, OpenAI-compatible); enforces #8 before any request.
 internal/assist/      Builds the redacted prompt for a model; no calls, no tax logic.
+internal/fx/          ECB euro reference rates: parse the historical file, look up a date's rate, fetch on request.
+internal/pdf/         Reads page images (and whether pages have text) from PDFs; stdlib only. pdftest writes synthetic PDFs.
 docs/                 User and contributor docs. docs/PLAN.md is the roadmap.
 testdata/             Synthetic fixtures and golden outputs only.
 ```
@@ -120,26 +145,39 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
      card numbers with `model.Redact`, and records the model, endpoint and a
      SHA-256 of the prompt as evidence. A model's output is only ever a
      proposal (a mapping, a queued suggestion, a flag) that deterministic code
-     checks; never a figure, never an applied change (#2, #6, #7). Tests use a
-     fake model and make no network calls. Providers use `net/http` from the
+     checks; never a figure, never an applied change (#2, #6, #7). Images
+     (scanned pages) cannot be redacted, so they are only ever sent to a model
+     on this computer, even with a cloud opt-in. Tests use a fake model and
+     make no network calls. Providers use `net/http` from the
      standard library; an SDK module still needs approval.
 9. **Agent-native.** Every CLI command supports `--json` with a stable schema.
    Agents and humans use the same commands. Lists are `[]`, never `null`.
 10. **The web app is local-only.** It binds to 127.0.0.1, requires the random
     token printed at startup, and calls the same packages as the CLI
-    (`internal/app`). No business logic in handlers or templates. Every new
-    feature gets a CLI command and a web route alongside its UI, both calling
-    the same `internal/app` function.
-    - Layout follows docbank: left sidebar (`--nav-width` 232px), 56px top bar,
-      workspace, and a right inspector (`--inspector-width`) that shows the
-      selected figure or record. Pages with nothing to inspect use
-      `.workspace.no-inspector`.
-    - Colours and type follow kit-ui's DESIGN.md: cool-grey neutrals, one blue
-      accent, borders not shadows, toned callouts from the 9% / 30% / 72% mix,
-      13px base that grows on touch. Use the CSS variables in `layout.html`;
-      no hex colours elsewhere.
-    - The CSP forbids inline scripts, so pages must work without JavaScript.
-      Forms submit with a visible button, never `onchange`.
+    (`internal/app`). No business logic in handlers, templates or Svelte
+    components. Every new feature gets a CLI command and a web route
+    alongside its UI, both calling the same `internal/app` function.
+    - The web app is Svelte + kit-ui (user, 2026-12-02; the html/template
+      pages were ported in stages and removed once every page had moved). It
+      is served at `/` and reads the JSON API under `/api/` (`writeAPI`:
+      JSON, errors as `{"error": ...}`). A new page is an `internal/app`
+      function, an API route in `internal/web/api.go` with a test in
+      `api_test.go`, and a Svelte view. Writes take JSON
+      (`readJSON`, Content-Type application/json, which a cross-site form
+      cannot send) or multipart uploads; `guard` checks the session cookie,
+      Host and Origin first.
+    - Svelte: use kit-ui components (Table with TableSort or `unsorted`,
+      Notice, Chip, Card, MetricCard, Button) instead of hand-rolled ones;
+      `kit-ui-check` and `svelte-check --fail-on-warnings` run in
+      `make check`. Format money only from integer minor units
+      (`frontend/src/lib/api.ts`), never as floating-point euros.
+    - Layout follows docbank through kit-ui's AppSidebar and TopBar: sidebar,
+      top bar, workspace, and a right detail panel for the selected figure or
+      record.
+    - Colours and type come from kit-ui's tokens (theme.css, DESIGN.md);
+      no hex colours in the app (kit-ui-check enforces it).
+    - The CSP forbids inline scripts (Vite emits none). The app needs
+      JavaScript; the CLI and MCP server are the no-JavaScript surfaces.
     - UI text is plain English for someone doing their own taxes. Buttons say
       what they do ("Queue change", "Apply all").
     - PRs that change a page include a screenshot of the real page with
@@ -198,16 +236,24 @@ to every later storage change:
 | Need | Module | Licence | Replaces |
 |---|---|---|---|
 | Storage (added) | `modernc.org/sqlite` | BSD-3 | JSON store |
-| Excel import | `github.com/xuri/excelize/v2` | BSD-3 | hand-rolled zip/xml reader |
-| PDF text (Employment Detail Summary, statements) | check licence first; prefer pure Go | - | nothing yet |
-| Web UI (later) | Svelte + kit-ui (as docbank/Kishtin) | Apache-2.0 | html/template pages |
+| Excel import (added) | `github.com/xuri/excelize/v2` | BSD-3 | hand-rolled zip/xml reader (planned, not built) |
+| MCP (declined) | `github.com/modelcontextprotocol/go-sdk` | MIT | `internal/mcp`, already built and tested: not worth redoing |
+| PDF text (added) | `github.com/ledongthuc/pdf` | BSD-3 | nothing (text PDFs were refused) |
+| Web UI (added) | Svelte + kit-ui (as docbank/Kishtin) | MIT / Apache-2.0 | html/template pages (removed 2026-12-02) |
 
 ## Ireland: first jurisdiction
 
 The `ie` package implements, per tax year:
 
-- **CGT**: share matching (FIFO, plus the 4-week rule for losses), crypto
-  disposals, the €1,270 annual exemption, loss carry-forward, the two payment
+- **CGT**: share matching (FIFO; s581: shares bought in the 4 weeks before a
+  sale are matched first, latest first, and a loss is restricted when the
+  shares are bought back within 4 weeks after), splits keep cost (s584), cash
+  takeovers are sales, share exchanges and mixed mergers are flagged (s586) until
+  the person settles them with market values (`taxfold value reorg`: cost split
+  by value, cash part a disposal), a
+  broker's position closure sells the whole holding, crypto disposals (rewards
+  enter at the value given, else zero, and are flagged: Revenue's crypto manual
+  is silent on staking; coins sent or received are flagged), the €1,270 annual exemption, loss carry-forward, the two payment
   periods (gains 1 Jan to 30 Nov due 15 Dec; December gains due 31 Jan) and the
   return deadline (31 October of the following year, Form CG1 or Form 11).
 - **Debts**: losses on simple debts are not allowable for the original creditor
@@ -215,8 +261,19 @@ The `ie` package implements, per tax year:
   auto-claimed.
 - **Deposit interest**: Irish DIRT-deducted interest vs foreign or untaxed
   interest (declared on Form 12/11 at the DIRT rate).
-- **Dividends**: Irish (25% DWT credit) and foreign (treaty credit), taxed at the
-  marginal rate plus USC and PRSI where applicable.
+- **Dividends**: Irish (25% DWT credit) and foreign, taxed on the gross at the
+  marginal rate. Foreign tax is credited up to the treaty rate (table
+  `DividendTreatyRate`, US 15% so far) and capped at the Irish tax on the
+  dividend; who withheld is a per-institution setting, unknown by default.
+- **USC and PRSI** on investment income (rules tables `USCBands`,
+  `USCExempt`, `PRSIUnearned`; 2026 only so far). USC is stacked on the gross
+  pay the person enters (`paye_income_cents`) and never charged on deposit
+  interest; PRSI (PAYE only, blended rate for a mid-year change) covers
+  dividends and interest. A year without rates is flagged, never guessed;
+  the person can enter that year's rates with their source page
+  (`taxfold value rates`), which fill the gap but never override a table.
+  Rates are not fetched: Revenue publishes none machine-readable, and #8
+  allows only ECB and model calls.
 - **Funds/ETFs** (`funds.go`): trades with `Class: fund` skip CGT. Sales are
   matched FIFO per ISIN and taxed at the exit-tax rate for the year (or
   `Settings.ExitTaxRateBps` if set, shown as `settings.exit.rate`); no

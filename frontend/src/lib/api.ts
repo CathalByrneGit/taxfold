@@ -1,0 +1,466 @@
+// Types for taxfold's JSON API (internal/web) and the helpers every view
+// uses. Amounts arrive as integer minor units; they are formatted here with
+// integer arithmetic only (AGENTS.md #1), never as floating-point euros.
+
+export interface Amount {
+  Minor: number;
+  Currency: string;
+}
+
+export interface Meta {
+  years: number[];
+  year: number;
+  queued: number;
+  notice: string;
+}
+
+export interface Figure {
+  id: string;
+  label: string;
+  form?: string;
+  amount: Amount;
+  sources: string[];
+  rules: string[];
+  note?: string;
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  detail: string;
+  due?: string;
+  source?: string;
+}
+
+export interface Flag {
+  id: string;
+  message: string;
+  refs?: string[];
+}
+
+export interface Disposal {
+  trade_id: string;
+  date: string;
+  asset: string;
+  qty: number;
+  proceeds: Amount;
+  cost: Amount;
+  gain: Amount;
+  period: string;
+  restricted_loss: Amount;
+  restricted_used: Amount;
+}
+
+export interface RuleValue {
+  id: string;
+  label: string;
+  value: number;
+  unit: string;
+  source: string;
+}
+
+export interface Report {
+  year: number;
+  notice: string;
+  figures: Figure[];
+  tasks: Task[];
+  flags: Flag[];
+  disposals: Disposal[];
+  rules: RuleValue[];
+}
+
+export interface HoldingLot {
+  trade_id: string;
+  date: string;
+  qty: number;
+  cost: Amount;
+}
+
+export interface PlanHolding {
+  asset: string;
+  class?: string;
+  qty: number;
+  cost: Amount;
+  lots: HoldingLot[];
+  break_even?: string;
+  tax_free_up_to?: string;
+  recent: HoldingLot[];
+  price_id?: string;
+  price?: string;
+  value?: Amount;
+  unrealised?: Amount;
+}
+
+export interface Plan {
+  year: number;
+  as_of: string;
+  open: boolean;
+  notice: string;
+  gains: Amount;
+  losses: Amount;
+  losses_carried: Amount;
+  net: Amount;
+  exemption: Amount;
+  tax_free: Amount;
+  tax_free_note: string;
+  payments: { window: string; due: string; past: boolean; source: string }[];
+  holdings_as_of: string;
+  holdings: PlanHolding[];
+  warnings: string[];
+}
+
+export interface SummaryInst {
+  institution: string;
+  interest: Amount;
+  dividends: Amount;
+  fund_distributions: Amount;
+  fees: Amount;
+  records: number;
+}
+
+export interface SummaryYear {
+  year: number;
+  interest: Amount;
+  dividends: Amount;
+  fund_distributions: Amount;
+  other_income: Amount;
+  fees: Amount;
+  gains: Amount;
+  losses: Amount;
+  disposals: number;
+  institutions: SummaryInst[];
+  accounts: { account: string; from: string; to: string; days: number; average_balance: Amount; interest: Amount; effective_rate?: string }[];
+}
+
+export interface Summary {
+  years: SummaryYear[];
+  not_in_eur: number;
+  fees_notes: string[];
+  notice: string;
+}
+
+export interface Explanation {
+  figure: Figure;
+  records: { id: string; date: string; description: string; institution: string; amount: Amount; kind: string }[];
+  trades: { id: string; date: string; asset: string; side: string; qty: number; total: Amount }[];
+  rules: RuleValue[];
+}
+
+/** get fetches a JSON API path, throwing the server's error message. */
+export async function get<T>(path: string): Promise<T> {
+  const res = await fetch(path, { headers: { Accept: "application/json" } });
+  if (res.status === 401) throw new Error("Your session has ended. Open the link `taxfold serve` printed.");
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((body && body.error) || `${res.status} ${res.statusText}`);
+  return body as T;
+}
+
+const grouping = new Intl.NumberFormat("en-IE", { maximumFractionDigits: 0 });
+
+/** money formats minor units as "€1,234.56" (or "USD 12.00"), integers only. */
+export function money(a: Amount | null | undefined): string {
+  if (!a) return "";
+  const neg = a.Minor < 0;
+  const abs = Math.abs(a.Minor);
+  const whole = Math.trunc(abs / 100);
+  const cents = String(abs % 100).padStart(2, "0");
+  const text = `${grouping.format(whole)}.${cents}`;
+  const sym = a.Currency === "EUR" ? "€" : `${a.Currency} `;
+  return `${neg ? "−" : ""}${sym}${text}`;
+}
+
+/** qty formats a fixed-point quantity (8 decimals), trimming zeros. */
+export function qty(q: number): string {
+  const neg = q < 0;
+  const abs = Math.abs(q);
+  const whole = Math.trunc(abs / 1e8);
+  const frac = String(abs % 1e8).padStart(8, "0").replace(/0+$/, "");
+  return `${neg ? "−" : ""}${grouping.format(whole)}${frac ? "." + frac : ""}`;
+}
+
+/** ruleValue formats a rule's value by its unit, as the report does. */
+export function ruleValue(v: RuleValue): string {
+  switch (v.unit) {
+    case "bps":
+      return `${Math.trunc(v.value / 100)}${v.value % 100 ? "." + String(v.value % 100).padStart(2, "0") : ""}%`;
+    case "ppm": {
+      const frac = String(v.value % 10000).padStart(4, "0").replace(/0+$/, "");
+      return `${Math.trunc(v.value / 10000)}${frac ? "." + frac : ""}%`;
+    }
+    case "days":
+      return `${v.value} days`;
+    case "EUR cents":
+      return money({ Minor: v.value, Currency: "EUR" });
+    default:
+      return `${v.value} ${v.unit}`;
+  }
+}
+
+/** post sends JSON to an API path and returns the reply, throwing its error. */
+export async function post<T>(path: string, body: unknown): Promise<T> {
+  return send<T>(path, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body) });
+}
+
+/** upload posts a multipart form (files) and returns the reply. */
+export async function upload<T>(path: string, form: FormData): Promise<T> {
+  return send<T>(path, { method: "POST", headers: { Accept: "application/json" }, body: form });
+}
+
+async function send<T>(path: string, init: RequestInit): Promise<T> {
+  const res = await fetch(path, init);
+  if (res.status === 401) throw new Error("Your session has ended. Open the link `taxfold serve` printed.");
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((body && body.error) || `${res.status} ${res.statusText}`);
+  return body as T;
+}
+
+/** WithError is a result that also carries an error worth showing beside it. */
+export interface WithError<T> {
+  result: T | null;
+  error?: string;
+}
+
+export interface TaxRecord {
+  id: string;
+  file_hash: string;
+  row: number;
+  profile: string;
+  institution: string;
+  account?: string;
+  date: string;
+  amount: Amount;
+  description: string;
+  kind: string;
+  kind_by: string;
+  withheld: Amount;
+  balance?: Amount;
+  version: number;
+}
+
+export interface Trade {
+  id: string;
+  date: string;
+  asset: string;
+  side: string;
+  qty: number;
+  total: Amount;
+  class?: string;
+  isin?: string;
+  from?: string;
+}
+
+export interface RecordsView {
+  records: TaxRecord[];
+  queued: Record<string, string>;
+  trades: Trade[];
+  kinds: string[];
+}
+
+export interface Edit {
+  record_id: string;
+  from: string;
+  to: string;
+  at: string;
+  suggested_by?: string;
+  reason?: string;
+}
+
+export interface ModelStatus {
+  enabled: boolean;
+  provider?: string;
+  endpoint?: string;
+  name?: string;
+  cloud_provider?: string;
+  key_env?: string;
+  resolved_endpoint?: string;
+  local: boolean;
+  blocked?: string;
+}
+
+export interface Prompt {
+  system: string;
+  user: string;
+  rows: number;
+  redacted: number;
+  sha256?: string;
+}
+
+export interface Destination {
+  provider: string;
+  model: string;
+  endpoint: string;
+  local: boolean;
+  cloud_provider?: string;
+  blocked?: string;
+}
+
+export interface KindRun extends Destination {
+  year: number;
+  unknown: number;
+  prompt: Prompt | null;
+  sent: boolean;
+  queued: { id: string; kind: string; reason: string }[] | null;
+  kept: string[] | null;
+  unsure: number;
+  dropped: string[] | null;
+  invalid?: string;
+}
+
+export interface ReviewView {
+  rows: { edit: Edit; record: TaxRecord }[];
+  unknown: number;
+  model: ModelStatus;
+}
+
+export interface Deadline {
+  date: string;
+  tax_year: number;
+  kind: string;
+  id: string;
+  title: string;
+  detail: string;
+  source?: string;
+  past: boolean;
+}
+
+export interface Calendar {
+  as_of: string;
+  deadlines: Deadline[];
+}
+
+export interface ChecksResult {
+  year: number;
+  as_of: string;
+  accounts: { name: string; records: number; first: string; last: string; active_months: number; span_months: number; checked: boolean; reason?: string }[];
+  findings: { id: string; check: string; account: string; message: string; refs: string[] }[];
+}
+
+export interface ProfileInfo {
+  name: string;
+  institution: string;
+  verified: boolean;
+  custom: boolean;
+  headers: string[];
+  notes: string;
+}
+
+export interface FileInfo {
+  hash: string;
+  name: string;
+  profile: string;
+  imported_at: string;
+  records: number;
+  trades: number;
+}
+
+export interface ImportInfo {
+  profiles: ProfileInfo[];
+  files: FileInfo[];
+  model: ModelStatus;
+}
+
+export interface ImportResult {
+  file: string;
+  ok: boolean;
+  duplicate: boolean;
+  profile?: string;
+  records: number;
+  trades: number;
+  verified: boolean;
+  warnings: string[];
+  message: string;
+}
+
+export interface Extraction extends Destination {
+  file: string;
+  pages: number;
+  image_bytes: number;
+  prompt: Prompt | null;
+  skipped: string[];
+  sent: boolean;
+  institution?: string;
+  currency?: string;
+  rows: { page: number; date: string; description: string; amount: Amount }[];
+  row_problems: string[];
+  problems: string[];
+  warnings: string[];
+  ok: boolean;
+  csv?: string;
+  csv_name?: string;
+  invalid?: string;
+}
+
+export interface MappingInfo {
+  name: string;
+  signature: string;
+  created_at: string;
+  institution: string;
+  problem?: string;
+}
+
+export interface MappingTest {
+  ok: boolean;
+  mapping: string;
+  file: string;
+  rows: number;
+  records: number;
+  skipped: number;
+  row_errors: { row: number; message: string }[] | null;
+  problems: string[] | null;
+  warnings: string[] | null;
+  preview: TaxRecord[] | null;
+}
+
+export interface Suggestion extends Destination {
+  file: string;
+  prompt: Prompt | null;
+  sent: boolean;
+  spec?: string;
+  invalid?: string;
+  test?: MappingTest;
+  next_steps?: string;
+}
+
+export interface FormatsResult {
+  spec: string;
+  sample_name: string;
+  test?: MappingTest;
+  suggestion?: Suggestion;
+  saved: boolean;
+  error?: string;
+}
+
+export interface FXStatus {
+  loaded: boolean;
+  sha256?: string;
+  source?: string;
+  fetched?: string;
+  first?: string;
+  last?: string;
+  non_eur_trades: number;
+  missing_rates: number;
+  non_eur_payments: number;
+  missing_payment_rates: number;
+  currencies: string[];
+  url: string;
+}
+
+export interface SettingsView {
+  settings: { paye: boolean; marginal_rate_bps: number; rewards_income?: string; model: ModelStatus };
+  institutions: { name: string; value: string; assume_dirt: boolean }[];
+  dividend_insts: { name: string; value: string }[];
+  exit_rate: string;
+  law_rates: RuleValue[];
+  treaty_countries: string[];
+  paye_income: string;
+  model: ModelStatus;
+  fx: FXStatus;
+}
+
+export interface Value {
+  id: string;
+  kind: string;
+  added_at: string;
+  removed_at?: string;
+  summary: string;
+}

@@ -99,6 +99,17 @@ func Value(v ie.Value) string {
 			return fmt.Sprintf("%d%%", v.Value/100)
 		}
 		return fmt.Sprintf("%d.%02d%%", v.Value/100, v.Value%100)
+	case "ppm":
+		s := fmt.Sprintf("%d.%04d", v.Value/10000, v.Value%10000)
+		return strings.TrimSuffix(strings.TrimRight(s, "0"), ".") + "%"
+	case "days":
+		return fmt.Sprintf("%d days", v.Value)
+	case "trades":
+		return fmt.Sprintf("%d trades", v.Value)
+	case "payments":
+		return fmt.Sprintf("%d payments", v.Value)
+	case "entries":
+		return fmt.Sprintf("%d entries", v.Value)
 	default:
 		return fmt.Sprintf("€%d.%02d", v.Value/100, v.Value%100)
 	}

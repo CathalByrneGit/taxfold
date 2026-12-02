@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/CathalByrneGit/taxfold/internal/money"
 	"io"
 	"os"
 	"path/filepath"
@@ -37,13 +38,43 @@ Commands:
   mapping list|show NAME|remove NAME
   mapping suggest FILE [--send] [--out F]  ask your model to propose a mapping:
                         shows what would be sent; --send sends it (opt-in in settings)
+  extract FILE.pdf [--send] [--out F.csv]  read a scanned PDF statement with your
+                        local model; shows what would be sent; --send reads it and
+                        checks the rows against the statement's balances
   model-calls           every call made to a model: when, where, what (hashes)
+  value list            values you entered that no file holds (prices, mergers)
+  value price ASSET EUR --from D [--to D] [--note N]
+                        a coin's price in euro over dates, to value rewards
+  value reorg --date D --from OLD --to NEW --qty Q --new-value EUR
+              [--retained-value EUR] [--cash EUR] [--note N]
+                        resolve a merger or spin-off with market values on the day
+  value savings --institution BANK --opened D --amount EUR --rate PCT
+              [--matures D] [--closed D] [--pays maturity|annually|quarterly|monthly]
+              [--name N] [--note N]
+                        a savings account with no export (e.g. Raisin): taxfold
+                        works out the interest it pays, as an estimate
+  value rates --year Y --usc-exempt EUR --usc-bands "12012:0.5,28700:2,70044:3,:8"
+              --prsi PCT --source URL
+                        a year's USC and PRSI rates, for a year taxfold does not
+                        have yet (entered rates never replace built-in ones)
+  value remove ID       stop using a value (it stays listed)
+  fx                    show the exchange-rate file used for trades not in euro
+  fx update             fetch the ECB's euro reference rates (the only time taxfold
+                        contacts the ECB; kept by SHA-256 as evidence)
+  fx import FILE        use a rates file you downloaded: eurofxref-hist.zip (or .csv),
+                        or a CSV from the ECB Data Portal (data.ecb.europa.eu)
   records               list imported records
   set-kind ID KIND      queue a change to a record's classification
   review [apply|discard] show, apply or discard queued changes
+  review suggest [--send] ask your model to suggest kinds for unclassified records;
+                        shows what would be sent; --send queues its suggestions
   settings              show or change facts taxfold cannot read from files
   report                checklist, figures and deadlines for a tax year
   explain FIGURE-ID     show the records and rules behind a figure
+  summary               year by year: interest, dividends, fees and realised gains,
+                        per institution
+  plan                  what you can still do this year: tax-free room for gains,
+                        when tax on a sale is due, the 4-week rule, your holdings
   check                 look for missing statements and one-sided transfers
   deadlines [--ics]     every filing, payment and deemed-disposal date;
                         --ics writes a calendar file to stdout
@@ -125,11 +156,36 @@ func run(args []string, out io.Writer) error {
 	var profile, addr string
 	var marginal int
 	var exitRate float64
-	var dirt, paye string
+	var dirt, paye, wht string
 	var ics, send bool
 	var outFile string
 	var mf modelFlags
+	var vf valueFlags
+	var rewards string
+	payeIncome := "unset"
 	switch cmd {
+	case "value":
+		fs.StringVar(&vf.from, "from", "", "price: first date; reorg: the old shares")
+		fs.StringVar(&vf.to, "to", "", "price: last date (default: --from); reorg: the new shares")
+		fs.StringVar(&vf.date, "date", "", "reorg: the day it happened (YYYY-MM-DD)")
+		fs.StringVar(&vf.qty, "qty", "", "reorg: number of new shares received")
+		fs.StringVar(&vf.newValue, "new-value", "", "reorg: market value in euro of the new shares received, on the day")
+		fs.StringVar(&vf.retained, "retained-value", "", "reorg (spin-off): market value in euro of the old shares you kept, on the day")
+		fs.StringVar(&vf.cash, "cash", "", "reorg: cash received in euro")
+		fs.StringVar(&vf.note, "note", "", "where the value came from (e.g. broker notice)")
+		fs.StringVar(&vf.institution, "institution", "", "savings: the bank, e.g. \"Raisin (Example Bank AG)\"")
+		fs.StringVar(&vf.name, "name", "", "savings: the account's name, e.g. \"12-month fixed term\"")
+		fs.StringVar(&vf.opened, "opened", "", "savings: the day the money went in")
+		fs.StringVar(&vf.amount, "amount", "", "savings: euro deposited")
+		fs.StringVar(&vf.rate, "rate", "", "savings: yearly interest rate in percent, e.g. 2.75")
+		fs.StringVar(&vf.matures, "matures", "", "savings: maturity date of a fixed term")
+		fs.StringVar(&vf.closed, "closed", "", "savings: the day an easy-access account was closed")
+		fs.IntVar(&vf.year, "rates-year", 0, "rates: the tax year (also --year)")
+		fs.StringVar(&vf.uscExempt, "usc-exempt", "", "rates: USC exemption limit in euro, e.g. 13000")
+		fs.StringVar(&vf.uscBands, "usc-bands", "", "rates: USC bands as limit:rate, the last with no limit, e.g. \"12012:0.5,28700:2,70044:3,:8\"")
+		fs.StringVar(&vf.prsi, "prsi", "", "rates: PRSI on unearned income for the year, in percent, e.g. 4.35")
+		fs.StringVar(&vf.source, "source", "", "rates: the Revenue or gov.ie page the rates came from")
+		fs.StringVar(&vf.pays, "pays", "", "savings: when interest is paid: maturity (default), annually, quarterly or monthly")
 	case "import":
 		fs.StringVar(&profile, "profile", "", "force a profile instead of detecting it")
 	case "deadlines":
@@ -141,12 +197,20 @@ func run(args []string, out io.Writer) error {
 		fs.Float64Var(&exitRate, "exit-rate", -1, "override the exit-tax rate on funds/ETFs in percent (e.g. 35); 0 = use the rate in law")
 		fs.StringVar(&dirt, "dirt", "", "INSTITUTION=yes|no|unknown: does it deduct DIRT from interest?")
 		fs.StringVar(&paye, "paye", "", "true if you are a PAYE employee or pensioner")
+		fs.StringVar(&payeIncome, "paye-income", "unset", "gross pay and pensions for the year in euro, before tax (for USC on investment income); 0 clears")
+		fs.StringVar(&rewards, "rewards-income", "", "yes|no|unknown: count crypto staking rewards as income at their value")
+		fs.StringVar(&wht, "wht", "", "INSTITUTION=US|none|unknown: tax withheld abroad on its foreign dividends (US: 15% under the treaty)")
 		fs.StringVar(&mf.on, "model", "", "on or off: allow model suggestions (off by default)")
 		fs.StringVar(&mf.provider, "model-provider", "", "ollama or openai (any OpenAI-compatible server)")
 		fs.StringVar(&mf.endpoint, "model-endpoint", "", "base URL; 'default' for the provider's local address")
 		fs.StringVar(&mf.name, "model-name", "", "model name, e.g. llama3.1:8b")
 		fs.StringVar(&mf.cloud, "model-cloud", "", "opt in to a model not on this computer by naming its provider; 'none' to opt out")
 		fs.StringVar(&mf.keyEnv, "model-key-env", "", "name of the environment variable holding an API key; 'none' to clear")
+	case "extract":
+		fs.BoolVar(&send, "send", false, "send the page images to your local model")
+		fs.StringVar(&outFile, "out", "", "write the checked rows to this CSV file")
+	case "review":
+		fs.BoolVar(&send, "send", false, "suggest: send the shown prompt to your model")
 	case "mapping":
 		fs.BoolVar(&send, "send", false, "suggest: send the shown prompt to your model")
 		fs.StringVar(&outFile, "out", "", "suggest: also write the proposed mapping to this file")
@@ -174,6 +238,12 @@ func run(args []string, out io.Writer) error {
 		return cmdMapping(out, a, c, pos)
 	case "model-calls":
 		return cmdModelCalls(out, a, c)
+	case "fx":
+		return cmdFX(out, a, c, pos)
+	case "value":
+		return cmdValue(out, a, c, pos, vf)
+	case "extract":
+		return cmdExtract(out, a, c, pos, send, outFile)
 	case "import":
 		return cmdImport(out, a, c, pos, profile)
 	case "records":
@@ -188,10 +258,32 @@ func run(args []string, out io.Writer) error {
 		fmt.Fprintf(out, "Queued: %s -> %s. Run `taxfold review apply` to commit.\n", pos[0], pos[1])
 		return nil
 	case "review":
+		if len(pos) > 0 && pos[0] == "suggest" {
+			return cmdSuggestKinds(out, a, c, send)
+		}
 		return cmdReview(out, a, c, pos)
 	case "settings":
 		if err := mf.apply(a); err != nil {
 			return err
+		}
+		if payeIncome != "unset" {
+			if err := a.SetPAYEIncome(payeIncome); err != nil {
+				return err
+			}
+		}
+		if rewards != "" {
+			if err := a.SetRewardsIncome(rewards); err != nil {
+				return err
+			}
+		}
+		if wht != "" {
+			inst, val, ok := strings.Cut(wht, "=")
+			if !ok {
+				return errors.New("--wht wants INSTITUTION=US|none|unknown")
+			}
+			if err := a.SetDividendWithholding(inst, val); err != nil {
+				return err
+			}
 		}
 		return cmdSettings(out, a, c, marginal, exitRate, dirt, paye)
 	case "report":
@@ -203,6 +295,10 @@ func run(args []string, out io.Writer) error {
 			return report.JSON(out, res)
 		}
 		return report.Markdown(out, res)
+	case "plan":
+		return cmdPlan(out, a, c)
+	case "summary":
+		return cmdSummary(out, a, c)
 	case "explain":
 		if len(pos) != 1 {
 			return errors.New("usage: taxfold explain FIGURE-ID [--year Y]")
@@ -393,6 +489,11 @@ func cmdImport(out io.Writer, a *app.App, c common, files []string, profile stri
 		for _, w := range r.Warnings {
 			fmt.Fprintf(out, "  warning: %s\n", w)
 		}
+		if len(r.Positions) > 0 {
+			for _, w := range a.ComparePositions(r.Positions) {
+				fmt.Fprintf(out, "  %s\n", w)
+			}
+		}
 	}
 	if c.json {
 		return writeJSON(out, results)
@@ -442,9 +543,13 @@ func cmdReview(out io.Writer, a *app.App, c common, pos []string) error {
 			return nil
 		}
 		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, "RECORD\tFROM\tTO")
+		fmt.Fprintln(tw, "RECORD\tFROM\tTO\tSUGGESTED BY")
 		for _, e := range q {
-			fmt.Fprintf(tw, "%s\t%s\t%s\n", e.RecordID, e.From, e.To)
+			by := "you"
+			if e.By != "" {
+				by = e.By + ": " + e.Reason
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", e.RecordID, e.From, e.To, by)
 		}
 		tw.Flush()
 		fmt.Fprintln(out, "\nRun `taxfold review apply` to commit or `taxfold review discard` to drop.")
@@ -575,6 +680,340 @@ func printSuggestionPreview(out io.Writer, sg *app.Suggestion) {
 	fmt.Fprintf(out, "\n--- instructions ---\n%s\n\n--- data ---\n%s", sg.Prompt.System, sg.Prompt.User)
 }
 
+func cmdSuggestKinds(out io.Writer, a *app.App, c common, send bool) error {
+	if !send {
+		run, err := a.PrepareKindSuggestions(c.year)
+		if err != nil {
+			return err
+		}
+		if c.json {
+			return writeJSON(out, run)
+		}
+		if run.Blocked != "" {
+			fmt.Fprintf(out, "Cannot send: %s\n\nThis is what would be sent:\n", run.Blocked)
+		} else {
+			where := "on this computer"
+			if !run.Local {
+				where = "NOT on this computer: " + run.Cloud + " (you opted in)"
+			}
+			fmt.Fprintf(out, "Would send to %s at %s (%s).\n", run.Model, run.Endpoint, where)
+		}
+		fmt.Fprintf(out, "%d of %d unclassified record(s) in %d, %d description(s) redacted. Prompt SHA-256 %s\n",
+			run.Prompt.Rows, run.Unknown, run.Year, run.Prompt.Redacted, run.Prompt.SHA256)
+		fmt.Fprintf(out, "\n--- instructions ---\n%s\n\n--- data ---\n%s", run.Prompt.System, run.Prompt.User)
+		if run.Blocked == "" {
+			fmt.Fprintf(out, "\nNothing has been sent. To send exactly this: taxfold review suggest --year %d --send\n", run.Year)
+		}
+		return nil
+	}
+	run, err := a.SendKindSuggestions(context.Background(), c.year)
+	if run == nil {
+		return err
+	}
+	if c.json {
+		if werr := writeJSON(out, run); werr != nil {
+			return werr
+		}
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Sent %d record(s) to %s at %s (logged: taxfold model-calls).\n", run.Prompt.Rows, run.Model, run.Endpoint)
+	if run.Invalid != "" {
+		fmt.Fprintf(out, "The reply was not usable: %s\n%s\n", run.Invalid, run.Reply)
+		return nil
+	}
+	fmt.Fprintf(out, "Queued %d suggestion(s); the model was unsure about %d.\n", len(run.Queued), run.Unsure)
+	for _, d := range run.Dropped {
+		fmt.Fprintf(out, "  dropped: %s\n", d)
+	}
+	for _, id := range run.Kept {
+		fmt.Fprintf(out, "  kept your own queued change for %s\n", id)
+	}
+	fmt.Fprintln(out, "\nNothing is applied yet. Check them with `taxfold review`, then `taxfold review apply` or `taxfold review discard`.")
+	return nil
+}
+
+func cmdExtract(out io.Writer, a *app.App, c common, pos []string, send bool, outFile string) error {
+	if len(pos) != 1 {
+		return errors.New("usage: taxfold extract FILE.pdf [--send] [--out ROWS.csv]")
+	}
+	raw, err := os.ReadFile(pos[0])
+	if err != nil {
+		return err
+	}
+	if !send {
+		e, err := a.PrepareExtraction(pos[0], raw)
+		if err != nil {
+			return err
+		}
+		if c.json {
+			return writeJSON(out, e)
+		}
+		if e.Blocked != "" {
+			fmt.Fprintf(out, "Cannot send: %s\n", e.Blocked)
+		} else {
+			fmt.Fprintf(out, "Would send %d page image(s) of %s (%d KB) to %s at %s (on this computer).\n", e.Pages, e.File, e.ImageBytes>>10, e.Model, e.Endpoint)
+		}
+		for _, s := range e.Skipped {
+			fmt.Fprintf(out, "  skipped: %s\n", s)
+		}
+		fmt.Fprintf(out, "Images are sent as they are: they cannot be redacted. Prompt SHA-256 %s\n\n--- instructions ---\n%s\n", e.Prompt.SHA256, e.Prompt.System)
+		if e.Blocked == "" {
+			fmt.Fprintf(out, "\nNothing has been sent. To send exactly this: taxfold extract %s --send --out ROWS.csv\n", pos[0])
+		}
+		return nil
+	}
+	e, err := a.SendExtraction(context.Background(), pos[0], raw)
+	if e == nil {
+		return err
+	}
+	if c.json {
+		if werr := writeJSON(out, e); werr != nil {
+			return werr
+		}
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Sent %d page(s) of %s to %s (logged: taxfold model-calls).\n", e.Pages, e.File, e.Model)
+	if e.Invalid != "" {
+		fmt.Fprintf(out, "The reply was not usable: %s\n%s\n", e.Invalid, e.Reply)
+		return nil
+	}
+	fmt.Fprintf(out, "%s, %s: %d row(s) read", e.Institution, e.Currency, len(e.Rows))
+	if e.Opening != nil && e.Closing != nil {
+		fmt.Fprintf(out, ", opening %s, closing %s", e.Opening, e.Closing)
+	}
+	fmt.Fprintln(out)
+	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	for _, r := range e.Rows {
+		fmt.Fprintf(tw, "  p.%d\t%s\t%s\t%s\n", r.Page, r.Date, r.Amount, r.Description)
+	}
+	tw.Flush()
+	for _, p := range e.RowProblems {
+		fmt.Fprintf(out, "  row problem: %s\n", p)
+	}
+	for _, p := range e.Problems {
+		fmt.Fprintf(out, "  problem: %s\n", p)
+	}
+	for _, w := range e.Warnings {
+		fmt.Fprintf(out, "  warning: %s\n", w)
+	}
+	if e.OK {
+		fmt.Fprintln(out, "\nResult: every row read and they add up to the statement's closing balance.")
+	} else {
+		fmt.Fprintln(out, "\nResult: not checked. Compare the rows with the statement and fix the CSV before importing.")
+	}
+	if outFile != "" {
+		if err := os.WriteFile(outFile, []byte(e.CSV), 0o600); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Wrote %s. Import it with: taxfold import %s\n", outFile, outFile)
+	} else {
+		fmt.Fprintln(out, "Use --out ROWS.csv to keep the rows, then import that file.")
+	}
+	return nil
+}
+
+func cmdSummary(out io.Writer, a *app.App, c common) error {
+	s, err := a.Summary()
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, s)
+	}
+	if len(s.Years) == 0 {
+		fmt.Fprintln(out, "No records yet. Import some statements first.")
+		return nil
+	}
+	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', tabwriter.AlignRight)
+	fmt.Fprintln(tw, "YEAR\tINTEREST\tDIVIDENDS\tFUND DIST.\tFEES PAID\tGAINS\tLOSSES\tSALES\t")
+	for _, y := range s.Years {
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t\n", y.Year, y.Interest.Decimal(), y.Dividends.Decimal(), y.FundDistributions.Decimal(),
+			y.Fees.Decimal(), y.Gains.Decimal(), y.Losses.Decimal(), y.Disposals)
+	}
+	tw.Flush()
+	for _, y := range s.Years {
+		if len(y.Accounts) > 0 {
+			fmt.Fprintf(out, "\n%d accounts with balances\n", y.Year)
+			tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', tabwriter.AlignRight)
+			fmt.Fprintln(tw, "ACCOUNT\tFROM\tTO\tAVERAGE BALANCE\tINTEREST\tEFFECTIVE RATE\t")
+			for _, a := range y.Accounts {
+				rate := a.EffectiveRate
+				if rate == "" {
+					rate = "-"
+				}
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t\n", a.Account, a.From, a.To, a.AverageBalance.Decimal(), a.Interest.Decimal(), rate)
+			}
+			tw.Flush()
+		}
+		if len(y.Institutions) == 0 {
+			continue
+		}
+		fmt.Fprintf(out, "\n%d by institution\n", y.Year)
+		tw = tabwriter.NewWriter(out, 0, 2, 2, ' ', tabwriter.AlignRight)
+		fmt.Fprintln(tw, "INSTITUTION\tINTEREST\tDIVIDENDS\tFUND DIST.\tFEES PAID\tRECORDS\t")
+		for _, in := range y.Institutions {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t\n", in.Institution, in.Interest.Decimal(), in.Dividends.Decimal(), in.FundDistributions.Decimal(), in.Fees.Decimal(), in.Records)
+		}
+		tw.Flush()
+	}
+	fmt.Fprintln(out, "\nAmounts in euro, as received (dividends after any tax withheld). Gains and losses are realised CGT before losses carried and the exemption.")
+	if s.NotInEUR > 0 {
+		fmt.Fprintf(out, "%d payment(s) not in euro are left out: fetch exchange rates with `taxfold fx update`.\n", s.NotInEUR)
+	}
+	for _, n := range s.FeesNotes {
+		fmt.Fprintln(out, n)
+	}
+	fmt.Fprintf(out, "\n%s\n", s.Notice)
+	return nil
+}
+
+func cmdPlan(out io.Writer, a *app.App, c common) error {
+	p, err := a.Plan(c.year)
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, p)
+	}
+	fmt.Fprintf(out, "Tax year %d, as of %s\n\n", p.Year, p.AsOf)
+	fmt.Fprintf(out, "Gains %s, losses %s, carried in %s: net %s.\n", p.Gains, p.Losses, p.LossesCarried, p.Net)
+	fmt.Fprintf(out, "Tax-free room for further gains this year: %s\n  %s\n\n", p.TaxFree, p.TaxFreeNote)
+	for _, pay := range p.Payments {
+		state := ""
+		if pay.Past {
+			state = " (closed)"
+		}
+		fmt.Fprintf(out, "%s: CGT due %s%s\n", pay.Window, pay.Due, state)
+	}
+	if len(p.Holdings) > 0 {
+		fmt.Fprintf(out, "\nHoldings as of %s (taxfold has no prices; compare these with the market):\n", p.HoldingsAsOf)
+		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "ASSET\tQUANTITY\tCOST\tBREAK-EVEN\tTAX-FREE UP TO\tSINCE\tVALUE (YOUR PRICE)\tGAIN IF SOLD")
+		for _, h := range p.Holdings {
+			since := ""
+			if len(h.Lots) > 0 {
+				since = h.Lots[0].Date
+			}
+			value, gain := "", ""
+			if h.Value != nil {
+				value, gain = fmt.Sprintf("%s (€%s, %s)", h.Value, h.Price, h.PriceID), h.Unrealised.String()
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", h.Asset, report.Qty(h.Qty), h.Cost, h.BreakEven, h.TaxFreeUpTo, since, value, gain)
+		}
+		tw.Flush()
+		fmt.Fprintln(out, "Break-even and tax-free prices are per unit, in euro, for selling the whole holding.")
+	}
+	for _, w := range p.Warnings {
+		fmt.Fprintf(out, "\n! %s", w)
+	}
+	if len(p.Warnings) > 0 {
+		fmt.Fprintln(out)
+	}
+	fmt.Fprintf(out, "\n%s\n", p.Notice)
+	return nil
+}
+
+type valueFlags struct {
+	from, to, date, qty, newValue, retained, cash, note            string
+	institution, name, opened, amount, rate, matures, closed, pays string
+	year                                                           int
+	uscExempt, uscBands, prsi, source                              string
+}
+
+func cmdValue(out io.Writer, a *app.App, c common, pos []string, f valueFlags) error {
+	var v app.Value
+	var err error
+	switch {
+	case len(pos) == 0 || pos[0] == "list" && len(pos) == 1:
+		vs := a.Values()
+		if c.json {
+			return writeJSON(out, vs)
+		}
+		if len(vs) == 0 {
+			fmt.Fprintln(out, "No values entered. Add one with `taxfold value price` or `taxfold value reorg`.")
+			return nil
+		}
+		for _, v := range vs {
+			state := ""
+			if v.RemovedAt != "" {
+				state = " [removed " + v.RemovedAt + "]"
+			}
+			fmt.Fprintf(out, "%s  %-5s  %s%s\n", v.ID, v.Kind, v.Summary, state)
+		}
+		return nil
+	case pos[0] == "remove" && len(pos) == 2:
+		if err := a.RemoveValue(pos[1]); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Removed %s. It stays listed; reports no longer use it.\n", pos[1])
+		return nil
+	case pos[0] == "price" && len(pos) == 3:
+		v, err = a.AddPrice(model.Price{Asset: pos[1], EUR: pos[2], From: f.from, To: f.to, Note: f.note})
+	case pos[0] == "rates" && len(pos) == 1:
+		y := f.year
+		if y == 0 {
+			y = c.year
+		}
+		v, err = a.AddRates(app.RatesForm{Year: y, USCExempt: f.uscExempt, USCBands: f.uscBands, PRSI: f.prsi, Source: f.source, Note: f.note})
+	case pos[0] == "savings" && len(pos) == 1:
+		v, err = a.AddSavings(app.SavingsForm{Institution: f.institution, Name: f.name, Opened: f.opened, Amount: f.amount, Rate: f.rate,
+			Matures: f.matures, Closed: f.closed, Pays: f.pays, Note: f.note})
+	case pos[0] == "reorg" && len(pos) == 1:
+		v, err = a.AddReorgForm(f.date, f.from, f.to, f.qty, f.newValue, f.retained, f.cash, f.note)
+	default:
+		return errors.New("usage: taxfold value [list | price ASSET EUR --from D [--to D] | reorg --date D --from OLD --to NEW --qty Q --new-value EUR [--retained-value EUR] [--cash EUR] | remove ID]")
+	}
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, v)
+	}
+	fmt.Fprintf(out, "Added %s: %s\n", v.ID, v.Summary)
+	if v.Reorg != nil && v.Reorg.Cash.Minor > 0 {
+		fmt.Fprintln(out, "The matching cash payment, if any, is queued as sale proceeds: run `taxfold review` to see it and `taxfold review apply` to commit.")
+	}
+	return nil
+}
+
+func cmdFX(out io.Writer, a *app.App, c common, pos []string) error {
+	var st app.FXStatus
+	var err error
+	switch {
+	case len(pos) == 0:
+		st = a.FXStatus()
+	case pos[0] == "update" && len(pos) == 1:
+		st, err = a.UpdateFX(context.Background())
+	case pos[0] == "import" && len(pos) == 2:
+		raw, rerr := os.ReadFile(pos[1])
+		if rerr != nil {
+			return rerr
+		}
+		st, err = a.ImportFX(pos[1], raw)
+	default:
+		return errors.New("usage: taxfold fx [update | import FILE]")
+	}
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, st)
+	}
+	if !st.Loaded {
+		fmt.Fprintf(out, "No exchange rates. Run `taxfold fx update` to fetch the ECB's reference rates from %s.\n", st.URL)
+	} else {
+		fmt.Fprintf(out, "ECB reference rates %s to %s, from %s (%s), SHA-256 %s.\n", st.First, st.Last, st.Source, st.Fetched, st.SHA256)
+	}
+	fmt.Fprintf(out, "%d trade(s) not in euro, %d without a rate; %d payment(s) not in euro, %d without a rate.\n", st.NonEUR, st.Missing, st.NonEURPayments, st.MissingPayments)
+	return nil
+}
+
 func cmdModelCalls(out io.Writer, a *app.App, c common) error {
 	calls := a.S.ModelCalls()
 	if c.json {
@@ -643,6 +1082,19 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate flo
 		exit = app.BpsToPercent(set.ExitTaxRateBps) + " (your override)"
 	}
 	fmt.Fprintf(out, "PAYE: %v\nMarginal rate: %s\nExit tax on funds/ETFs: %s\n", set.PAYE, rate, exit)
+	if set.PAYEIncomeCents > 0 {
+		fmt.Fprintf(out, "Gross pay and pensions: %s\n", money.New(set.PAYEIncomeCents, "EUR"))
+	} else {
+		fmt.Fprintln(out, "Gross pay and pensions: not given (USC on dividends is not estimated)")
+	}
+	switch set.RewardsIncome {
+	case model.Yes:
+		fmt.Fprintln(out, "Crypto rewards: counted as income at their value")
+	case model.No:
+		fmt.Fprintln(out, "Crypto rewards: not counted as income")
+	default:
+		fmt.Fprintln(out, "Crypto rewards as income: not decided (no income counted)")
+	}
 	st := a.ModelStatus()
 	switch {
 	case !st.Enabled:
@@ -653,6 +1105,21 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate flo
 		fmt.Fprintf(out, "Model suggestions: on, %s via %s at %s (this computer)\n", st.Name, st.Provider, st.ResolvedEndpoint)
 	default:
 		fmt.Fprintf(out, "Model suggestions: on, %s at %s (%s, not this computer)\n", st.Name, st.ResolvedEndpoint, st.CloudProvider)
+	}
+	if insts := a.DividendInstitutions(); len(insts) > 0 {
+		fmt.Fprintln(out, "Tax withheld abroad on foreign dividends:")
+		for _, inst := range insts {
+			v := a.S.Settings().DividendWithholding[inst]
+			switch v {
+			case "":
+				v = "unknown (taxfold counts the amount received)"
+			case "none":
+				v = "none"
+			default:
+				v += " treaty rate"
+			}
+			fmt.Fprintf(out, "  %s: %s\n", inst, v)
+		}
 	}
 	fmt.Fprintln(out, "DIRT deducted at source:")
 	for _, inst := range a.Institutions() {

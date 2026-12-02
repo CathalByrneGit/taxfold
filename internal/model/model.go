@@ -32,12 +32,16 @@ const (
 	// KindFundDistribution is a payout from a fund or ETF. It is taxed at the
 	// exit-tax rate, not as a dividend.
 	KindFundDistribution Kind = "fund_distribution"
+	// KindProceeds is cash from disposing of an asset (e.g. the cash part of
+	// a merger). The gain is computed from the trade or the values entered
+	// for it, so the cash itself is not income.
+	KindProceeds Kind = "sale_proceeds"
 )
 
 // Kinds lists every valid Kind in display order.
 var Kinds = []Kind{
 	KindUnknown, KindTransfer, KindSpending, KindSalary, KindInterest,
-	KindDividendIrish, KindDividendForeign, KindFundDistribution, KindFee, KindRefund, KindOtherIncome,
+	KindDividendIrish, KindDividendForeign, KindFundDistribution, KindFee, KindRefund, KindOtherIncome, KindProceeds,
 }
 
 // ParseKind validates a Kind string.
@@ -64,7 +68,13 @@ type Record struct {
 	Kind        Kind         `json:"kind"`
 	KindBy      string       `json:"kind_by"`  // "rule:<id>", "user", or "profile"
 	Withheld    money.Amount `json:"withheld"` // tax already deducted (e.g. DWT), if known
-	Version     int          `json:"version"`
+	// Balance is the account balance the statement shows after this
+	// transaction, when it gives one.
+	Balance *money.Amount `json:"balance,omitempty"`
+	Version int           `json:"version"`
+	// Key identifies the same transaction across overlapping exports, when
+	// the source gives one (e.g. an exact timestamp). Empty if not.
+	Key string `json:"key,omitempty"`
 }
 
 // Year returns the record's calendar (tax) year.
@@ -82,7 +92,32 @@ type Side string
 const (
 	Buy  Side = "buy"
 	Sell Side = "sell"
+	// Split changes the quantity held without cost (a split or consolidation:
+	// a reorganisation under TCA 1997 s584). Qty is the signed change.
+	Split Side = "split"
+	// Action is a corporate action taxfold cannot apply by itself (a share
+	// exchange, or a merger paying cash and shares). Qty is the signed change
+	// in this asset; the CGT computation flags it until the person decides.
+	Action Side = "action"
+	// Close disposes of the whole holding for the cash in Total (a broker
+	// closing a position, e.g. a delisted share). Qty is 0 when imported; the
+	// CGT computation uses the quantity held on the day.
+	Close Side = "close"
+	// Reward is an acquisition received rather than bought (crypto staking
+	// or "learn" rewards). Total is its value if the export gave one, else 0;
+	// the computation flags rewards because their tax treatment is unclear.
+	Reward Side = "reward"
+	// Rename moves the whole holding of From to Asset with its cost and
+	// dates (a ticker change, or a token migration such as MATIC to POL:
+	// a reorganisation, TCA 1997 s584). Qty is the new quantity, or 0 to keep
+	// the quantity held.
+	Rename Side = "rename"
 )
+
+// ValidSide reports whether s is a known trade side.
+func ValidSide(s Side) bool {
+	return s == Buy || s == Sell || s == Split || s == Action || s == Close || s == Reward || s == Rename
+}
 
 // QtyScale is the fixed-point scale for asset quantities (8 decimals, enough for BTC).
 const QtyScale = 100_000_000
@@ -99,6 +134,8 @@ type Trade struct {
 	Total    money.Amount `json:"total"`           // EUR paid (buy, incl. fees) or received (sell, net of fees)
 	Class    AssetClass   `json:"class,omitempty"` // empty means share
 	ISIN     string       `json:"isin,omitempty"`
+	Key      string       `json:"key,omitempty"`  // as Record.Key
+	From     string       `json:"from,omitempty"` // Rename only: the asset the holding moves from
 }
 
 // AssetClass decides which tax regime a trade falls under.
@@ -155,8 +192,61 @@ type Settings struct {
 	// ExitTaxRateBps overrides the exit-tax rate for funds and ETFs (e.g. 3500).
 	// 0 means use the rate in law for the tax year.
 	ExitTaxRateBps int64 `json:"exit_tax_rate_bps,omitempty"`
+	// DividendWithholding records, per institution, who withheld tax on its
+	// foreign dividends before paying them: a country code with a treaty rate
+	// in the jurisdiction's tables (e.g. "US"), "none", or absent for unknown.
+	DividendWithholding map[string]string `json:"dividend_withholding,omitempty"`
 	// Model configures optional model calls (AGENTS.md #8). Off unless Enabled.
 	Model ModelSettings `json:"model"`
+	// FX records the ECB reference-rate file in use, kept as a blob by its
+	// SHA-256 (AGENTS.md #8: fetched only when the person asks).
+	FX FXSettings `json:"fx,omitempty"`
+	// RewardsIncome is the person's decision on crypto rewards (staking):
+	// yes counts their value as other income when received; no or unknown
+	// counts none. Revenue's guidance is silent, so it is theirs to make.
+	RewardsIncome Tri `json:"rewards_income,omitempty"`
+	// PAYEIncomeCents is the person's gross pay and pensions for the year,
+	// before tax (euro cents), so USC on investment income is charged in the
+	// right band. Zero means not given.
+	PAYEIncomeCents int64 `json:"paye_income_cents,omitempty"`
+}
+
+// Price is a value per unit, in euro, that the person entered for an asset
+// over a range of dates (inclusive). It values rewards that came with none.
+type Price struct {
+	ID    string `json:"id,omitempty"` // the input it came from
+	Asset string `json:"asset"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+	EUR   string `json:"eur"` // decimal text, e.g. "5.53"
+	Note  string `json:"note,omitempty"`
+}
+
+// Reorg is a merger, share exchange or spin-off the person resolved with
+// market values on the day, which no export gives. The cost of the From
+// holding is split in proportion to Retained (old shares kept, for a
+// spin-off), New (the To shares received) and Cash; the cash part is a
+// disposal, the rest carries over with the original dates (TCA 1997 s584).
+type Reorg struct {
+	ID       string       `json:"id,omitempty"`
+	Date     string       `json:"date"`
+	From     string       `json:"from"`
+	To       string       `json:"to"`
+	ToQty    int64        `json:"to_qty"` // new shares received, scaled by QtyScale
+	Retained money.Amount `json:"retained"`
+	New      money.Amount `json:"new"`
+	Cash     money.Amount `json:"cash"`
+	Note     string       `json:"note,omitempty"`
+}
+
+// FXSettings identifies the exchange-rate file trades not in euro are
+// converted with.
+type FXSettings struct {
+	SHA256  string `json:"sha256,omitempty"`
+	Source  string `json:"source,omitempty"`  // URL fetched, or the file name imported
+	Fetched string `json:"fetched,omitempty"` // when, RFC 3339
+	First   string `json:"first,omitempty"`   // dates covered
+	Last    string `json:"last,omitempty"`
 }
 
 // ModelSettings says which model, if any, taxfold may ask for suggestions.

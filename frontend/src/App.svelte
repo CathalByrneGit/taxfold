@@ -1,0 +1,213 @@
+<script lang="ts">
+  import { AppSidebar, Notice, SelectDropdown, ThemeToggle, TopBar, type SidebarGroup } from "@kenn-io/kit-ui";
+  import {
+    Calendar,
+    ChartColumn,
+    ChartLine,
+    Download,
+    FileText,
+    List,
+    ListChecks,
+    PenLine,
+    Search,
+    Settings as SettingsIcon,
+    Tag,
+  } from "@lucide/svelte";
+  import { onMount } from "svelte";
+  import { get, type Meta } from "./lib/api";
+  import { initRouter, navigate, param, route, setParam } from "./lib/router.svelte";
+  import Checklist from "./views/Checklist.svelte";
+  import Checks from "./views/Checks.svelte";
+  import Deadlines from "./views/Deadlines.svelte";
+  import Formats from "./views/Formats.svelte";
+  import Import from "./views/Import.svelte";
+  import Plan from "./views/Plan.svelte";
+  import Records from "./views/Records.svelte";
+  import Review from "./views/Review.svelte";
+  import Settings from "./views/Settings.svelte";
+  import Summary from "./views/Summary.svelte";
+  import Values from "./views/Values.svelte";
+
+  let meta = $state<Meta | null>(null);
+  let error = $state("");
+
+  // Reloads the years and the review count after anything that changes them.
+  function refresh() {
+    get<Meta>("/api/meta")
+      .then((m) => (meta = m))
+      .catch((e: Error) => (error = e.message));
+  }
+
+  onMount(() => {
+    const stop = initRouter();
+    refresh();
+    return stop;
+  });
+
+  const year = $derived(Number(param("year")) || meta?.year || 0);
+  const q = $derived(year ? `?year=${year}` : "");
+
+  interface PageDef {
+    id: string;
+    label: string;
+    path: string;
+    icon: typeof ListChecks;
+  }
+  const pages: PageDef[] = $derived([
+    { id: "checklist", label: "Checklist", path: "/", icon: ListChecks },
+    { id: "records", label: "Records", path: "/records", icon: List },
+    { id: "review", label: meta?.queued ? `Review (${meta.queued})` : "Review", path: "/review", icon: PenLine },
+    { id: "deadlines", label: "Deadlines", path: "/deadlines", icon: Calendar },
+    { id: "plan", label: "Plan", path: "/plan", icon: ChartLine },
+    { id: "summary", label: "Year by year", path: "/summary", icon: ChartColumn },
+    { id: "checks", label: "Checks", path: "/checks", icon: Search },
+    { id: "import", label: "Import", path: "/import", icon: Download },
+    { id: "settings", label: "Settings", path: "/settings", icon: SettingsIcon },
+    { id: "values", label: "Values", path: "/values", icon: Tag },
+    { id: "formats", label: "Formats", path: "/formats", icon: FileText },
+  ]);
+  const section = (id: string) => {
+    const p = pages.find((x) => x.id === id)!;
+    return { id: p.id, label: p.label, href: p.path + q, icon: p.icon, viewRuns: [] };
+  };
+  const groups: SidebarGroup[] = $derived([
+    { label: year ? `Tax year ${year}` : "Tax year", sections: ["checklist", "records", "review", "deadlines", "plan", "summary", "checks"].map(section) },
+    { label: "Data", sections: ["import", "settings", "values", "formats"].map(section) },
+  ]);
+  const current = $derived(pages.find((p) => p.path === route.path) ?? pages[0]!);
+  const location = $derived({ section: current.id, view: null });
+  const yearOptions = $derived((meta?.years ?? []).map((y) => ({ value: String(y), label: String(y) })));
+</script>
+
+<div class="shell">
+  <AppSidebar {groups} {location} page={route.path + route.search} storageKey="taxfold-sidebar">
+    {#snippet brand({ rail })}
+      <a class="brand" href={"/" + q}><span class="mark">tf</span>{#if !rail}<span>taxfold</span>{/if}</a>
+    {/snippet}
+    {#snippet narrowBar()}
+      <a class="brand" href={"/" + q}><span class="mark">tf</span><span>taxfold</span></a>
+    {/snippet}
+    {#snippet footer({ rail })}
+      <div class="side-footer" class:rail>
+        {#if !rail}<span class="muted small">Ireland · local only<br />Not tax advice</span>{/if}
+        <ThemeToggle size={rail ? "md" : "sm"} />
+      </div>
+    {/snippet}
+  </AppSidebar>
+
+  <div class="column">
+    <TopBar>
+      {#snippet left()}
+        <strong class="title">{current.label + (year && ["checklist", "records", "plan", "checks"].includes(current.id) ? ` ${year}` : "")}</strong>
+      {/snippet}
+      {#snippet right()}
+        {#if yearOptions.length > 1}
+          <SelectDropdown
+            title="Tax year"
+            options={yearOptions}
+            value={String(year)}
+            onchange={(v: string) => setParam("year", v)}
+          />
+        {/if}
+      {/snippet}
+    </TopBar>
+    <main class="workspace">
+      {#if error}
+        <Notice tone="error" title="taxfold could not load" message={error} />
+      {:else if meta}
+        {#if route.path === "/plan"}
+          <Plan {year} />
+        {:else if route.path === "/summary"}
+          <Summary />
+        {:else if route.path === "/records"}
+          <Records {year} onqueued={refresh} />
+        {:else if route.path === "/review"}
+          <Review {year} onqueued={refresh} />
+        {:else if route.path === "/deadlines"}
+          <Deadlines />
+        {:else if route.path === "/checks"}
+          <Checks {year} />
+        {:else if route.path === "/import"}
+          <Import onimported={refresh} />
+        {:else if route.path === "/settings"}
+          <Settings />
+        {:else if route.path === "/values"}
+          <Values />
+        {:else if route.path === "/formats"}
+          <Formats />
+        {:else if route.path === "/"}
+          <Checklist {year} />
+        {:else}
+          <Notice tone="info" title="No such page" message="This address is not a page in taxfold.">
+            <button type="button" class="linkish" onclick={() => navigate("/" + q)}>Go to the checklist</button>
+          </Notice>
+        {/if}
+        <p class="notice muted small">{meta.notice}</p>
+      {/if}
+    </main>
+  </div>
+</div>
+
+<style>
+  .shell {
+    display: flex;
+    height: 100vh;
+    height: 100dvh;
+  }
+  .column {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .workspace {
+    flex: 1;
+    overflow: auto;
+    padding: var(--space-6) var(--space-7);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    color: var(--text-primary);
+    font-weight: var(--font-weight-semibold);
+    text-decoration: none;
+  }
+  .mark {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-md);
+    background: var(--accent-blue);
+    color: var(--bg-surface);
+    font-size: var(--font-size-xs);
+  }
+  .side-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+  .side-footer.rail {
+    justify-content: center;
+  }
+  .title {
+    font-size: var(--font-size-md);
+  }
+  .notice {
+    margin-top: auto;
+  }
+  .linkish {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--accent-blue);
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+</style>

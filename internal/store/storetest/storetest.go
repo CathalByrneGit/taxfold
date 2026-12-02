@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -380,6 +381,171 @@ func Run(t *testing.T, open Opener) {
 		}
 	})
 
+	t.Run("Balances", func(t *testing.T) {
+		s, dir := fresh(t)
+		csv := "date,description,amount,currency,balance\n2026-01-02,Opening,100.00,EUR,100.00\n2026-01-03,Shop,-20.00,EUR,\n"
+		if _, err := s.Import("bal.csv", []byte(csv), ""); err != nil {
+			t.Fatal(err)
+		}
+		recs := reopen(t, s, dir).Records()
+		if len(recs) != 2 || recs[0].Balance == nil || recs[0].Balance.Minor != 10000 || recs[0].Balance.Currency != "EUR" || recs[1].Balance != nil {
+			t.Fatalf("balances = %+v / %+v", recs[0].Balance, recs[1].Balance)
+		}
+	})
+
+	t.Run("Inputs", func(t *testing.T) {
+		s, dir := fresh(t)
+		if got := s.Inputs(); got == nil || len(got) != 0 {
+			t.Fatalf("empty inputs = %#v, want []", got)
+		}
+		if _, err := s.AddInput(store.Input{Kind: "price", Body: json.RawMessage("not json")}); err == nil {
+			t.Fatal("invalid body accepted")
+		}
+		a, err := s.AddInput(store.Input{Kind: "price", Body: json.RawMessage(`{"asset":"EXC"}`)})
+		if err != nil || a.ID != "v1" || a.AddedAt == "" {
+			t.Fatalf("add = %+v, %v", a, err)
+		}
+		if b, err := s.AddInput(store.Input{Kind: "reorg", Body: json.RawMessage(`{}`)}); err != nil || b.ID != "v2" {
+			t.Fatalf("second add = %+v, %v", b, err)
+		}
+		if err := s.RemoveInput("v1"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RemoveInput("v1"); err == nil {
+			t.Fatal("removed twice")
+		}
+		if err := s.RemoveInput("v9"); err == nil {
+			t.Fatal("removed a missing input")
+		}
+		s = reopen(t, s, dir)
+		got := s.Inputs()
+		if len(got) != 2 || got[0].RemovedAt == "" || got[1].RemovedAt != "" || string(got[0].Body) != `{"asset":"EXC"}` || got[1].Kind != "reorg" {
+			t.Fatalf("after reopen: %+v", got)
+		}
+		// IDs keep counting past removed inputs.
+		if c, err := s.AddInput(store.Input{Kind: "price", Body: json.RawMessage(`{}`)}); err != nil || c.ID != "v3" {
+			t.Fatalf("third add = %+v, %v", c, err)
+		}
+	})
+
+	t.Run("CorporateActionSides", func(t *testing.T) {
+		s, dir := fresh(t)
+		if _, err := s.Import("split.csv", []byte(splitTemplate), ""); err != nil {
+			t.Fatal(err)
+		}
+		tr := reopen(t, s, dir).Trades()
+		if len(tr) != 3 || tr[1].Side != model.Split || tr[1].Qty != 3*model.QtyScale || tr[1].Total.Minor != 0 ||
+			tr[2].Side != model.Rename || tr[2].Asset != "NEWT" || tr[2].From != "SPLT" || tr[2].Qty != 0 {
+			t.Fatalf("trades = %+v", tr)
+		}
+	})
+
+	t.Run("OverlappingExports", func(t *testing.T) {
+		s, dir := fresh(t)
+		full := Fixture(t, "revolut_trading_2026.csv")
+		lines := strings.SplitAfter(string(full), "\n")
+		// An earlier, shorter export: header plus the first four rows.
+		early := strings.Join(lines[:5], "")
+		out, err := s.Import("early.csv", []byte(early), "")
+		if err != nil || out.AlreadyImported != 0 {
+			t.Fatalf("early export: %+v, %v", out, err)
+		}
+		before := len(s.Records()) + len(s.Trades())
+		if before != 4 {
+			t.Fatalf("early export gave %d rows", before)
+		}
+		out, err = s.Import("full.csv", full, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.AlreadyImported != 4 {
+			t.Fatalf("already imported = %d, want 4", out.AlreadyImported)
+		}
+		total := len(s.Records()) + len(s.Trades())
+		if total != before+len(out.Result.Records)+len(out.Result.Trades) {
+			t.Fatalf("rows %d, want %d", total, before+len(out.Result.Records)+len(out.Result.Trades))
+		}
+		seen := map[string]bool{}
+		for _, r := range s.Records() {
+			if r.Key == "" || seen[r.Key] {
+				t.Fatalf("missing or repeated key on %+v", r)
+			}
+			seen[r.Key] = true
+		}
+		for _, tr := range s.Trades() {
+			if tr.Key == "" || seen[tr.Key] {
+				t.Fatalf("missing or repeated key on %+v", tr)
+			}
+			seen[tr.Key] = true
+		}
+		files := reopen(t, s, dir).Files()
+		if len(files) != 2 || files[1].Records+files[1].Trades != len(out.Result.Records)+len(out.Result.Trades) {
+			t.Fatalf("files = %+v", files)
+		}
+	})
+
+	t.Run("SuggestedEdits", func(t *testing.T) {
+		s, dir := fresh(t)
+		if _, err := s.Import("aib.csv", Fixture(t, "aib_2026.csv"), ""); err != nil {
+			t.Fatal(err)
+		}
+		recs := s.Records()
+		a, b := recs[0].ID, recs[1].ID
+		if ok, err := s.SuggestEdit(a, model.KindFee, "llm:m", "looks like a bank fee"); err != nil || !ok {
+			t.Fatalf("suggest: %v, %v", ok, err)
+		}
+		// A later suggestion replaces an earlier suggestion...
+		if ok, err := s.SuggestEdit(a, model.KindSpending, "llm:m2", "card payment"); err != nil || !ok {
+			t.Fatalf("re-suggest: %v, %v", ok, err)
+		}
+		// ...but never the person's own queued change.
+		if err := s.QueueEdit(b, model.KindTransfer); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.SuggestEdit(b, model.KindFee, "llm:m", "fee"); err != nil || ok {
+			t.Fatalf("suggestion over the person's edit: queued=%v err=%v", ok, err)
+		}
+		if _, err := s.SuggestEdit(a, model.KindFee, "", "x"); err == nil {
+			t.Fatal("a suggestion must say who made it")
+		}
+		if _, err := s.SuggestEdit("missing", model.KindFee, "llm:m", "x"); err == nil {
+			t.Fatal("unknown record must fail")
+		}
+		if _, err := s.SuggestEdit(a, model.Kind("bogus"), "llm:m", "x"); err == nil {
+			t.Fatal("invalid kind must fail")
+		}
+		s = reopen(t, s, dir)
+		q := s.Queue()
+		if len(q) != 2 || q[0].RecordID != a || q[0].To != model.KindSpending || q[0].By != "llm:m2" || q[0].Reason != "card payment" ||
+			q[1].RecordID != b || q[1].By != "" || q[1].To != model.KindTransfer {
+			t.Fatalf("queue = %+v", q)
+		}
+		// The person taking over a suggestion clears its provenance.
+		if err := s.QueueEdit(a, model.KindFee); err != nil {
+			t.Fatal(err)
+		}
+		if q := s.Queue(); q[0].By != "" || q[0].Reason != "" {
+			t.Fatalf("person's edit kept suggestion provenance: %+v", q[0])
+		}
+		if ok, _ := s.SuggestEdit(a, model.KindSpending, "llm:m", "again"); ok {
+			t.Fatal("suggestion replaced the person's edit")
+		}
+		if err := s.DiscardQueue(); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.SuggestEdit(a, model.KindFee, "llm:m", "bank charge"); err != nil || !ok {
+			t.Fatal(err)
+		}
+		if n, err := s.ApplyQueue(); err != nil || n != 1 {
+			t.Fatalf("apply = %d, %v", n, err)
+		}
+		r, _ := s.Record(a)
+		h := reopen(t, s, dir).History()
+		if r.KindBy != "user" || len(h) != 1 || h[0].By != "llm:m" || h[0].Reason != "bank charge" {
+			t.Fatalf("applied suggestion: record %+v history %+v", r, h)
+		}
+	})
+
 	t.Run("ModelCalls", func(t *testing.T) {
 		s, dir := fresh(t)
 		if s.ModelCalls() == nil || len(s.ModelCalls()) != 0 {
@@ -436,3 +602,6 @@ func Run(t *testing.T, open Opener) {
 		}
 	})
 }
+
+// splitTemplate is a trades-template file with a split, for store tests.
+const splitTemplate = "date,asset,side,quantity,total_eur,from\n2026-01-02,SPLT,buy,1,10.00,\n2026-02-02,SPLT,split,3,,\n2026-03-02,NEWT,rename,,,splt\n"
