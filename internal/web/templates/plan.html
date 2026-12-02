@@ -22,12 +22,13 @@
   {{range .Warnings}}<div class="callout"><span>⚠</span><span>{{.}}</span></div>{{end}}
 </section>{{end}}
 <section class="section"><div class="section-head"><h2>What you hold</h2><span class="hint">taxfold has no market prices</span></div>
-{{if .Holdings}}<table><thead><tr><th>Asset</th><th class="num">Quantity</th><th class="num">Cost</th><th class="num">Break-even price</th><th class="num">Tax-free up to</th><th>Held since</th></tr></thead><tbody>
+{{if .Holdings}}<table><thead><tr><th>Asset</th><th class="num">Quantity</th><th class="num">Cost</th><th class="num">Break-even price</th><th class="num">Tax-free up to</th><th>Held since</th><th class="num">Value at your price</th><th class="num">Gain if sold</th></tr></thead><tbody>
   {{range .Holdings}}<tr><td>{{.Asset}}{{if eq .Class "crypto"}} <span class="chip">crypto</span>{{end}}{{if .Recent}} <span class="chip warn">bought in last 4 weeks</span>{{end}}</td>
     <td class="num">{{qty .Qty}}</td><td class="num">{{.Cost}}</td><td class="num">{{if .BreakEven}}€{{.BreakEven}}{{end}}</td><td class="num">{{if .TaxFreeUpTo}}€{{.TaxFreeUpTo}}{{end}}</td>
-    <td>{{with index .Lots 0}}{{.Date}}{{end}}</td></tr>{{end}}
+    <td>{{with index .Lots 0}}{{.Date}}{{end}}</td>
+    <td class="num">{{if .Value}}{{.Value}} <span class="muted small">(€{{.Price}}, {{.PriceID}})</span>{{end}}</td><td class="num">{{if .Unrealised}}{{.Unrealised}}{{end}}</td></tr>{{end}}
 </tbody></table>
-<p class="small muted">Prices are per unit, in euro, for selling the whole holding. Above the break-even price a sale is a gain; up to the tax-free price, selling everything stays within your tax-free room. Compare them with the market price in your broker's app.</p>
+<p class="small muted">Prices are per unit, in euro, for selling the whole holding. Above the break-even price a sale is a gain; up to the tax-free price, selling everything stays within your tax-free room. Compare them with the market price in your broker's app, or add a price on the <a href="/values">Values</a> page covering today to see a value and the gain if sold.</p>
 {{else}}<div class="empty"><div>No shares or crypto held, from the files imported.</div></div>{{end}}
 </section>
 {{end}}

@@ -293,6 +293,20 @@ func (s *Server) toolList() []tool {
 			},
 		},
 		{
+			Name:  "get_summary",
+			Title: "Year by year",
+			Description: "Every year with records side by side: interest, dividends and fund distributions as received, fees paid, and realised CGT gains and losses, " +
+				"with a per-institution breakdown. Euro amounts; payments not in euro without an exchange rate are counted in not_in_eur and left out. Descriptive, not tax figures.",
+			Input:    object(nil),
+			ReadOnly: true, Idempotent: true,
+			run: func(args json.RawMessage) (any, error) {
+				if err := decode(args, &struct{}{}); err != nil {
+					return nil, err
+				}
+				return s.a.Summary()
+			},
+		},
+		{
 			Name:  "get_plan",
 			Title: "Tax planning",
 			Description: "What the person could still do in a tax year: tax_free (further gains the CGT exemption and losses still cover), when CGT on a sale is due, " +

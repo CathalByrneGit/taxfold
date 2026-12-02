@@ -1,0 +1,25 @@
+{{define "content"}}
+<div class="workspace no-inspector"><main class="browser">
+{{if .Error}}<div class="callout bad">{{.Error}}</div>{{end}}
+{{with .Data}}
+{{if .Years}}
+<section class="section"><div class="section-head"><h2>Year by year</h2><span class="hint">euro, as received</span></div>
+<table><thead><tr><th>Year</th><th class="num">Interest</th><th class="num">Dividends</th><th class="num">Fund distributions</th><th class="num">Fees paid</th><th class="num">Gains</th><th class="num">Losses</th><th class="num">Sales</th></tr></thead><tbody>
+{{range .Years}}<tr><td><a href="/?year={{.Year}}">{{.Year}}</a></td><td class="num">{{.Interest}}</td><td class="num">{{.Dividends}}</td><td class="num">{{.FundDistributions}}</td><td class="num">{{.Fees}}</td><td class="num">{{.Gains}}</td><td class="num">{{.Losses}}</td><td class="num">{{.Disposals}}</td></tr>{{end}}
+</tbody></table>
+<p class="small muted">Dividends are what arrived, after any tax withheld. Gains and losses are realised capital gains before losses carried forward and the exemption; each year's report has the tax figures.{{if .NotInEUR}} {{.NotInEUR}} payment(s) not in euro are left out until you fetch exchange rates (Settings).{{end}}</p>
+</section>
+{{range .Years}}{{if .Institutions}}
+<section class="section"><div class="section-head"><h2>{{.Year}} by institution</h2></div>
+<table><thead><tr><th>Institution</th><th class="num">Interest</th><th class="num">Dividends</th><th class="num">Fund distributions</th><th class="num">Fees paid</th><th class="num">Records</th></tr></thead><tbody>
+{{range .Institutions}}<tr><td>{{.Institution}}</td><td class="num">{{.Interest}}</td><td class="num">{{.Dividends}}</td><td class="num">{{.FundDistributions}}</td><td class="num">{{.Fees}}</td><td class="num">{{.Records}}</td></tr>{{end}}
+</tbody></table>
+</section>{{end}}{{end}}
+<section class="section"><div class="section-head"><h2>About fees</h2></div>
+{{range .FeesNotes}}<p class="small muted">{{.}}</p>{{end}}
+</section>
+{{else}}<div class="empty"><div>No records yet. Import some statements first.</div></div>{{end}}
+{{end}}
+<p class="notice">{{.Notice}}</p>
+</main></div>
+{{end}}

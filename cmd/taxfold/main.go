@@ -62,6 +62,8 @@ Commands:
   settings              show or change facts taxfold cannot read from files
   report                checklist, figures and deadlines for a tax year
   explain FIGURE-ID     show the records and rules behind a figure
+  summary               year by year: interest, dividends, fees and realised gains,
+                        per institution
   plan                  what you can still do this year: tax-free room for gains,
                         when tax on a sale is due, the 4-week rule, your holdings
   check                 look for missing statements and one-sided transfers
@@ -273,6 +275,8 @@ func run(args []string, out io.Writer) error {
 		return report.Markdown(out, res)
 	case "plan":
 		return cmdPlan(out, a, c)
+	case "summary":
+		return cmdSummary(out, a, c)
 	case "explain":
 		if len(pos) != 1 {
 			return errors.New("usage: taxfold explain FIGURE-ID [--year Y]")
@@ -787,6 +791,48 @@ func cmdExtract(out io.Writer, a *app.App, c common, pos []string, send bool, ou
 	return nil
 }
 
+func cmdSummary(out io.Writer, a *app.App, c common) error {
+	s, err := a.Summary()
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, s)
+	}
+	if len(s.Years) == 0 {
+		fmt.Fprintln(out, "No records yet. Import some statements first.")
+		return nil
+	}
+	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', tabwriter.AlignRight)
+	fmt.Fprintln(tw, "YEAR\tINTEREST\tDIVIDENDS\tFUND DIST.\tFEES PAID\tGAINS\tLOSSES\tSALES\t")
+	for _, y := range s.Years {
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t\n", y.Year, y.Interest.Decimal(), y.Dividends.Decimal(), y.FundDistributions.Decimal(),
+			y.Fees.Decimal(), y.Gains.Decimal(), y.Losses.Decimal(), y.Disposals)
+	}
+	tw.Flush()
+	for _, y := range s.Years {
+		if len(y.Institutions) == 0 {
+			continue
+		}
+		fmt.Fprintf(out, "\n%d by institution\n", y.Year)
+		tw = tabwriter.NewWriter(out, 0, 2, 2, ' ', tabwriter.AlignRight)
+		fmt.Fprintln(tw, "INSTITUTION\tINTEREST\tDIVIDENDS\tFUND DIST.\tFEES PAID\tRECORDS\t")
+		for _, in := range y.Institutions {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t\n", in.Institution, in.Interest.Decimal(), in.Dividends.Decimal(), in.FundDistributions.Decimal(), in.Fees.Decimal(), in.Records)
+		}
+		tw.Flush()
+	}
+	fmt.Fprintln(out, "\nAmounts in euro, as received (dividends after any tax withheld). Gains and losses are realised CGT before losses carried and the exemption.")
+	if s.NotInEUR > 0 {
+		fmt.Fprintf(out, "%d payment(s) not in euro are left out: fetch exchange rates with `taxfold fx update`.\n", s.NotInEUR)
+	}
+	for _, n := range s.FeesNotes {
+		fmt.Fprintln(out, n)
+	}
+	fmt.Fprintf(out, "\n%s\n", s.Notice)
+	return nil
+}
+
 func cmdPlan(out io.Writer, a *app.App, c common) error {
 	p, err := a.Plan(c.year)
 	if err != nil {
@@ -808,13 +854,17 @@ func cmdPlan(out io.Writer, a *app.App, c common) error {
 	if len(p.Holdings) > 0 {
 		fmt.Fprintln(out, "\nHoldings (taxfold has no prices; compare these with the market):")
 		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, "ASSET\tQUANTITY\tCOST\tBREAK-EVEN\tTAX-FREE UP TO\tSINCE")
+		fmt.Fprintln(tw, "ASSET\tQUANTITY\tCOST\tBREAK-EVEN\tTAX-FREE UP TO\tSINCE\tVALUE (YOUR PRICE)\tGAIN IF SOLD")
 		for _, h := range p.Holdings {
 			since := ""
 			if len(h.Lots) > 0 {
 				since = h.Lots[0].Date
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", h.Asset, report.Qty(h.Qty), h.Cost, h.BreakEven, h.TaxFreeUpTo, since)
+			value, gain := "", ""
+			if h.Value != nil {
+				value, gain = fmt.Sprintf("%s (€%s, %s)", h.Value, h.Price, h.PriceID), h.Unrealised.String()
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", h.Asset, report.Qty(h.Qty), h.Cost, h.BreakEven, h.TaxFreeUpTo, since, value, gain)
 		}
 		tw.Flush()
 		fmt.Fprintln(out, "Break-even and tax-free prices are per unit, in euro, for selling the whole holding.")

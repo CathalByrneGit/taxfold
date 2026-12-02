@@ -77,6 +77,18 @@ type Result struct {
 	// LossesCarried is the net loss carried into this year from earlier
 	// years, set even when the year has no disposals.
 	LossesCarried money.Amount `json:"losses_carried"`
+	// YearTotals are realised CGT gains and losses for every year with a
+	// disposal of shares or crypto, oldest first (for year-on-year views).
+	YearTotals []YearCGT `json:"year_totals"`
+}
+
+// YearCGT is one year's realised CGT, before losses carried and exemption.
+type YearCGT struct {
+	Year       int          `json:"year"`
+	Disposals  int          `json:"disposals"`
+	Gains      money.Amount `json:"gains"`
+	Losses     money.Amount `json:"losses"`     // allowable
+	Restricted money.Amount `json:"restricted"` // 4-week rule, not allowable
 }
 
 // Holding is an asset still held, with its lots oldest first.
@@ -134,7 +146,7 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 	// Empty slices, never nil, so JSON output always has [] (stable schema for agents).
 	res := &Result{Jurisdiction: "IE", Year: year, Notice: Notice, Rules: rules.All(),
 		Figures: []Figure{}, Tasks: []Task{}, Flags: []Flag{}, Disposals: []Disposal{},
-		FundDisposals: []FundDisposal{}, DeemedDisposals: []DeemedDisposal{}, Holdings: []Holding{}, LossesCarried: eur(0)}
+		FundDisposals: []FundDisposal{}, DeemedDisposals: []DeemedDisposal{}, Holdings: []Holding{}, LossesCarried: eur(0), YearTotals: []YearCGT{}}
 	dl := deadlines(year)
 
 	var (
@@ -746,6 +758,23 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 	}
 
 	res.LossesCarried = eur(carried)
+	allYears := make([]int, 0, len(byYear))
+	for y := range byYear {
+		allYears = append(allYears, y)
+	}
+	sort.Ints(allYears)
+	for _, y := range allYears {
+		yt := YearCGT{Year: y, Disposals: len(byYear[y]), Gains: eur(0), Losses: eur(0), Restricted: eur(0)}
+		for _, d := range byYear[y] {
+			if d.Gain.Minor > 0 {
+				yt.Gains.Minor += d.Gain.Minor
+			} else {
+				yt.Losses.Minor += -d.Gain.Minor - d.RestrictedLoss.Minor
+				yt.Restricted.Minor += d.RestrictedLoss.Minor
+			}
+		}
+		res.YearTotals = append(res.YearTotals, yt)
+	}
 	disposals := byYear[year]
 	if len(disposals) == 0 {
 		return nil

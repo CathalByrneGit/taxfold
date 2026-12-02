@@ -33,7 +33,10 @@ by when. It runs on your own computer. Ireland is the first country supported.
    to your calendar app as an `.ics` file. `taxfold plan` (the Plan page)
    shows how much more gain is tax-free this year, when tax on a sale would be
    due, where the 4-week rule bites, and for each holding the break-even price
-   and the price up to which selling it all stays tax-free.
+   and the price up to which selling it all stays tax-free (with a value and
+   the gain if sold when you enter a price). `taxfold summary` (Year by year)
+   sets every year side by side: interest, dividends, fees and realised gains,
+   per institution.
 
 It never files anything with Revenue and never logs in to ROS or myAccount.
 

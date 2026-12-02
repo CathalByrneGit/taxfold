@@ -55,6 +55,12 @@ type PlanHolding struct {
 	// Recent lists lots bought in the last 4 weeks: for shares, a sale now
 	// is matched with these first, latest first (s581).
 	Recent []ie.HoldingLot `json:"recent"`
+	// With a price the person entered covering today (Values page): the
+	// holding's value at that price and the gain or loss if sold.
+	PriceID    string        `json:"price_id,omitempty"`
+	Price      string        `json:"price,omitempty"`
+	Value      *money.Amount `json:"value,omitempty"`
+	Unrealised *money.Amount `json:"unrealised,omitempty"`
 }
 
 // Plan works out the year's planning view.
@@ -114,8 +120,17 @@ func (a *App) Plan(year int) (*Plan, error) {
 		t, _ := time.Parse(model.DateLayout, date)
 		return t.AddDate(0, 0, window).Format(model.DateLayout)
 	}
+	prices := a.activePrices()
 	for _, h := range res.Holdings {
 		ph := PlanHolding{Holding: h, Recent: []ie.HoldingLot{}}
+		for _, pr := range prices {
+			if pr.Asset == h.Asset && pr.From <= today && today <= pr.To {
+				if v, err := money.Times(h.Qty, model.QtyScale, pr.EUR, "EUR"); err == nil {
+					u := money.New(v.Minor-h.Cost.Minor, "EUR")
+					ph.PriceID, ph.Price, ph.Value, ph.Unrealised = pr.ID, pr.EUR, &v, &u
+				}
+			}
+		}
 		ph.BreakEven = perUnit(h.Cost.Minor, h.Qty)
 		ph.TaxFreeUpTo = perUnit(h.Cost.Minor+p.TaxFree.Minor, h.Qty)
 		for _, l := range h.Lots {

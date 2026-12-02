@@ -437,3 +437,16 @@ func TestPlanPage(t *testing.T) {
 		}
 	}
 }
+
+func TestSummaryPage(t *testing.T) {
+	s, h := setup(t)
+	if _, err := s.a.Import("c.csv", []byte("date,description,amount,currency\n2026-03-31,Interest payment,12.50,EUR\n2025-03-31,Interest payment,10.00,EUR\n"), ""); err != nil {
+		t.Fatal(err)
+	}
+	body := do(h, authed(s, httptest.NewRequest("GET", "/summary", nil))).Body.String()
+	for _, want := range []string{"Year by year", "EUR 12.50", "EUR 10.00", "2026 by institution", "About fees"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("summary page lacks %q", want)
+		}
+	}
+}

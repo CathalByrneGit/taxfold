@@ -146,11 +146,14 @@ it is also an MCP tool.
    month gaps and one-sided transfers. Still to do: running-balance gaps, which
    need `Record.Balance` kept at import (model, profiles and a schema migration).
 3. Deadlines calendar, including future 8-year deemed disposals; `.ics` export (**done**).
-4. Year over year: interest, dividends, gains and fees per institution;
-   effective interest rate per account and the DIRT it costs.
-5. Unrealised position: cost basis and holding period per asset, with values
-   the person types in until prices and FX exist.
-6. Fees report: broker fees, FX spread, fund fees (some allowable for CGT).
+4. Year over year (**done** 2026-12-02, `taxfold summary`, Year by year page,
+   MCP `get_summary`): interest, dividends, fund distributions, fees and
+   realised gains per year and institution. Still to do: effective interest
+   rate per account (needs balances).
+5. Unrealised position (**done** on the Plan page): cost, holding period,
+   break-even, and value and gain if sold at a price the person entered.
+6. Fees report (**done** as part of the summary): fee payments less refunds.
+   Commissions sit inside trade totals; FX spreads are not in exports.
 7. Preliminary tax estimate (with Form 11 scope).
 
 ### Order of work
