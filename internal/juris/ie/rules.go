@@ -179,6 +179,10 @@ func deadlines(year int) map[string]Deadline {
 	}
 }
 
+// DeadlineFor returns one of a year's statutory deadlines by key
+// ("cgt.pay.initial", "cgt.pay.later", "cgt.return", "form11.payfile").
+func DeadlineFor(year int, key string) Deadline { return deadlines(year)[key] }
+
 // TreatyCountries lists the country codes with a dividend treaty rate, sorted.
 func TreatyCountries() []string {
 	var cs []string

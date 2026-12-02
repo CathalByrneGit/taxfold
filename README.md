@@ -19,7 +19,8 @@ by when. It runs on your own computer. Ireland is the first country supported.
    first out, the €1,270 exemption, losses carried forward, both payment periods),
    and funds and ETFs under exit tax (38% for 2026, 35% from 2027, or your own
    rate in settings), with distributions, no loss relief and 8-year deemed
-   disposal reminders.
+   disposal reminders. USC and PRSI on dividends and interest are estimated
+   for 2026 (enter your gross pay in settings for USC).
 4. **Report** a checklist with deadlines, the figures for each form, and a list
    of anything that needs your decision. `explain` traces any figure back to the
    exact rows and the sourced rule behind it.
@@ -29,7 +30,10 @@ by when. It runs on your own computer. Ireland is the first country supported.
    not checked.
 6. **Plan** with a deadlines calendar: every filing and payment date, plus the
    8-year deemed disposal of fund units you still hold, years ahead. Export it
-   to your calendar app as an `.ics` file.
+   to your calendar app as an `.ics` file. `taxfold plan` (the Plan page)
+   shows how much more gain is tax-free this year, when tax on a sale would be
+   due, where the 4-week rule bites, and for each holding the break-even price
+   and the price up to which selling it all stays tax-free.
 
 It never files anything with Revenue and never logs in to ROS or myAccount.
 

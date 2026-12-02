@@ -60,7 +60,7 @@ func New(a *app.App) (*Server, error) {
 		"contains": strings.Contains,
 	}
 	s := &Server{a: a, token: hex.EncodeToString(b), tmpl: map[string]*template.Template{}}
-	for _, page := range []string{"dashboard", "records", "review", "import", "settings", "explain", "deadlines", "checks", "formats", "values"} {
+	for _, page := range []string{"dashboard", "records", "review", "import", "settings", "explain", "deadlines", "checks", "formats", "values", "plan"} {
 		files := []string{"templates/layout.html", "templates/inspector.html", "templates/" + page + ".html"}
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templatesFS, files...)
 		if err != nil {
@@ -110,6 +110,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /settings", s.settingsPost)
 	mux.HandleFunc("POST /settings/model", s.settingsModelPost)
 	mux.HandleFunc("POST /settings/fx", s.settingsFXPost)
+	mux.HandleFunc("GET /plan", s.plan)
 	mux.HandleFunc("GET /values", s.values)
 	mux.HandleFunc("POST /values/price", s.valuesPrice)
 	mux.HandleFunc("POST /values/reorg", s.valuesReorg)
@@ -682,6 +683,16 @@ func (s *Server) settingsFXPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/settings?msg=Exchange+rates+updated#fx", http.StatusSeeOther)
+}
+
+func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
+	y := s.year(r)
+	p, err := s.a.Plan(y)
+	pg := page{Title: fmt.Sprintf("Plan %d", y), Year: y, Data: p}
+	if err != nil {
+		pg.Error = err.Error()
+	}
+	s.render(w, r, "plan", pg)
 }
 
 func (s *Server) values(w http.ResponseWriter, r *http.Request) {

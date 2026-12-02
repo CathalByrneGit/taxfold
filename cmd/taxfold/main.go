@@ -61,6 +61,8 @@ Commands:
   settings              show or change facts taxfold cannot read from files
   report                checklist, figures and deadlines for a tax year
   explain FIGURE-ID     show the records and rules behind a figure
+  plan                  what you can still do this year: tax-free room for gains,
+                        when tax on a sale is due, the 4-week rule, your holdings
   check                 look for missing statements and one-sided transfers
   deadlines [--ics]     every filing, payment and deemed-disposal date;
                         --ics writes a calendar file to stdout
@@ -268,6 +270,8 @@ func run(args []string, out io.Writer) error {
 			return report.JSON(out, res)
 		}
 		return report.Markdown(out, res)
+	case "plan":
+		return cmdPlan(out, a, c)
 	case "explain":
 		if len(pos) != 1 {
 			return errors.New("usage: taxfold explain FIGURE-ID [--year Y]")
@@ -779,6 +783,48 @@ func cmdExtract(out io.Writer, a *app.App, c common, pos []string, send bool, ou
 	} else {
 		fmt.Fprintln(out, "Use --out ROWS.csv to keep the rows, then import that file.")
 	}
+	return nil
+}
+
+func cmdPlan(out io.Writer, a *app.App, c common) error {
+	p, err := a.Plan(c.year)
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, p)
+	}
+	fmt.Fprintf(out, "Tax year %d, as of %s\n\n", p.Year, p.AsOf)
+	fmt.Fprintf(out, "Gains %s, losses %s, carried in %s: net %s.\n", p.Gains, p.Losses, p.LossesCarried, p.Net)
+	fmt.Fprintf(out, "Tax-free room for further gains this year: %s\n  %s\n\n", p.TaxFree, p.TaxFreeNote)
+	for _, pay := range p.Payments {
+		state := ""
+		if pay.Past {
+			state = " (closed)"
+		}
+		fmt.Fprintf(out, "%s: CGT due %s%s\n", pay.Window, pay.Due, state)
+	}
+	if len(p.Holdings) > 0 {
+		fmt.Fprintln(out, "\nHoldings (taxfold has no prices; compare these with the market):")
+		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "ASSET\tQUANTITY\tCOST\tBREAK-EVEN\tTAX-FREE UP TO\tSINCE")
+		for _, h := range p.Holdings {
+			since := ""
+			if len(h.Lots) > 0 {
+				since = h.Lots[0].Date
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", h.Asset, report.Qty(h.Qty), h.Cost, h.BreakEven, h.TaxFreeUpTo, since)
+		}
+		tw.Flush()
+		fmt.Fprintln(out, "Break-even and tax-free prices are per unit, in euro, for selling the whole holding.")
+	}
+	for _, w := range p.Warnings {
+		fmt.Fprintf(out, "\n! %s", w)
+	}
+	if len(p.Warnings) > 0 {
+		fmt.Fprintln(out)
+	}
+	fmt.Fprintf(out, "\n%s\n", p.Notice)
 	return nil
 }
 

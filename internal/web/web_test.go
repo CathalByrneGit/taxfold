@@ -423,3 +423,17 @@ func TestValuesPage(t *testing.T) {
 		t.Fatalf("rewards setting: %d %q", w.Code, s.a.S.Settings().RewardsIncome)
 	}
 }
+
+func TestPlanPage(t *testing.T) {
+	s, h := setup(t)
+	csv := "date,asset,side,quantity,total_eur\n2026-01-05,KEEP,buy,4,400.00\n2026-02-05,GAIN,buy,1,100.00\n2026-06-05,GAIN,sell,1,350.00\n"
+	if _, err := s.a.Import("t.csv", []byte(csv), ""); err != nil {
+		t.Fatal(err)
+	}
+	body := do(h, authed(s, httptest.NewRequest("GET", "/plan?year=2026", nil))).Body.String()
+	for _, want := range []string{"EUR 1020.00</strong> of further gains would be tax-free", "When tax on a sale is due", "KEEP", "€100.00", "€355.00"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("plan page lacks %q", want)
+		}
+	}
+}

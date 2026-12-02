@@ -138,8 +138,10 @@ at import; descriptions, amounts and dates are not. The docs must say so plainly
 Each one is an `internal/app` function with a CLI command and a web page, so
 it is also an MCP tool.
 
-1. Tax planning: unused CGT exemption and which sales would use it; selling by
-   30 November vs in December (payment date); when the 4-week rule bites.
+1. Tax planning (**done** 2026-12-02, `taxfold plan`, Plan page, MCP
+   `get_plan`): tax-free room from the exemption and losses, payment dates
+   by sale window, 4-week warnings, break-even and tax-free prices per
+   holding. Still to do: holdings as of a past year's end (it shows now).
 2. Completeness checks (**done**, except balances): late starts, early stops,
    month gaps and one-sided transfers. Still to do: running-balance gaps, which
    need `Record.Balance` kept at import (model, profiles and a schema migration).

@@ -293,6 +293,26 @@ func (s *Server) toolList() []tool {
 			},
 		},
 		{
+			Name:  "get_plan",
+			Title: "Tax planning",
+			Description: "What the person could still do in a tax year: tax_free (further gains the CGT exemption and losses still cover), when CGT on a sale is due, " +
+				"holdings with break-even and tax-free-up-to prices per unit (taxfold has no market prices), and 4-week rule warnings. Suggestions, not advice; the person decides.",
+			Input:    object(map[string]any{"year": yearProp}),
+			ReadOnly: true, Idempotent: true,
+			run: func(args json.RawMessage) (any, error) {
+				var in struct {
+					Year int `json:"year"`
+				}
+				if err := decode(args, &in); err != nil {
+					return nil, err
+				}
+				if in.Year == 0 {
+					in.Year = s.a.Years()[0]
+				}
+				return s.a.Plan(in.Year)
+			},
+		},
+		{
 			Name:  "list_values",
 			Title: "Values the person entered",
 			Description: "Values no file holds that the person typed in: coin prices (valuing crypto rewards) and the market values that settle a merger or spin-off. " +

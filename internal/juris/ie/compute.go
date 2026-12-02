@@ -71,6 +71,29 @@ type Result struct {
 	FundDisposals   []FundDisposal   `json:"fund_disposals"`
 	DeemedDisposals []DeemedDisposal `json:"deemed_disposals"`
 	Rules           []Value          `json:"rules"`
+	// Holdings are shares and crypto still held after every trade imported
+	// (not funds), with their remaining cost: what a sale would be matched to.
+	Holdings []Holding `json:"holdings"`
+	// LossesCarried is the net loss carried into this year from earlier
+	// years, set even when the year has no disposals.
+	LossesCarried money.Amount `json:"losses_carried"`
+}
+
+// Holding is an asset still held, with its lots oldest first.
+type Holding struct {
+	Asset string           `json:"asset"`
+	Class model.AssetClass `json:"class,omitempty"`
+	Qty   int64            `json:"qty"`
+	Cost  money.Amount     `json:"cost"`
+	Lots  []HoldingLot     `json:"lots"`
+}
+
+// HoldingLot is what is left of one acquisition.
+type HoldingLot struct {
+	TradeID string       `json:"trade_id"`
+	Date    string       `json:"date"`
+	Qty     int64        `json:"qty"`
+	Cost    money.Amount `json:"cost"`
 }
 
 // Figure finds a figure by ID.
@@ -111,7 +134,7 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 	// Empty slices, never nil, so JSON output always has [] (stable schema for agents).
 	res := &Result{Jurisdiction: "IE", Year: year, Notice: Notice, Rules: rules.All(),
 		Figures: []Figure{}, Tasks: []Task{}, Flags: []Flag{}, Disposals: []Disposal{},
-		FundDisposals: []FundDisposal{}, DeemedDisposals: []DeemedDisposal{}}
+		FundDisposals: []FundDisposal{}, DeemedDisposals: []DeemedDisposal{}, Holdings: []Holding{}, LossesCarried: eur(0)}
 	dl := deadlines(year)
 
 	var (
@@ -674,6 +697,32 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 
 	rewardFlag(res, year, rewards, decision)
 
+	classOf := map[string]model.AssetClass{}
+	for _, t := range trades {
+		if t.Side == model.Buy || t.Side == model.Reward || t.Side == model.Rename {
+			classOf[t.Asset] = t.Class
+		}
+	}
+	assets := make([]string, 0, len(pools))
+	for a := range pools {
+		assets = append(assets, a)
+	}
+	sort.Strings(assets)
+	for _, a := range assets {
+		h := Holding{Asset: a, Class: classOf[a], Cost: eur(0), Lots: []HoldingLot{}}
+		for _, l := range pools[a] {
+			if l.qty <= 0 {
+				continue
+			}
+			h.Qty += l.qty
+			h.Cost.Minor += l.cost
+			h.Lots = append(h.Lots, HoldingLot{TradeID: l.id, Date: l.date, Qty: l.qty, Cost: eur(l.cost)})
+		}
+		if h.Qty > 0 {
+			res.Holdings = append(res.Holdings, h)
+		}
+	}
+
 	// Carry net losses forward from earlier years. The exemption is not carried.
 	var carried int64
 	var years []int
@@ -696,6 +745,7 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		}
 	}
 
+	res.LossesCarried = eur(carried)
 	disposals := byYear[year]
 	if len(disposals) == 0 {
 		return nil
