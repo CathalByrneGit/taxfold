@@ -8,7 +8,7 @@ by when. It runs on your own computer. Ireland is the first country supported.
 ## What it does
 
 1. **Import** bank and investment statements: Revolut (current account,
-   stocks and crypto), bunq, Raisin, AIB, Bank of Ireland (CSV or PDF statement), PTSB, or
+   stocks and crypto), DEGIRO, bunq, Raisin, AIB, Bank of Ireland (CSV or PDF statement), PTSB, or
    the generic cash and trades templates, as CSV or Excel (.xlsx). For any
    other bank, describe its export once in a small JSON *mapping*, test it on a
    real file and save it (see [docs/formats.md](docs/formats.md)).

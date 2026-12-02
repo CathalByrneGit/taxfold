@@ -32,6 +32,8 @@ type rowOut struct {
 	// moved between a broker's companies). The row is skipped; Post hooks
 	// may compare it with the holding the file's trades give.
 	Checkpoint *checkpoint
+	// Position is a holding listed by a snapshot export (no trade).
+	Position *Position
 }
 
 // checkpoint is a holding stated by an export: Qty of Asset at the moment

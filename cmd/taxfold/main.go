@@ -467,6 +467,11 @@ func cmdImport(out io.Writer, a *app.App, c common, files []string, profile stri
 		for _, w := range r.Warnings {
 			fmt.Fprintf(out, "  warning: %s\n", w)
 		}
+		if len(r.Positions) > 0 {
+			for _, w := range a.ComparePositions(r.Positions) {
+				fmt.Fprintf(out, "  %s\n", w)
+			}
+		}
 	}
 	if c.json {
 		return writeJSON(out, results)

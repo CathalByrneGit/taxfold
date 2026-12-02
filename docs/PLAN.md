@@ -92,10 +92,10 @@ Open items first, then what is done (for the record).
    balances within and between statements; Year by year shows average
    balance and effective interest rate per account.
 4. **Verify bank profiles** against real exports (shape only) and flip
-   `Verified`: AIB, PTSB, bunq, Raisin, Revolut current account.
-5. **ETFs from ISINs**: recognise funds automatically (exit tax, not CGT) from
-   an ISIN, e.g. the Revolut trading PDF's portfolio table. Only matters once
-   ETFs are held.
+   `Verified`: AIB, PTSB, bunq, Raisin, Revolut current account, DEGIRO
+   transactions and account statement (the portfolio export is verified).
+5. **ETFs from ISINs**: done for DEGIRO (UCITS in the name, or an IE/LU ISIN
+   from a fund provider). Still to do: other brokers' exports with ISINs.
 6. **More dividend treaties** beyond the US (UK, Germany, ...) as needed.
 7. **Form 11 scope**: rental income, self-employment, preliminary tax, the 3%
    USC surcharge on non-PAYE income over €100,000, medical-card USC, Class S PRSI.

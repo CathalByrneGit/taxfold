@@ -9,6 +9,9 @@ taxfold detects the format from a CSV's header row. Force one with
 | `boi-pdf` | Bank of Ireland | verified (shape, 2026-12-02) | PDF statement with Date, Transaction details, Payments - out, Payments - in, Balance |
 | `revolut-trading` | Revolut (stocks) | verified (shape, 2026-12-02) | Date, Ticker, Type, Quantity, Price per share, Total Amount, Currency, FX Rate |
 | `revolut-crypto` | Revolut (crypto) | verified (shape, 2026-12-02) | Symbol, Type, Quantity, Price, Value, Fees, Date |
+| `degiro-portfolio` | DEGIRO | verified (shape, 2026-12-02) | Product, Symbol/ISIN, Amount, Closing, Local value, Value in EUR |
+| `degiro-transactions` | DEGIRO | unverified | Date, Time, Product, ISIN, Quantity, Price, Local value, Order ID |
+| `degiro-account` | DEGIRO | unverified | Date, Time, Value date, Product, ISIN, Description, Change, Balance |
 | `bunq` | bunq | unverified | Date, Interest Date, Amount, Account, Counterparty, Name, Description |
 | `raisin` | Raisin | unverified | Booking date, Transaction type, Amount, Currency, Partner bank |
 | `aib` | AIB | unverified | Posted Account, Posted Transactions Date, Description1, Debit Amount, Credit Amount |
@@ -66,6 +69,27 @@ exchange rate for each row.
   "POSITION CLOSURE" (a delisted share closed out for cash) is a sale of the
   whole holding on that day. Dividend tax corrections are imported with the
   dividends, so a correction and its reversal cancel.
+
+## DEGIRO
+
+Export from DEGIRO's website as CSV (English):
+
+- **Transactions** (Inbox > Transactions, the widest date range): every buy
+  and sell. The euro total includes DEGIRO's fees, so they count as costs.
+  Products are identified by ISIN. UCITS funds and ETFs (UCITS in the name, or
+  an Irish or Luxembourg ISIN from a fund provider such as iShares or
+  Vanguard) are taxed under exit tax, with the 8-year deemed disposal, not CGT.
+- **Account statement** (Inbox > Account statement): dividends, dividend tax,
+  interest, fees, deposits and withdrawals. Each dividend's "Dividend Tax" row
+  becomes the tax withheld on it, credited up to the treaty rate. Trade legs
+  are skipped (the Transactions export has the trades), as are currency
+  conversions between your DEGIRO cash balances.
+- **Portfolio**: a snapshot of what you hold, with no dates or costs. It
+  changes no figures. taxfold lists the positions, marks the funds, and
+  compares the quantities with the holdings from your imported trades.
+
+DEGIRO writes each money value as a pair of columns (the amount and its
+currency); taxfold reads the pair either way round.
 
 ## Revolut crypto
 

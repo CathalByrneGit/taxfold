@@ -262,6 +262,57 @@ func (a *App) ImportOne(name string, raw []byte, profile string) ImportResult {
 		if !o.Result.Verified {
 			r.Message += " (unverified format: check the rows)"
 		}
+		if len(o.Result.Positions) > 0 {
+			r.Message = fmt.Sprintf("%s, a snapshot of %d positions", o.Result.Profile, len(o.Result.Positions))
+			r.Warnings = append(r.Warnings, a.ComparePositions(o.Result.Positions)...)
+		}
 	}
 	return r
+}
+
+// ComparePositions checks a broker's snapshot of positions against the
+// holdings taxfold has from the trades imported (by ISIN, or asset name).
+func (a *App) ComparePositions(ps []ingest.Position) []string {
+	res, err := a.Report(a.Years()[0])
+	if err != nil {
+		return []string{"positions not compared: " + err.Error()}
+	}
+	held := map[string]int64{}
+	for _, h := range res.Holdings {
+		held[h.Asset] += h.Qty
+	}
+	for _, t := range a.S.Trades() { // funds are matched separately; count them from their trades
+		if t.IsFund() {
+			switch t.Side {
+			case model.Buy:
+				held[t.Asset] += t.Qty
+			case model.Sell:
+				held[t.Asset] -= t.Qty
+			}
+		}
+	}
+	var missing, differ []string
+	matched := 0
+	for _, p := range ps {
+		q, ok := held[p.Asset]
+		switch {
+		case !ok || q == 0:
+			missing = append(missing, fmt.Sprintf("%s (%s)", strings.TrimRight(p.Name, ". "), p.Asset))
+		case q != p.Qty:
+			differ = append(differ, fmt.Sprintf("%s: taxfold has %s, the snapshot %s", p.Asset, qtyText(q), qtyText(p.Qty)))
+		default:
+			matched++
+		}
+	}
+	var out []string
+	if len(missing) > 0 {
+		out = append(out, fmt.Sprintf("%d position(s) have no purchases in taxfold, so their cost is unknown: %s. Import the broker's transactions for them", len(missing), strings.Join(missing, "; ")))
+	}
+	if len(differ) > 0 {
+		out = append(out, "quantities differ (a trade or corporate action may be missing): "+strings.Join(differ, "; "))
+	}
+	if matched > 0 {
+		out = append(out, fmt.Sprintf("%d position(s) match the holdings taxfold has", matched))
+	}
+	return out
 }

@@ -30,6 +30,9 @@ type Result struct {
 	Trades      []model.Trade  `json:"trades"`
 	Skipped     int            `json:"skipped"`
 	Warnings    []string       `json:"warnings"`
+	// Positions are holdings a snapshot export lists (e.g. DEGIRO's
+	// portfolio); they change no figures.
+	Positions []Position `json:"positions,omitempty"`
 
 	checkpoints []checkpoint
 }
@@ -150,6 +153,9 @@ func parse(data []byte, header []string, rows [][]string, p *Profile, errs *[]Ro
 			}
 			warnRows[out.Warning] = append(warnRows[out.Warning], rowNo)
 		}
+		if p := out.Position; p != nil {
+			res.Positions = append(res.Positions, *p)
+		}
 		if c := out.Checkpoint; c != nil {
 			c.Row = rowNo
 			res.checkpoints = append(res.checkpoints, *c)
@@ -161,7 +167,9 @@ func parse(data []byte, header []string, rows [][]string, p *Profile, errs *[]Ro
 		}
 		d := out.Record
 		if d == nil {
-			res.Skipped++
+			if out.Position == nil {
+				res.Skipped++
+			}
 			continue
 		}
 		rec := model.Record{

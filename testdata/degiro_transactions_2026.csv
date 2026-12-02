@@ -1,0 +1,4 @@
+Date,Time,Product,ISIN,Reference exchange,Venue,Quantity,Price,,Local value,,Value,,Exchange rate,Transaction and/or third party fees,,Total,,Order ID
+10-02-2026,14:31,EXAMPLE CORP,US00SYNTH001,NDQ,XNAS,6,20.00,USD,-120.00,USD,-110.00,EUR,1.0909,-1.00,EUR,-111.00,EUR,synthetic-order-1
+15-03-2026,09:05,ISHARES EXAMPLE WORLD UCITS ETF,IE00SYNTH020,EAM,XAMS,3,95.00,EUR,-285.00,EUR,-285.00,EUR,,-2.00,EUR,-287.00,EUR,synthetic-order-2
+02-11-2026,16:00,EXAMPLE CORP,US00SYNTH001,NDQ,XNAS,-2,26.00,USD,52.00,USD,48.00,EUR,1.0833,-1.00,EUR,47.00,EUR,synthetic-order-3
