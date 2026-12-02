@@ -105,12 +105,67 @@ func revolutCryptoRow(r row) (rowOut, error) {
 	return rowOut{Warning: fmt.Sprintf("%q rows are not recognised; skipped. Tell us what they are so taxfold can read them", r.get("type"))}, nil
 }
 
+// pairMigrations turns a sale of one coin and a purchase of another at the
+// same moment and in exactly the same quantity (how Revolut shows a token
+// migration such as MATIC to POL) into one rename: the holding continues
+// with its cost (a reorganisation, TCA 1997 s584), so no gain or loss is
+// claimed on a swap that may not be a disposal (AGENTS.md #7).
+func pairMigrations(res *Result) []string {
+	type pair struct{ sell, buy []int }
+	groups := map[string]*pair{}
+	var order []string
+	for i, t := range res.Trades {
+		if t.Side != model.Sell && t.Side != model.Buy {
+			continue
+		}
+		k := keyPart(t.Key, 1) + "|" + keyPart(t.Key, 4)
+		if groups[k] == nil {
+			groups[k] = &pair{}
+			order = append(order, k)
+		}
+		if t.Side == model.Sell {
+			groups[k].sell = append(groups[k].sell, i)
+		} else {
+			groups[k].buy = append(groups[k].buy, i)
+		}
+	}
+	drop := map[int]bool{}
+	var warnings []string
+	for _, k := range order {
+		g := groups[k]
+		if len(g.sell) != 1 || len(g.buy) != 1 {
+			continue
+		}
+		s, b := res.Trades[g.sell[0]], &res.Trades[g.buy[0]]
+		if s.Asset == b.Asset {
+			continue
+		}
+		warnings = append(warnings, fmt.Sprintf("%s to %s on %s: a sale and a purchase of the same quantity at the same moment, which is how Revolut shows a token migration. "+
+			"taxfold treats it as a rename: the %s holding continues as %s with its original cost, and no gain or loss is counted until you sell. "+
+			"If it was a real sale, import the rows with the trades template instead", s.Asset, b.Asset, b.Date, s.Asset, b.Asset))
+		b.Side, b.From, b.Qty, b.Total = model.Rename, s.Asset, 0, money.New(0, "EUR")
+		drop[g.sell[0]] = true
+	}
+	if len(drop) > 0 {
+		kept := res.Trades[:0]
+		for i, t := range res.Trades {
+			if !drop[i] {
+				kept = append(kept, t)
+			}
+		}
+		res.Trades = kept
+		res.Skipped += len(drop)
+	}
+	return warnings
+}
+
 func init() {
 	register(&Profile{
 		Name: "revolut-crypto", Institution: "Revolut", Verified: true,
 		Headers: []string{"symbol", "type", "quantity", "price", "value", "fees", "date"},
 		Notes: "Revolut crypto account statement (CSV). Buys and sells become crypto trades with fees included; rewards are acquisitions " +
 			"flagged for you (no value in the export); staking is skipped; coins sent or received are flagged.",
-		Row: revolutCryptoRow,
+		Row:  revolutCryptoRow,
+		Post: pairMigrations,
 	})
 }

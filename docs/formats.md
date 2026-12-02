@@ -87,8 +87,13 @@ as stocks.
   gain or loss, as for a move to your own wallet, and is flagged: paying
   someone in crypto is a disposal, so enter that as a sale. **Receive** is
   flagged and not added, because it is often your own coins coming back.
-- **Token migrations** (such as MATIC to POL) have no row: add a `rename` row
-  with the trades template (see below).
+- **Token migrations.** Revolut shows a migration (such as MATIC to POL) as a
+  sale of the old coin and a purchase of the new one at the same moment, in
+  exactly the same quantity. taxfold treats that pair as a `rename`: the
+  holding keeps its original cost, and no gain or loss is counted until you
+  sell. A swap may not be a disposal, so taxfold does not claim a loss on it.
+  For a migration with no rows, add a `rename` row with the trades template
+  (see below).
 
 The annual "Costs and Charges Report" PDF is a regulatory summary with no
 transactions; taxfold does not need it.
