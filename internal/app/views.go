@@ -11,8 +11,8 @@ import (
 	"github.com/CathalByrneGit/taxfold/internal/store"
 )
 
-// This file holds what the web pages (classic and the Svelte app's JSON
-// API) show and save, so handlers stay thin (AGENTS.md #10).
+// This file holds what the web app's pages show and save (served by the
+// JSON API), so handlers stay thin (AGENTS.md #10).
 
 // SettingsView is everything the Settings page shows.
 type SettingsView struct {

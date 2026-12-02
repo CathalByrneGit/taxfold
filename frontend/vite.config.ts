@@ -18,6 +18,6 @@ export default defineConfig({
     port: 5173,
     // `taxfold serve` on its default address; open the printed token link
     // once so the dev server's requests carry the session cookie.
-    proxy: { "/api": "http://127.0.0.1:8765", "/classic": "http://127.0.0.1:8765" },
+    proxy: { "/api": "http://127.0.0.1:8765" },
   },
 });

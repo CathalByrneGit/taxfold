@@ -123,7 +123,7 @@ from an environment variable you name; taxfold never stores it.
 
 ## Status
 
-![taxfold checklist with the figure inspector open](docs/screenshots/checklist.png)
+![taxfold checklist with the figure inspector open](docs/screenshots/app-checklist.png)
 
 Early. Bank formats are unverified against real exports (see
 [docs/formats.md](docs/formats.md)). Scope is a PAYE employee with savings and

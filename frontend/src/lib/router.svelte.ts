@@ -36,8 +36,8 @@ export function initRouter(): () => void {
     const a = (e.target as Element | null)?.closest("a");
     if (!a || a.target || a.hasAttribute("download")) return;
     const u = new URL(a.href, location.href);
-    // The classic pages and the API are served by Go: let the browser load them.
-    if (u.origin !== location.origin || u.pathname.startsWith("/api/") || u.pathname.startsWith("/classic")) return;
+    // API paths (e.g. the .ics download) are served by Go: let the browser load them.
+    if (u.origin !== location.origin || u.pathname.startsWith("/api/")) return;
     e.preventDefault();
     navigate(u.pathname + u.search);
   };

@@ -109,7 +109,6 @@
             onchange={(v: string) => setParam("year", v)}
           />
         {/if}
-        <a class="small muted" href={"/classic/" + q}>Classic pages</a>
       {/snippet}
     </TopBar>
     <main class="workspace">

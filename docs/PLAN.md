@@ -217,10 +217,7 @@ type Jurisdiction interface {
 
 ## Later options
 
-- Svelte + kit-ui web app (started 2026-12-02, staged): the app shell,
-  Checklist (with figure detail), Plan and Year by year are ported and read
-  `/api/meta`, `/api/report`, `/api/explain`, `/api/plan` and `/api/summary`.
-  Still classic (under `/classic/`): Records, Review, Deadlines, Checks,
-  Import, Settings, Values, Formats. They need write endpoints (queue a kind,
-  apply the queue, import, settings, values) before they move; then the
-  classic pages and their templates are removed.
+- Svelte + kit-ui web app: done 2026-12-02. All eleven pages are Svelte views
+  over the JSON API; the html/template pages are removed. Later: a command
+  palette (kit-ui CommandPalette), keyboard shortcuts for review, and
+  Playwright end-to-end tests in `make check` (as Kishtin's e2e/).

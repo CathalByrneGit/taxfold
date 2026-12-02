@@ -98,7 +98,7 @@ internal/classify/    Keyword rules that suggest a Kind for each record.
 internal/checks/      Completeness checks (coverage, month gaps, one-sided transfers). Data checks, not tax rules.
 internal/juris/ie/    Ireland: rules by tax year, CGT, DIRT, dividends, checklist.
 internal/report/      Markdown and JSON rendering of a computed result.
-internal/web/         Local web app (net/http + embedded html/template).
+internal/web/         Local web app: the JSON API (api.go) and serving the embedded Svelte app.
 internal/mcp/         `taxfold mcp`: MCP server (JSON-RPC over stdio) for AI agents.
 internal/llm/         Opt-in model client (Ollama, OpenAI-compatible); enforces #8 before any request.
 internal/assist/      Builds the redacted prompt for a model; no calls, no tax logic.
@@ -157,28 +157,27 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
     (`internal/app`). No business logic in handlers, templates or Svelte
     components. Every new feature gets a CLI command and a web route
     alongside its UI, both calling the same `internal/app` function.
-    - The app is moving to Svelte + kit-ui in stages (user, 2026-12-02). The
-      Svelte app is served at `/` and reads the JSON API under `/api/`
-      (`writeAPI`: JSON, errors as `{"error": ...}`). Pages not yet ported
-      stay as the classic html/template pages under `/classic/`, which work
-      without JavaScript; the app's sidebar links to them. Port a page by
-      adding its API endpoint and Svelte view, then remove the classic page
-      only when every page is ported. New pages are Svelte.
+    - The web app is Svelte + kit-ui (user, 2026-12-02; the html/template
+      pages were ported in stages and removed once every page had moved). It
+      is served at `/` and reads the JSON API under `/api/` (`writeAPI`:
+      JSON, errors as `{"error": ...}`). A new page is an `internal/app`
+      function, an API route in `internal/web/api.go` with a test in
+      `api_test.go`, and a Svelte view. Writes take JSON
+      (`readJSON`, Content-Type application/json, which a cross-site form
+      cannot send) or multipart uploads; `guard` checks the session cookie,
+      Host and Origin first.
     - Svelte: use kit-ui components (Table with TableSort or `unsorted`,
       Notice, Chip, Card, MetricCard, Button) instead of hand-rolled ones;
       `kit-ui-check` and `svelte-check --fail-on-warnings` run in
       `make check`. Format money only from integer minor units
       (`frontend/src/lib/api.ts`), never as floating-point euros.
-    - Layout follows docbank: left sidebar (`--nav-width` 232px), 56px top bar,
-      workspace, and a right inspector (`--inspector-width`) that shows the
-      selected figure or record. Pages with nothing to inspect use
-      `.workspace.no-inspector`.
-    - Colours and type follow kit-ui's DESIGN.md: cool-grey neutrals, one blue
-      accent, borders not shadows, toned callouts from the 9% / 30% / 72% mix,
-      13px base that grows on touch. Use the CSS variables in `layout.html`;
-      no hex colours elsewhere.
-    - The CSP forbids inline scripts. Classic pages must work without
-      JavaScript; forms there submit with a visible button, never `onchange`.
+    - Layout follows docbank through kit-ui's AppSidebar and TopBar: sidebar,
+      top bar, workspace, and a right detail panel for the selected figure or
+      record.
+    - Colours and type come from kit-ui's tokens (theme.css, DESIGN.md);
+      no hex colours in the app (kit-ui-check enforces it).
+    - The CSP forbids inline scripts (Vite emits none). The app needs
+      JavaScript; the CLI and MCP server are the no-JavaScript surfaces.
     - UI text is plain English for someone doing their own taxes. Buttons say
       what they do ("Queue change", "Apply all").
     - PRs that change a page include a screenshot of the real page with
@@ -240,7 +239,7 @@ to every later storage change:
 | Excel import (added) | `github.com/xuri/excelize/v2` | BSD-3 | hand-rolled zip/xml reader (planned, not built) |
 | MCP (declined) | `github.com/modelcontextprotocol/go-sdk` | MIT | `internal/mcp`, already built and tested: not worth redoing |
 | PDF text (added) | `github.com/ledongthuc/pdf` | BSD-3 | nothing (text PDFs were refused) |
-| Web UI (added, in stages) | Svelte + kit-ui (as docbank/Kishtin) | MIT / Apache-2.0 | html/template pages (kept at /classic until ported) |
+| Web UI (added) | Svelte + kit-ui (as docbank/Kishtin) | MIT / Apache-2.0 | html/template pages (removed 2026-12-02) |
 
 ## Ireland: first jurisdiction
 
