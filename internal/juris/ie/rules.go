@@ -36,6 +36,10 @@ type Rules struct {
 	// Foreign tax up to this rate is creditable against Irish tax on the same
 	// dividend; any excess must be reclaimed from the foreign tax authority.
 	DividendTreatyRate map[string]Value
+	// ShareWindowDays is the "4 weeks" of TCA 1997 s581: shares sold are
+	// matched with shares bought in that many days before, and a loss is
+	// restricted if they are bought back within that many days after.
+	ShareWindowDays Value
 }
 
 // Source URLs. One place, so a moved page is a one-line fix.
@@ -48,6 +52,7 @@ const (
 	srcWhichReturn = "https://revenue.ie/en/additional-incomes/do-you-need-to-submit-a-tax-return/index.aspx"
 	srcPayAndFile  = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-41/41-00-28-20250722152008.pdf"
 	srcDebtsS541   = "https://www.irishstatutebook.ie/1997/en/act/pub/0039/sec0541.html"
+	srcS581        = "https://www.revenue.ie/en/tax-professionals/tdm-wm/income-tax-capital-gains-tax-corporation-tax/part-19/19-04-03.pdf"
 	srcUSTreaty    = "https://www.revenue.ie/en/tax-professionals/documents/double-taxation-treaties/u/usa-1997.pdf"
 	srcForeignTax  = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-34/34-00-01.pdf"
 	srcExitTax2026 = "https://www.mccannfitzgerald.com/knowledge/asset-management-and-investment-funds/budget-2027-a-welcome-step-on-deemed-disposal-but-the-job-isnt-finished2"
@@ -63,6 +68,7 @@ func base(year int) Rules {
 		DWTRate:           Value{"ie.dwt.rate", "Dividend withholding tax on Irish dividends", 2500, "bps", srcDividends},
 		NonPAYENetLimit:   Value{"ie.nonpaye.net", "Net non-PAYE income limit for Form 12", 500000, "EUR cents", srcWhichReturn},
 		NonPAYEGrossLimit: Value{"ie.nonpaye.gross", "Gross non-PAYE income limit for Form 12", 3000000, "EUR cents", srcWhichReturn},
+		ShareWindowDays:   Value{"ie.cgt.s581.window", "Shares bought and sold within 4 weeks: identification and loss restriction (TCA 1997 s581)", 28, "days", srcS581},
 		DividendTreatyRate: map[string]Value{
 			// Ireland-US convention 1997, Article 10(2)(b): 15% on portfolio dividends.
 			"US": {"ie.treaty.us.dividends", "US tax on dividends to Irish residents allowed by the treaty (portfolio holdings), creditable in Ireland", 1500, "bps", srcUSTreaty},
@@ -105,7 +111,7 @@ func Years() []int {
 
 // All lists the year's values for display and `taxfold explain`.
 func (r Rules) All() []Value {
-	vs := []Value{r.CGTRate, r.CGTExemption, r.DIRTRate, r.DWTRate, r.ExitTaxRate, r.NonPAYENetLimit, r.NonPAYEGrossLimit}
+	vs := []Value{r.CGTRate, r.CGTExemption, r.DIRTRate, r.DWTRate, r.ExitTaxRate, r.NonPAYENetLimit, r.NonPAYEGrossLimit, r.ShareWindowDays}
 	for _, c := range TreatyCountries() {
 		vs = append(vs, r.DividendTreatyRate[c])
 	}

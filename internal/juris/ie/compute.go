@@ -49,8 +49,12 @@ type Disposal struct {
 	Proceeds money.Amount `json:"proceeds"`
 	Cost     money.Amount `json:"cost"`
 	Gain     money.Amount `json:"gain"`
-	Lots     []string     `json:"lots"` // buy trade IDs matched, FIFO
+	Lots     []string     `json:"lots"` // buy trade IDs matched (4-week window first, then FIFO)
 	Period   string       `json:"period"`
+	// RestrictedLoss is the part of a loss the 4-week rule (s581(3)) only
+	// allows against a gain on the shares bought back; it is not an
+	// allowable loss for the year or for carrying forward.
+	RestrictedLoss money.Amount `json:"restricted_loss"`
 }
 
 // Result is the full computation for one year.
@@ -355,38 +359,65 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Date < sorted[j].Date })
 
 	type lot struct {
-		id   string
-		qty  int64
-		cost int64 // remaining cost, cents
+		id, date string
+		qty      int64
+		cost     int64 // remaining cost, cents
 	}
 	pools := map[string][]lot{}
 	byYear := map[int][]Disposal{}
+	window := int(rules.ShareWindowDays.Value)
 
 	for _, t := range sorted {
 		if t.Total.Currency != "EUR" {
 			return fmt.Errorf("trade %s: totals must be in EUR", t.ID)
 		}
 		if t.Side == model.Buy {
-			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Qty, t.Total.Minor})
+			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Date, t.Qty, t.Total.Minor})
 			continue
 		}
 		remaining, cost := t.Qty, int64(0)
 		var lots []string
 		pool := pools[t.Asset]
-		for remaining > 0 && len(pool) > 0 {
-			l := &pool[0]
-			take := min(remaining, l.qty)
-			part := l.cost * take / l.qty // proportional cost of the part sold
+		take := func(l *lot) {
+			n := min(remaining, l.qty)
+			part := l.cost * n / l.qty // proportional cost of the part sold
 			cost += part
 			l.cost -= part
-			l.qty -= take
-			remaining -= take
+			l.qty -= n
+			remaining -= n
 			lots = append(lots, l.id)
-			if l.qty == 0 {
-				pool = pool[1:]
+		}
+		windowStart := addDays(t.Date, -window)
+		share := t.Class != model.ClassCrypto
+		// s581(1)-(2): shares sold are first identified with shares of the same
+		// class acquired in the 4 weeks before the sale, latest first; only the
+		// excess is matched first in, first out.
+		for i := len(pool) - 1; i >= 0 && remaining > 0; i-- {
+			if l := &pool[i]; l.qty > 0 && l.date >= windowStart && l.date <= t.Date {
+				if !share {
+					res.Flags = append(res.Flags, Flag{ID: "cgt.4week-crypto." + t.ID,
+						Message: fmt.Sprintf("%s sold on %s was bought within 4 weeks before. Revenue's 4-week identification rule covers shares and may also cover other assets dealt in without identifying them; taxfold matched first in, first out. Check before filing. Source: %s", t.Asset, t.Date, rules.ShareWindowDays.Source),
+						Refs:    []string{t.ID}})
+					break
+				}
+				take(l)
 			}
 		}
-		pools[t.Asset] = pool
+		for i := range pool {
+			if remaining == 0 {
+				break
+			}
+			if pool[i].qty > 0 {
+				take(&pool[i])
+			}
+		}
+		kept := pool[:0]
+		for _, l := range pool {
+			if l.qty > 0 {
+				kept = append(kept, l)
+			}
+		}
+		pools[t.Asset] = kept
 		if remaining > 0 {
 			res.Flags = append(res.Flags, Flag{ID: "cgt.unmatched." + t.ID,
 				Message: fmt.Sprintf("Sold more %s on %s than taxfold has purchases for. Import the missing buys; this sale's cost is understated.", t.Asset, t.Date), Refs: []string{t.ID}})
@@ -396,12 +427,25 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 			period = "later"
 		}
 		d := Disposal{TradeID: t.ID, Date: t.Date, Asset: t.Asset, Qty: t.Qty, Proceeds: t.Total,
-			Cost: eur(cost), Gain: eur(t.Total.Minor - cost), Lots: lots, Period: period}
-		byYear[t.Year()] = append(byYear[t.Year()], d)
-		if d.Gain.Minor < 0 && boughtWithin4Weeks(sorted, t) {
-			res.Flags = append(res.Flags, Flag{ID: "cgt.4week." + t.ID,
-				Message: fmt.Sprintf("%s loss on %s: the same asset was bought within 4 weeks after the sale. The 4-week rule may restrict this loss. Not applied automatically.", t.Asset, t.Date), Refs: []string{t.ID}})
+			Cost: eur(cost), Gain: eur(t.Total.Minor - cost), Lots: lots, Period: period, RestrictedLoss: eur(0)}
+		// s581(3): a loss on shares bought back within 4 weeks after the sale is
+		// only allowable against a gain on those shares; if fewer are bought
+		// back, a corresponding fraction of the loss is restricted.
+		if d.Gain.Minor < 0 && share {
+			if back := reacquired(sorted, t, window); back > 0 {
+				loss, n := -d.Gain.Minor, min(back, t.Qty)
+				restricted := loss * n / t.Qty
+				if rem := loss * n % t.Qty; rem*2 >= t.Qty {
+					restricted++
+				}
+				d.RestrictedLoss = eur(restricted)
+				res.Flags = append(res.Flags, Flag{ID: "cgt.4week." + t.ID,
+					Message: fmt.Sprintf("%s of the %s loss on %s sold %s is restricted: you bought the same shares back within 4 weeks. It can only be set against a gain when you sell those shares, so taxfold leaves it out of your allowable losses (and does not yet apply it to that later sale). Source: %s",
+						d.RestrictedLoss, eur(loss), t.Asset, t.Date, rules.ShareWindowDays.Source),
+					Refs: []string{t.ID}})
+			}
 		}
+		byYear[t.Year()] = append(byYear[t.Year()], d)
 	}
 
 	// Carry net losses forward from earlier years. The exemption is not carried.
@@ -416,7 +460,7 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 	for _, y := range years {
 		var net int64
 		for _, d := range byYear[y] {
-			net += d.Gain.Minor
+			net += d.Gain.Minor + d.RestrictedLoss.Minor // restricted losses are not carried
 		}
 		net -= carried
 		if net < 0 {
@@ -432,11 +476,15 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 	}
 	res.Disposals = disposals
 
-	var gainsInit, lossesInit, gainsLater, lossesLater int64
-	var ids []string
+	var gainsInit, lossesInit, gainsLater, lossesLater, restricted int64
+	var ids, restrictedIDs []string
 	for _, d := range disposals {
 		ids = append(ids, d.TradeID)
-		g := d.Gain.Minor
+		g := d.Gain.Minor + d.RestrictedLoss.Minor // only the allowable part of a loss
+		if d.RestrictedLoss.Minor > 0 {
+			restricted += d.RestrictedLoss.Minor
+			restrictedIDs = append(restrictedIDs, d.TradeID)
+		}
 		switch {
 		case d.Period == "initial" && g >= 0:
 			gainsInit += g
@@ -467,6 +515,10 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		Figure{ID: "cgt.net", Label: "Net gains after losses", Form: "CG1", Amount: eur(netYear), Sources: ids, Rules: cgtRules},
 		Figure{ID: "cgt.tax", Label: "CGT due for the year", Form: "CG1", Amount: taxYear, Sources: ids, Rules: cgtRules},
 	)
+	if restricted > 0 {
+		res.Figures = append(res.Figures, Figure{ID: "cgt.losses.restricted", Label: "Losses restricted by the 4-week rule (only usable against a gain on the shares bought back)",
+			Form: "CG1", Amount: eur(restricted), Sources: restrictedIDs, Rules: []string{rules.ShareWindowDays.ID}})
+	}
 
 	ret := dl["cgt.return"]
 	detail := "Report every disposal, even if no tax is due."
@@ -496,14 +548,16 @@ func addDays(date string, n int) string {
 	return t.AddDate(0, 0, n).Format(model.DateLayout)
 }
 
-func boughtWithin4Weeks(sorted []model.Trade, sell model.Trade) bool {
-	end := addDays(sell.Date, 28)
+// reacquired is the quantity of the same asset bought in the days after a sale.
+func reacquired(sorted []model.Trade, sell model.Trade, days int) int64 {
+	end := addDays(sell.Date, days)
+	var n int64
 	for _, t := range sorted {
 		if t.Asset == sell.Asset && t.Side == model.Buy && t.Date > sell.Date && t.Date <= end {
-			return true
+			n += t.Qty
 		}
 	}
-	return false
+	return n
 }
 
 func concat(parts ...[]string) []string {

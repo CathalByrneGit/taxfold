@@ -171,12 +171,14 @@ func TestCGTLossCarryForwardAndFourWeekFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fig(t, res, "cgt.losses.carried") != 200000 {
-		t.Fatal("2025 loss should carry into 2026")
+	// 1 of the 10 shares sold at a loss was bought back within 4 weeks, so
+	// s581(3) restricts a tenth of the €2,000 loss: €1,800 carries forward.
+	if got := fig(t, res, "cgt.losses.carried"); got != 180000 {
+		t.Fatalf("carried = %d, want 180000", got)
 	}
-	// 4,000 - 2,000 - 1,270 = 730 at 33% = 240.90
-	if got := fig(t, res, "cgt.tax"); got != 24090 {
-		t.Fatalf("cgt.tax = %d, want 24090", got)
+	// 4,000 - 1,800 - 1,270 = 930 at 33% = 306.90
+	if got := fig(t, res, "cgt.tax"); got != 30690 {
+		t.Fatalf("cgt.tax = %d, want 30690", got)
 	}
 	if !hasFlag(res, "cgt.4week.s1") {
 		t.Fatal("expected a 4-week rule flag: ABC was rebought 10 days after the loss")

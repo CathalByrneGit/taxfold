@@ -99,6 +99,8 @@ func Value(v ie.Value) string {
 			return fmt.Sprintf("%d%%", v.Value/100)
 		}
 		return fmt.Sprintf("%d.%02d%%", v.Value/100, v.Value%100)
+	case "days":
+		return fmt.Sprintf("%d days", v.Value)
 	default:
 		return fmt.Sprintf("€%d.%02d", v.Value/100, v.Value%100)
 	}
