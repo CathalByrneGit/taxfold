@@ -91,7 +91,10 @@ Open items first, then what is done (for the record).
    AIB, BOI CSV and PDF, Revolut, PTSB, generic, mappings). Checks compare
    balances within and between statements; Year by year shows average
    balance and effective interest rate per account.
-4. **Verify bank profiles** against real exports (shape only) and flip
+4. Savings accounts with no export (Raisin): done 2026-12-02 (`taxfold value
+   savings`, Values page); interest is worked out from the amount, rate and
+   dates and flagged as an estimate.
+   **Verify bank profiles** against real exports (shape only) and flip
    `Verified`: AIB, PTSB, bunq, Raisin, Revolut current account, DEGIRO
    transactions and account statement (the portfolio export is verified).
 5. **ETFs from ISINs**: done for DEGIRO (UCITS in the name, or an IE/LU ISIN

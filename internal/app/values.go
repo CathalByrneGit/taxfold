@@ -31,6 +31,7 @@ type Value struct {
 	Summary   string       `json:"summary"`
 	Price     *model.Price `json:"price,omitempty"`
 	Reorg     *model.Reorg `json:"reorg,omitempty"`
+	Savings   *Savings     `json:"savings,omitempty"`
 }
 
 // Values lists every value entered, oldest first, removed ones included.
@@ -44,6 +45,12 @@ func (a *App) Values() []Value {
 			if json.Unmarshal(in.Body, &p) == nil {
 				p.ID = in.ID
 				v.Price, v.Summary = &p, priceSummary(p)
+			}
+		case ValueSavings:
+			var sv Savings
+			if json.Unmarshal(in.Body, &sv) == nil {
+				sv.ID = in.ID
+				v.Savings, v.Summary = &sv, savingsSummary(sv)
 			}
 		case ValueReorg:
 			var r model.Reorg

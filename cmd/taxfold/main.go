@@ -48,6 +48,11 @@ Commands:
   value reorg --date D --from OLD --to NEW --qty Q --new-value EUR
               [--retained-value EUR] [--cash EUR] [--note N]
                         resolve a merger or spin-off with market values on the day
+  value savings --institution BANK --opened D --amount EUR --rate PCT
+              [--matures D] [--closed D] [--pays maturity|annually|quarterly|monthly]
+              [--name N] [--note N]
+                        a savings account with no export (e.g. Raisin): taxfold
+                        works out the interest it pays, as an estimate
   value remove ID       stop using a value (it stays listed)
   fx                    show the exchange-rate file used for trades not in euro
   fx update             fetch the ECB's euro reference rates (the only time taxfold
@@ -164,6 +169,14 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&vf.retained, "retained-value", "", "reorg (spin-off): market value in euro of the old shares you kept, on the day")
 		fs.StringVar(&vf.cash, "cash", "", "reorg: cash received in euro")
 		fs.StringVar(&vf.note, "note", "", "where the value came from (e.g. broker notice)")
+		fs.StringVar(&vf.institution, "institution", "", "savings: the bank, e.g. \"Raisin (Example Bank AG)\"")
+		fs.StringVar(&vf.name, "name", "", "savings: the account's name, e.g. \"12-month fixed term\"")
+		fs.StringVar(&vf.opened, "opened", "", "savings: the day the money went in")
+		fs.StringVar(&vf.amount, "amount", "", "savings: euro deposited")
+		fs.StringVar(&vf.rate, "rate", "", "savings: yearly interest rate in percent, e.g. 2.75")
+		fs.StringVar(&vf.matures, "matures", "", "savings: maturity date of a fixed term")
+		fs.StringVar(&vf.closed, "closed", "", "savings: the day an easy-access account was closed")
+		fs.StringVar(&vf.pays, "pays", "", "savings: when interest is paid: maturity (default), annually, quarterly or monthly")
 	case "import":
 		fs.StringVar(&profile, "profile", "", "force a profile instead of detecting it")
 	case "deadlines":
@@ -898,7 +911,8 @@ func cmdPlan(out io.Writer, a *app.App, c common) error {
 }
 
 type valueFlags struct {
-	from, to, date, qty, newValue, retained, cash, note string
+	from, to, date, qty, newValue, retained, cash, note            string
+	institution, name, opened, amount, rate, matures, closed, pays string
 }
 
 func cmdValue(out io.Writer, a *app.App, c common, pos []string, f valueFlags) error {
@@ -930,6 +944,9 @@ func cmdValue(out io.Writer, a *app.App, c common, pos []string, f valueFlags) e
 		return nil
 	case pos[0] == "price" && len(pos) == 3:
 		v, err = a.AddPrice(model.Price{Asset: pos[1], EUR: pos[2], From: f.from, To: f.to, Note: f.note})
+	case pos[0] == "savings" && len(pos) == 1:
+		v, err = a.AddSavings(app.SavingsForm{Institution: f.institution, Name: f.name, Opened: f.opened, Amount: f.amount, Rate: f.rate,
+			Matures: f.matures, Closed: f.closed, Pays: f.pays, Note: f.note})
 	case pos[0] == "reorg" && len(pos) == 1:
 		v, err = a.AddReorgForm(f.date, f.from, f.to, f.qty, f.newValue, f.retained, f.cash, f.note)
 	default:

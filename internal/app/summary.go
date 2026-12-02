@@ -69,7 +69,7 @@ func zero() money.Amount { return money.New(0, "EUR") }
 
 // Summary builds the year-on-year view across every year with records.
 func (a *App) Summary() (*Summary, error) {
-	recs, _, err := a.recordsToEUR(a.S.Records())
+	recs, _, err := a.recordsToEUR(a.records())
 	if err != nil {
 		return nil, err
 	}

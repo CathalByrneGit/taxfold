@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Chip, EmptyState, Notice, SettingsSection, Spinner, Table, TableHeaderCell, TextInput } from "@kenn-io/kit-ui";
+  import { Button, Chip, EmptyState, Notice, SelectDropdown, SettingsSection, Spinner, Table, TableHeaderCell, TextInput } from "@kenn-io/kit-ui";
   import { get, post, type Value } from "../lib/api";
 
   let values = $state<Value[] | null>(null);
@@ -7,6 +7,7 @@
   let msg = $state<{ ok: boolean; text: string } | null>(null);
 
   let price = $state({ asset: "", eur: "", from: "", to: "", note: "" });
+  let savings = $state({ institution: "", name: "", opened: "", amount: "", rate: "", matures: "", closed: "", pays: "maturity", note: "" });
   let reorg = $state({ date: "", from: "", to: "", qty: "", new_value: "", retained_value: "", cash: "", note: "" });
 
   function load() {
@@ -62,7 +63,7 @@
         {#each values as v (v.id)}
           <tr class:muted={v.removed_at}>
             <td>{v.id}</td>
-            <td><Chip size="sm" tone="neutral">{v.kind === "price" ? "Price" : "Merger or spin-off"}</Chip> {v.summary}</td>
+            <td><Chip size="sm" tone="neutral">{v.kind === "price" ? "Price" : v.kind === "savings" ? "Savings account" : "Merger or spin-off"}</Chip> {v.summary}</td>
             <td class="nowrap">{v.added_at}</td>
             <td>{#if v.removed_at}Removed {v.removed_at}{:else}<Button size="sm" label="Stop using" onclick={() => remove(v.id)} />{/if}</td>
           </tr>
@@ -82,6 +83,36 @@
       <label class="wide">Where the price came from<TextInput bind:value={price.note} placeholder="Revolut app, monthly average" /></label>
     </div>
     <Button tone="info" surface="solid" label="Add price" onclick={() => add("/api/values/price", price, () => (price = { asset: "", eur: "", from: "", to: "", note: "" }))} />
+  </SettingsSection>
+
+  <SettingsSection
+    title="Add a savings account"
+    description="For a bank that gives no statement export (e.g. Raisin's partner banks). taxfold works out the interest it pays from the amount, rate and dates, as an estimate: check it against the bank's interest certificate."
+  >
+    <div class="grid">
+      <label>Bank<TextInput bind:value={savings.institution} placeholder="Raisin (Example Bank AG)" /></label>
+      <label>Account name<TextInput bind:value={savings.name} placeholder="12-month fixed term" /></label>
+      <label>Opened (YYYY-MM-DD)<TextInput bind:value={savings.opened} placeholder="2026-01-15" /></label>
+      <label>Amount deposited (€)<TextInput bind:value={savings.amount} placeholder="10000" /></label>
+      <label>Yearly rate (%)<TextInput bind:value={savings.rate} placeholder="2.75" /></label>
+      <label>Interest paid
+        <SelectDropdown
+          title="Interest paid"
+          options={[{ value: "maturity", label: "At maturity" }, { value: "annually", label: "Yearly" }, { value: "quarterly", label: "Quarterly" }, { value: "monthly", label: "Monthly" }]}
+          value={savings.pays}
+          onchange={(v: string) => (savings.pays = v)}
+        />
+      </label>
+      <label>Matures (fixed term)<TextInput bind:value={savings.matures} placeholder="2027-01-15" /></label>
+      <label>Closed (easy access, if closed)<TextInput bind:value={savings.closed} /></label>
+      <label>Note<TextInput bind:value={savings.note} placeholder="from the Raisin dashboard" /></label>
+    </div>
+    <Button
+      tone="info"
+      surface="solid"
+      label="Add savings account"
+      onclick={() => add("/api/values/savings", savings, () => (savings = { institution: "", name: "", opened: "", amount: "", rate: "", matures: "", closed: "", pays: "maturity", note: "" }))}
+    />
   </SettingsSection>
 
   <SettingsSection

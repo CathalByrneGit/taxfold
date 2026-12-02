@@ -65,7 +65,7 @@ func (a *App) Import(name string, raw []byte, profile string) (*store.ImportOutc
 // The result is never nil (AGENTS.md #9).
 func (a *App) RecordsIn(year int, kind model.Kind) []model.Record {
 	out := []model.Record{}
-	for _, r := range a.S.Records() {
+	for _, r := range a.records() {
 		if r.Year() == year && (kind == "" || r.Kind == kind) {
 			out = append(out, r)
 		}
@@ -104,7 +104,7 @@ func (a *App) Report(year int) (*ie.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	recs, payRule, err := a.recordsToEUR(a.S.Records())
+	recs, payRule, err := a.recordsToEUR(a.records())
 	if err != nil {
 		return nil, err
 	}
@@ -114,6 +114,17 @@ func (a *App) Report(year int) (*ie.Result, error) {
 		return nil, err
 	}
 	res.Flags = append(res.Flags, flags...)
+	var est []string
+	for _, r := range recs {
+		if r.Profile == "entered" && r.Year() == year {
+			est = append(est, r.ID)
+		}
+	}
+	if len(est) > 0 {
+		res.Flags = append(res.Flags, ie.Flag{ID: "savings.estimated",
+			Message: fmt.Sprintf("%d interest payment(s) in %d are worked out from savings accounts you entered (amount, rate and dates), not from a statement. Check them against the bank's annual interest certificate before filing.", len(est), year),
+			Refs:    est})
+	}
 	for _, r := range []*ie.Value{rule, payRule, priceRule} {
 		if r != nil {
 			res.Rules = append(res.Rules, *r)
@@ -134,7 +145,7 @@ func (a *App) Report(year int) (*ie.Result, error) {
 // Years returns tax years that have data and are supported, newest first.
 func (a *App) Years() []int {
 	seen := map[int]bool{}
-	for _, r := range a.S.Records() {
+	for _, r := range a.records() {
 		seen[r.Year()] = true
 	}
 	for _, t := range a.S.Trades() {
@@ -189,7 +200,7 @@ func (a *App) Explain(year int, id string) (*Explanation, error) {
 		want[s] = true
 	}
 	hashes := map[string]bool{}
-	for _, r := range a.S.Records() {
+	for _, r := range a.records() {
 		if want[r.ID] {
 			ex.Records = append(ex.Records, r)
 			hashes[r.FileHash] = true
@@ -231,7 +242,7 @@ func ParseTri(s string) (model.Tri, error) {
 func (a *App) Institutions() []string {
 	seen := map[string]bool{}
 	var out []string
-	for _, r := range a.S.Records() {
+	for _, r := range a.records() {
 		if !seen[r.Institution] {
 			seen[r.Institution] = true
 			out = append(out, r.Institution)

@@ -311,6 +311,14 @@ using" removes a value from reports, but it stays listed.
   `taxfold value price DOT 5.53 --from 2026-01-01 --to 2026-01-31 --note "monthly average"`.
   A reward on a date in the range is valued at quantity times price, to the
   cent. Ranges for one coin may not overlap.
+- **Savings accounts with no export** (Raisin's partner banks, for example):
+  `taxfold value savings --institution "Raisin (Example Bank AG)" --opened 2026-01-15 --amount 10000 --rate 2.75 --matures 2027-01-15 --pays maturity`.
+  taxfold works out each interest payment up to today: simple interest on
+  the amount, actual days over 365, paid at maturity or yearly, quarterly or
+  monthly (and on closing, for an easy-access account you closed). The
+  payments count as interest from that bank (not an Irish bank, so declared
+  at the DIRT rate unless you say otherwise in Settings) and are flagged as
+  estimates: check them against the bank's interest certificate.
 - **Mergers and spin-offs** are settled with market values on the day:
 
   ```

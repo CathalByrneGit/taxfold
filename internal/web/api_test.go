@@ -220,6 +220,12 @@ func TestAPIValuesDeadlinesChecks(t *testing.T) {
 	if w := postJSON(t, s, h, "/api/values/reorg", map[string]string{"date": "2026-11-17", "from": "OLDCO", "to": "NEWCO", "qty": "0.5"}); w.Code != http.StatusBadRequest {
 		t.Fatalf("reorg without a value: %d", w.Code)
 	}
+	if w := postJSON(t, s, h, "/api/values/savings", map[string]string{"institution": "Raisin (Example Bank AG)", "opened": "2025-07-01", "amount": "10000", "rate": "3", "matures": "2026-07-01"}); w.Code != http.StatusOK {
+		t.Fatalf("savings: %d %s", w.Code, w.Body.String())
+	}
+	if w := postJSON(t, s, h, "/api/values/savings", map[string]string{"institution": "Raisin", "opened": "2025-07-01", "amount": "10000", "rate": "3"}); w.Code != http.StatusBadRequest {
+		t.Fatalf("savings without maturity: %d", w.Code)
+	}
 	if w := postJSON(t, s, h, "/api/values/remove", map[string]string{"id": "v1"}); w.Code != http.StatusOK {
 		t.Fatalf("remove: %d", w.Code)
 	}
@@ -230,7 +236,7 @@ func TestAPIValuesDeadlinesChecks(t *testing.T) {
 		} `json:"values"`
 	}
 	getAPI(t, s, h, "/api/values", &vals)
-	if len(vals.Values) != 1 || vals.Values[0].RemovedAt == "" {
+	if len(vals.Values) != 2 || vals.Values[0].RemovedAt == "" || vals.Values[1].RemovedAt != "" {
 		t.Fatalf("values = %+v", vals)
 	}
 	var cal struct {
