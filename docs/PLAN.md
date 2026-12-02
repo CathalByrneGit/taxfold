@@ -97,8 +97,8 @@ Open items first, then what is done (for the record).
    savings`, Values page); interest is worked out from the amount, rate and
    dates and flagged as an estimate.
    **Verify bank profiles** against real exports (shape only) and flip
-   `Verified`: AIB, PTSB, bunq, Raisin, Revolut current account, DEGIRO
-   transactions and account statement (the portfolio export is verified).
+   `Verified`: AIB, PTSB, bunq, Raisin, Revolut current account. DEGIRO
+   (transactions, account statement, portfolio) verified 2026-12-02.
 5. **ETFs from ISINs**: done for DEGIRO (UCITS in the name, or an IE/LU ISIN
    from a fund provider). Still to do: other brokers' exports with ISINs.
 6. **More dividend treaties** beyond the US (UK, Germany, ...) as needed.

@@ -23,7 +23,7 @@ func TestImportPortfolioSnapshot(t *testing.T) {
 	if r := a.ImportOne("tx.csv", storetest.Fixture(t, "degiro_transactions_2026.csv"), ""); !r.OK {
 		t.Fatalf("transactions: %+v", r)
 	}
-	// Trades give EXAMPLE CORP 6 - 2 = 4 and the fund 3: both match.
+	// Trades give EXAMPLE CORP 6 - 2 = 4 and the fund 1 + 3 = 4: both match.
 	w := strings.Join(a.ComparePositions(mustPositions(t, snap)), "\n")
 	if !strings.Contains(w, "2 position(s) match") || strings.Contains(w, "no purchases") {
 		t.Fatalf("after trades: %s", w)

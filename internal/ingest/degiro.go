@@ -16,13 +16,20 @@ import (
 // currency in the named cell; public descriptions of the transactions export
 // put the amount there. degiroMoney reads the pair either way round.
 //
+// All three shapes were checked against real exports on 2026-12-02 (shape
+// only; no data kept). The transactions export writes its euro columns
+// (Value EUR, AutoFX Fee, fees, Total EUR) as single cells.
+//
 // - Portfolio: a snapshot of positions (no dates, no costs). Imports nothing
 //   taxable; it lists the positions, says which are funds, and the app
-//   compares them with the holdings taxfold has (shape verified 2026-12-02).
-// - Transactions: one row per trade (unverified).
+//   compares them with the holdings taxfold has.
+// - Transactions: one row per trade. A sale and purchase with no order ID
+//   on the same day and price is DEGIRO moving a holding between exchanges,
+//   and is dropped.
 // - Account statement: cash movements: dividends and dividend tax, interest,
-//   fees, deposits and withdrawals (unverified). Trade cash legs are skipped
-//   (the Transactions export has the trades); currency conversions too.
+//   fees, deposits and withdrawals. Trade cash legs, currency conversions,
+//   cash sweeps and product changes are skipped; long descriptions wrap onto
+//   a row with no date, which is skipped too.
 
 // Position is one holding a snapshot export lists.
 type Position struct {
@@ -155,8 +162,14 @@ func degiroTransactionRow(r row) (rowOut, error) {
 	}
 	// The total in euro, fees included, where the export gives it;
 	// otherwise the euro value plus fees.
-	total, ok, err := degiroMoney(r, "total")
-	if err != nil {
+	var total money.Amount
+	var ok bool
+	if t := r.get("total eur"); t != "" { // the current export: plain euro columns
+		if total, err = parseAmount(t, "EUR"); err != nil {
+			return rowOut{}, fmt.Errorf("total EUR: %w", err)
+		}
+		ok = true
+	} else if total, ok, err = degiroMoney(r, "total"); err != nil {
 		return rowOut{}, err
 	}
 	if !ok {
@@ -198,6 +211,9 @@ func degiroTransactionRow(r row) (rowOut, error) {
 // --- Account statement ---
 
 func degiroAccountRow(r row) (rowOut, error) {
+	if r.get("date") == "" && r.get("time") == "" {
+		return rowOut{}, nil // the rest of the previous row's description, wrapped onto its own line
+	}
 	date, err := degiroDate(r.get("date"))
 	if err != nil {
 		return rowOut{}, err
@@ -211,15 +227,24 @@ func degiroAccountRow(r row) (rowOut, error) {
 	if !ok {
 		return rowOut{}, nil // a row with no cash movement
 	}
-	var bal *money.Amount
-	if b, bok, berr := degiroMoney(r, "balance"); berr == nil && bok && b.Currency == change.Currency {
-		bal = &b
-	}
+	// Balances are not kept: the statement interleaves cash sweeps,
+	// currency conversions and trade legs that taxfold rightly skips, so a
+	// running-balance check would only report false gaps.
 	product, isin := r.get("product"), strings.ToUpper(r.get("isin"))
 	key := strings.Join([]string{"degiro-account", r.get("date"), r.get("time"), isin, desc, change.Decimal(), change.Currency}, "|")
 	text := strings.TrimSpace(strings.Join(strings.Fields(desc+" "+product), " "))
-	rec := &draft{Date: date, Amount: change, Description: text, Account: "Cash " + change.Currency, Balance: bal, Key: key}
+	rec := &draft{Date: date, Amount: change, Description: text, Account: "Cash " + change.Currency, Key: key}
+	if change.Minor == 0 {
+		return rowOut{}, nil
+	}
 	switch {
+	case strings.HasPrefix(d, "product change"):
+		return rowOut{Warning: "DEGIRO moved a holding to another exchange (\"PRODUCT CHANGE\"): not a trade, so it is skipped"}, nil
+	case strings.Contains(d, "cash sweep") || strings.Contains(d, "cash account at flatex"):
+		return rowOut{Warning: "transfers between your DEGIRO account and its flatexDEGIRO cash account are skipped: your own money moving, no tax effect"}, nil
+	case strings.Contains(d, "interest") && change.Minor < 0:
+		rec.Kind = model.KindFee // interest charged on cash, not income
+		return rowOut{Record: rec}, nil
 	case strings.HasPrefix(d, "buy ") || strings.HasPrefix(d, "sell ") || strings.HasPrefix(d, "koop ") || strings.HasPrefix(d, "verkoop "):
 		return rowOut{Warning: "trade cash legs are skipped: import the Transactions export for the trades (their totals include fees)"}, nil
 	case strings.Contains(d, "transaction and/or third party fees") || strings.Contains(d, "transaction fee"):
@@ -292,6 +317,77 @@ func pairDividendTax(res *Result) []string {
 	return out
 }
 
+// dropExchangeMoves removes DEGIRO's moves of a holding between exchanges:
+// a sale and a purchase of the same ISIN, quantity and total on the same
+// day with no order ID ("PRODUCT CHANGE" on the account statement). They
+// are not trades; counted as one they would restart a fund's 8-year clock.
+// degiroTransactionsPost drops moves between exchanges, then gives every
+// row of an ISIN the same class (DEGIRO sometimes uses a short name such as
+// "IS USD ULTRASHORT" that does not show the product is a fund).
+func degiroTransactionsPost(res *Result) []string {
+	fund := map[string]bool{} // from every row, the dropped ones included
+	for _, t := range res.Trades {
+		if t.Class == model.ClassFund {
+			fund[t.ISIN] = true
+		}
+	}
+	moves := dropExchangeMoves(res)
+	var fixed []string
+	for i, t := range res.Trades {
+		if fund[t.ISIN] && t.Class != model.ClassFund {
+			res.Trades[i].Class = model.ClassFund
+			fixed = append(fixed, fmt.Sprint(t.Row))
+		}
+	}
+	var out []string
+	if len(fixed) > 0 {
+		out = append(out, fmt.Sprintf("row(s) %s: a fund named differently on other rows (same ISIN), so it is treated as that fund too", strings.Join(fixed, ", ")))
+	}
+	return append(out, moves...)
+}
+
+func dropExchangeMoves(res *Result) []string {
+	type k struct {
+		date, isin string
+		qty, total int64
+	}
+	buys, sells := map[k][]int{}, map[k][]int{}
+	for i, t := range res.Trades {
+		if keyPart(t.Key, 1) != "" { // has an order ID: a real trade
+			continue
+		}
+		key := k{t.Date, t.ISIN, t.Qty, t.Total.Minor}
+		if t.Side == model.Buy {
+			buys[key] = append(buys[key], i)
+		} else if t.Side == model.Sell {
+			sells[key] = append(sells[key], i)
+		}
+	}
+	drop := map[int]bool{}
+	var moved []string
+	for key, bs := range buys {
+		ss := sells[key]
+		for n := 0; n < len(bs) && n < len(ss); n++ {
+			drop[bs[n]], drop[ss[n]] = true, true
+			moved = append(moved, fmt.Sprintf("%s on %s", key.isin, key.date))
+		}
+	}
+	if len(drop) == 0 {
+		return nil
+	}
+	kept := res.Trades[:0]
+	for i, t := range res.Trades {
+		if !drop[i] {
+			kept = append(kept, t)
+		}
+	}
+	res.Trades = kept
+	res.Skipped += len(drop)
+	sort.Strings(moved)
+	return []string{fmt.Sprintf("DEGIRO moved %d holding(s) to another exchange (a sale and purchase with no order, same quantity and price): %s. Not trades, so both rows are skipped and the original purchase dates and costs stand",
+		len(moved), strings.Join(moved, ", "))}
+}
+
 func init() {
 	register(&Profile{
 		Name: "degiro-portfolio", Institution: "DEGIRO", Verified: true,
@@ -301,13 +397,14 @@ func init() {
 		Post:    degiroPortfolioPost,
 	})
 	register(&Profile{
-		Name: "degiro-transactions", Institution: "DEGIRO",
+		Name: "degiro-transactions", Institution: "DEGIRO", Verified: true,
 		Headers: []string{"date", "time", "product", "isin", "quantity", "price", "local value", "order id"},
 		Notes:   "DEGIRO Transactions export (CSV, English). Each row is a trade; the euro total includes DEGIRO's fees. UCITS funds and ETFs (by name, or an IE/LU ISIN from a fund provider) are taxed under exit tax.",
 		Row:     degiroTransactionRow,
+		Post:    degiroTransactionsPost,
 	})
 	register(&Profile{
-		Name: "degiro-account", Institution: "DEGIRO",
+		Name: "degiro-account", Institution: "DEGIRO", Verified: true,
 		Headers: []string{"date", "time", "value date", "product", "isin", "description", "change", "balance"},
 		Notes:   "DEGIRO Account statement (CSV, English). Dividends (with dividend tax paired), interest, fees, deposits and withdrawals; trade legs and currency conversions are skipped.",
 		Row:     degiroAccountRow,

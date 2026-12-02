@@ -10,8 +10,8 @@ taxfold detects the format from a CSV's header row. Force one with
 | `revolut-trading` | Revolut (stocks) | verified (shape, 2026-12-02) | Date, Ticker, Type, Quantity, Price per share, Total Amount, Currency, FX Rate |
 | `revolut-crypto` | Revolut (crypto) | verified (shape, 2026-12-02) | Symbol, Type, Quantity, Price, Value, Fees, Date |
 | `degiro-portfolio` | DEGIRO | verified (shape, 2026-12-02) | Product, Symbol/ISIN, Amount, Closing, Local value, Value in EUR |
-| `degiro-transactions` | DEGIRO | unverified | Date, Time, Product, ISIN, Quantity, Price, Local value, Order ID |
-| `degiro-account` | DEGIRO | unverified | Date, Time, Value date, Product, ISIN, Description, Change, Balance |
+| `degiro-transactions` | DEGIRO | verified (shape, 2026-12-02) | Date, Time, Product, ISIN, Quantity, Price, Local value, Order ID |
+| `degiro-account` | DEGIRO | verified (shape, 2026-12-02) | Date, Time, Value date, Product, ISIN, Description, Change, Balance |
 | `bunq` | bunq | unverified | Date, Interest Date, Amount, Account, Counterparty, Name, Description |
 | `raisin` | Raisin | unverified | Booking date, Transaction type, Amount, Currency, Partner bank |
 | `aib` | AIB | unverified | Posted Account, Posted Transactions Date, Description1, Debit Amount, Credit Amount |
@@ -75,7 +75,12 @@ exchange rate for each row.
 Export from DEGIRO's website as CSV (English):
 
 - **Transactions** (Inbox > Transactions, the widest date range): every buy
-  and sell. The euro total includes DEGIRO's fees, so they count as costs.
+  and sell. The euro total includes DEGIRO's fees and AutoFX charge, so they
+  count as costs. When DEGIRO moves a holding to another exchange it shows a
+  sale and a purchase with no order ID at the same price; taxfold drops the
+  pair, so the original purchase date and cost stand (and a fund's 8-year
+  clock does not restart). A fund keeps one class across all its rows, even
+  where DEGIRO uses a short name such as "IS USD ULTRASHORT".
   Products are identified by ISIN. UCITS funds and ETFs (UCITS in the name, or
   an Irish or Luxembourg ISIN from a fund provider such as iShares or
   Vanguard) are taxed under exit tax, with the 8-year deemed disposal, not CGT.
@@ -83,7 +88,9 @@ Export from DEGIRO's website as CSV (English):
   interest, fees, deposits and withdrawals. Each dividend's "Dividend Tax" row
   becomes the tax withheld on it, credited up to the treaty rate. Trade legs
   are skipped (the Transactions export has the trades), as are currency
-  conversions between your DEGIRO cash balances.
+  conversions, cash sweeps to the flatexDEGIRO account and product changes.
+  Interest charged on cash counts as a fee. Distributions from ETFs are fund
+  distributions (exit tax), not dividends.
 - **Portfolio**: a snapshot of what you hold, with no dates or costs. It
   changes no figures. taxfold lists the positions, marks the funds, and
   compares the quantities with the holdings from your imported trades.
