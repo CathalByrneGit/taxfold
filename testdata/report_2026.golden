@@ -15,6 +15,7 @@
 - Does Revolut deduct DIRT from your interest? taxfold has assumed not (so the estimate is on the safe side). Set it in settings.
 - Does bunq deduct DIRT from your interest? taxfold has assumed not (so the estimate is on the safe side). Set it in settings.
 - 2 incoming payments are unclassified. Review them: some may be taxable income. (2 items)
+- Enter your gross pay and pensions for the year on the Settings page (`taxfold settings --paye-income 55000`) to estimate USC on dividends: the USC band depends on your total income.
 - You bought units in a fund based elsewhere in the EU (ISIN not starting IE). That makes you a chargeable person: file Form 11 and give details of the fund. Source: https://www.charteredaccountants.ie/taxsource/1997/en/act/pub/0039/nfg/sec0747C-nfg.html (1 item)
 
 ## Figures
@@ -27,6 +28,7 @@
 | Irish dividends, gross (before 25% DWT) | Form 12 | EUR 100.00 | `dividends.irish.gross` |
 | Dividend withholding tax already paid (credit) | Form 12 | EUR 25.00 | `dividends.irish.dwt` |
 | Estimated income tax on dividends at 40% less DWT credit (USC and PRSI not included) | Form 12 | EUR 15.00 | `dividends.tax` |
+| Estimated PRSI on dividends and deposit interest (none if you are 66 or over) | Form 12 | EUR 5.24 | `prsi.investment` |
 | Total non-PAYE income (for the Form 12 / Form 11 test) | - | EUR 133.87 | `nonpaye.total` |
 | Chargeable gains | CG1 | EUR 200.00 | `cgt.gains` |
 | Allowable losses this year | CG1 | EUR 50.00 | `cgt.losses` |
@@ -69,6 +71,15 @@ Run `taxfold explain <ID>` to see the records and rules behind a figure.
 - `ie.nonpaye.net` Net non-PAYE income limit for Form 12: €5000.00 ([source](https://revenue.ie/en/additional-incomes/do-you-need-to-submit-a-tax-return/index.aspx))
 - `ie.nonpaye.gross` Gross non-PAYE income limit for Form 12: €30000.00 ([source](https://revenue.ie/en/additional-incomes/do-you-need-to-submit-a-tax-return/index.aspx))
 - `ie.cgt.s581.window` Shares bought and sold within 4 weeks: identification and loss restriction (TCA 1997 s581): 28 days ([source](https://www.revenue.ie/en/tax-professionals/tdm-wm/income-tax-capital-gains-tax-corporation-tax/part-19/19-04-03.pdf))
+- `ie.usc.exempt.2026` USC: no USC if total income is at or below: €13000.00 ([source](https://www.revenue.ie/en/jobs-and-pensions/usc/standard-rates-thresholds.aspx))
+- `ie.usc.band1.2026` USC 0.5% band: income up to: €12012.00 ([source](https://www.revenue.ie/en/jobs-and-pensions/usc/standard-rates-thresholds.aspx))
+- `ie.usc.rate1.2026` USC rate on the first band: 0.50% ([source](https://www.revenue.ie/en/jobs-and-pensions/usc/standard-rates-thresholds.aspx))
+- `ie.usc.band2.2026` USC 2% band: income up to: €28700.00 ([source](https://www.revenue.ie/en/jobs-and-pensions/usc/standard-rates-thresholds.aspx))
+- `ie.usc.rate2.2026` USC rate on the second band: 2% ([source](https://www.revenue.ie/en/jobs-and-pensions/usc/standard-rates-thresholds.aspx))
+- `ie.usc.band3.2026` USC 3% band: income up to: €70044.00 ([source](https://www.revenue.ie/en/jobs-and-pensions/usc/standard-rates-thresholds.aspx))
+- `ie.usc.rate3.2026` USC rate on the third band: 3% ([source](https://www.revenue.ie/en/jobs-and-pensions/usc/standard-rates-thresholds.aspx))
+- `ie.usc.rate4.2026` USC rate on income above the third band: 8% ([source](https://www.revenue.ie/en/jobs-and-pensions/usc/standard-rates-thresholds.aspx))
+- `ie.prsi.unearned.2026` PRSI on unearned income (dividends, interest) for 2026, blended for the 1 October rise: 4.2375% ([source](https://assets.gov.ie/static/documents/9c18b85f/20260520_Rates_of_Payment_Booklet_-_SW19_-_2026_May.pdf))
 - `ie.treaty.us.dividends` US tax on dividends to Irish residents allowed by the treaty (portfolio holdings), creditable in Ireland: 15% ([source](https://www.revenue.ie/en/tax-professionals/documents/double-taxation-treaties/u/usa-1997.pdf))
 
 _Losses on loans you made directly (for example crowdfunding subordinated loans) are generally not allowable for CGT unless the loan is a 'debt on a security' (TCA 1997 s541). taxfold does not claim them. Source: https://www.irishstatutebook.ie/1997/en/act/pub/0039/sec0541.html_

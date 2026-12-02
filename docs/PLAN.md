@@ -82,7 +82,9 @@ mapping twins.
    still to do: setting a restricted loss against the later sale of the shares
    bought back, and corporate actions with market values (share exchanges).
 3. Foreign tax credit per dividend: done for the US (15%); more treaty
-   countries as needed. Still to do: USC and PRSI estimates.
+   countries as needed. USC and PRSI on investment income: done for 2026
+   (2027 rates to add once confirmed). Not covered: the 3% USC surcharge on
+   non-PAYE income over €100,000, medical-card USC rates, Class S PRSI.
 5. XLSX ingest: done with excelize (dates and numbers read as stored). Text PDFs: Bank of Ireland
    statements are done (`boi-pdf`, via the approved `ledongthuc/pdf`); next the
    Revolut trading statement PDF (commissions, ISINs) and Employment Detail Summary.

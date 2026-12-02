@@ -40,6 +40,22 @@ type Rules struct {
 	// matched with shares bought in that many days before, and a loss is
 	// restricted if they are bought back within that many days after.
 	ShareWindowDays Value
+	// USC: total income at or below USCExempt pays none; above it, every
+	// euro is charged band by band. The last band has no limit (Upto zero).
+	// Empty for a year whose rates taxfold does not have yet.
+	USCExempt Value
+	USCBands  []USCBand
+	// PRSIUnearned is the PRSI rate on unearned income (dividends, interest)
+	// for the year, in parts per million (a mid-year change gives a blended
+	// annual rate). Zero when taxfold does not have it yet.
+	PRSIUnearned Value
+}
+
+// USCBand charges Rate on income up to Upto (EUR cents); a zero Upto means
+// no limit.
+type USCBand struct {
+	Upto Value
+	Rate Value
 }
 
 // Source URLs. One place, so a moved page is a one-line fix.
@@ -55,6 +71,9 @@ const (
 	srcShareExchange = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-19/19-04-10.pdf"
 	srcS584          = "https://www.irishstatutebook.ie/1997/en/act/pub/0039/sec0584.html"
 	srcS581          = "https://www.revenue.ie/en/tax-professionals/tdm-wm/income-tax-capital-gains-tax-corporation-tax/part-19/19-04-03.pdf"
+	srcUSC           = "https://www.revenue.ie/en/jobs-and-pensions/usc/standard-rates-thresholds.aspx"
+	srcUSCDeposit    = "https://www.revenue.ie/en/additional-incomes/dirt/index.aspx"
+	srcPRSI2026      = "https://assets.gov.ie/static/documents/9c18b85f/20260520_Rates_of_Payment_Booklet_-_SW19_-_2026_May.pdf"
 	srcCryptoTDM     = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-02/02-01-03.pdf"
 	srcUSTreaty      = "https://www.revenue.ie/en/tax-professionals/documents/double-taxation-treaties/u/usa-1997.pdf"
 	srcForeignTax    = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-34/34-00-01.pdf"
@@ -84,6 +103,16 @@ var table = map[int]Rules{
 	2026: func() Rules {
 		r := base(2026)
 		r.ExitTaxRate = Value{"ie.exit.rate.2026", "Exit tax on funds and ETFs (from 1 Jan 2026)", 3800, "bps", srcExitTax2026}
+		// Budget 2026: the 2% band rises to €28,700 from 1 January 2026.
+		r.USCExempt = Value{"ie.usc.exempt.2026", "USC: no USC if total income is at or below", 1300000, "EUR cents", srcUSC}
+		r.USCBands = []USCBand{
+			{Value{"ie.usc.band1.2026", "USC 0.5% band: income up to", 1201200, "EUR cents", srcUSC}, Value{"ie.usc.rate1.2026", "USC rate on the first band", 50, "bps", srcUSC}},
+			{Value{"ie.usc.band2.2026", "USC 2% band: income up to", 2870000, "EUR cents", srcUSC}, Value{"ie.usc.rate2.2026", "USC rate on the second band", 200, "bps", srcUSC}},
+			{Value{"ie.usc.band3.2026", "USC 3% band: income up to", 7004400, "EUR cents", srcUSC}, Value{"ie.usc.rate3.2026", "USC rate on the third band", 300, "bps", srcUSC}},
+			{Value{}, Value{"ie.usc.rate4.2026", "USC rate on income above the third band", 800, "bps", srcUSC}},
+		}
+		// 4.2% to 30 September and 4.35% from 1 October 2026: 4.2375% on 2026 income.
+		r.PRSIUnearned = Value{"ie.prsi.unearned.2026", "PRSI on unearned income (dividends, interest) for 2026, blended for the 1 October rise", 42375, "ppm", srcPRSI2026}
 		return r
 	}(),
 	2027: func() Rules {
@@ -115,6 +144,18 @@ func Years() []int {
 // All lists the year's values for display and `taxfold explain`.
 func (r Rules) All() []Value {
 	vs := []Value{r.CGTRate, r.CGTExemption, r.DIRTRate, r.DWTRate, r.ExitTaxRate, r.NonPAYENetLimit, r.NonPAYEGrossLimit, r.ShareWindowDays}
+	if r.USCExempt.ID != "" {
+		vs = append(vs, r.USCExempt)
+	}
+	for _, b := range r.USCBands {
+		if b.Upto.ID != "" {
+			vs = append(vs, b.Upto)
+		}
+		vs = append(vs, b.Rate)
+	}
+	if r.PRSIUnearned.ID != "" {
+		vs = append(vs, r.PRSIUnearned)
+	}
 	for _, c := range TreatyCountries() {
 		vs = append(vs, r.DividendTreatyRate[c])
 	}

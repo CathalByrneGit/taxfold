@@ -418,8 +418,8 @@ func TestValuesPage(t *testing.T) {
 		}
 	}
 	// The rewards decision is a setting.
-	w = form("/settings", "rewards_income=yes")
-	if w.Code != http.StatusSeeOther || s.a.S.Settings().RewardsIncome != model.Yes {
+	w = form("/settings", "rewards_income=yes&paye_income=55%2C000")
+	if w.Code != http.StatusSeeOther || s.a.S.Settings().RewardsIncome != model.Yes || s.a.S.Settings().PAYEIncomeCents != 5500000 {
 		t.Fatalf("rewards setting: %d %q", w.Code, s.a.S.Settings().RewardsIncome)
 	}
 }

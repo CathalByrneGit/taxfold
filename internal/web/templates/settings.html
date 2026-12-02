@@ -10,6 +10,8 @@
       <option value="20" {{if eq .Data.Settings.MarginalRateBps 2000}}selected{{end}}>20%</option>
       <option value="40" {{if eq .Data.Settings.MarginalRateBps 4000}}selected{{end}}>40%</option>
     </select></div>
+  <div class="form-row"><label for="paye_income">Gross pay and pensions this year (€)<div class="small muted">before tax; puts USC on dividends in the right band</div></label>
+    <input class="input" id="paye_income" name="paye_income" inputmode="decimal" value="{{if .Data.Settings.PAYEIncomeCents}}{{eur .Data.Settings.PAYEIncomeCents}}{{end}}" placeholder="55000"></div>
   <div class="form-row"><label for="rewards_income">Count crypto staking rewards as income<div class="small muted">Revenue's guidance does not say; at their value when received (prices on the Values page)</div></label>
     <select id="rewards_income" name="rewards_income">
       <option value="" {{if not .Data.Settings.RewardsIncome}}selected{{end}}>Not decided</option>

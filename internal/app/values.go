@@ -317,3 +317,21 @@ func (a *App) AddReorgForm(date, from, to, qty, newValue, retained, cash, note s
 	}
 	return a.AddReorg(r)
 }
+
+// SetPAYEIncome records the person's gross pay and pensions for the year
+// (e.g. "55000" or "€55,000.00"), used to put USC on investment income in
+// the right band. Empty or 0 clears it.
+func (a *App) SetPAYEIncome(text string) error {
+	text = strings.TrimSpace(text)
+	var cents int64
+	if text != "" {
+		amt, err := ingest.ParseAmount(text, "EUR")
+		if err != nil || amt.Minor < 0 {
+			return fmt.Errorf("gross pay %q: give euro for the year, e.g. 55000", text)
+		}
+		cents = amt.Minor
+	}
+	set := a.S.Settings()
+	set.PAYEIncomeCents = cents
+	return a.S.UpdateSettings(set)
+}

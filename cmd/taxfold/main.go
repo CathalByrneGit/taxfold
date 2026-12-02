@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/CathalByrneGit/taxfold/internal/money"
 	"io"
 	"os"
 	"path/filepath"
@@ -147,6 +148,7 @@ func run(args []string, out io.Writer) error {
 	var mf modelFlags
 	var vf valueFlags
 	var rewards string
+	payeIncome := "unset"
 	switch cmd {
 	case "value":
 		fs.StringVar(&vf.from, "from", "", "price: first date; reorg: the old shares")
@@ -168,6 +170,7 @@ func run(args []string, out io.Writer) error {
 		fs.Float64Var(&exitRate, "exit-rate", -1, "override the exit-tax rate on funds/ETFs in percent (e.g. 35); 0 = use the rate in law")
 		fs.StringVar(&dirt, "dirt", "", "INSTITUTION=yes|no|unknown: does it deduct DIRT from interest?")
 		fs.StringVar(&paye, "paye", "", "true if you are a PAYE employee or pensioner")
+		fs.StringVar(&payeIncome, "paye-income", "unset", "gross pay and pensions for the year in euro, before tax (for USC on investment income); 0 clears")
 		fs.StringVar(&rewards, "rewards-income", "", "yes|no|unknown: count crypto staking rewards as income at their value")
 		fs.StringVar(&wht, "wht", "", "INSTITUTION=US|none|unknown: tax withheld abroad on its foreign dividends (US: 15% under the treaty)")
 		fs.StringVar(&mf.on, "model", "", "on or off: allow model suggestions (off by default)")
@@ -235,6 +238,11 @@ func run(args []string, out io.Writer) error {
 	case "settings":
 		if err := mf.apply(a); err != nil {
 			return err
+		}
+		if payeIncome != "unset" {
+			if err := a.SetPAYEIncome(payeIncome); err != nil {
+				return err
+			}
 		}
 		if rewards != "" {
 			if err := a.SetRewardsIncome(rewards); err != nil {
@@ -925,6 +933,11 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate flo
 		exit = app.BpsToPercent(set.ExitTaxRateBps) + " (your override)"
 	}
 	fmt.Fprintf(out, "PAYE: %v\nMarginal rate: %s\nExit tax on funds/ETFs: %s\n", set.PAYE, rate, exit)
+	if set.PAYEIncomeCents > 0 {
+		fmt.Fprintf(out, "Gross pay and pensions: %s\n", money.New(set.PAYEIncomeCents, "EUR"))
+	} else {
+		fmt.Fprintln(out, "Gross pay and pensions: not given (USC on dividends is not estimated)")
+	}
 	switch set.RewardsIncome {
 	case model.Yes:
 		fmt.Fprintln(out, "Crypto rewards: counted as income at their value")

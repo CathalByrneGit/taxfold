@@ -202,6 +202,10 @@ type Settings struct {
 	// yes counts their value as other income when received; no or unknown
 	// counts none. Revenue's guidance is silent, so it is theirs to make.
 	RewardsIncome Tri `json:"rewards_income,omitempty"`
+	// PAYEIncomeCents is the person's gross pay and pensions for the year,
+	// before tax (euro cents), so USC on investment income is charged in the
+	// right band. Zero means not given.
+	PAYEIncomeCents int64 `json:"paye_income_cents,omitempty"`
 }
 
 // Price is a value per unit, in euro, that the person entered for an asset

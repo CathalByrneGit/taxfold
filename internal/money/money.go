@@ -87,6 +87,19 @@ func (a Amount) MulRate(bps int64) Amount {
 	return New(q, a.Currency)
 }
 
+// MulPPM multiplies by a rate in parts per million (42375 = 4.2375%),
+// rounding half away from zero.
+func (a Amount) MulPPM(ppm int64) Amount {
+	p := a.Minor * ppm
+	q, r := p/1000000, p%1000000
+	if r >= 500000 {
+		q++
+	} else if r <= -500000 {
+		q--
+	}
+	return New(q, a.Currency)
+}
+
 // String formats the amount as "EUR 1270.00".
 // Decimal formats the amount without its currency, e.g. "-12.50".
 func (a Amount) Decimal() string {

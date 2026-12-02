@@ -25,6 +25,7 @@ import (
 	"github.com/CathalByrneGit/taxfold/internal/app"
 	"github.com/CathalByrneGit/taxfold/internal/juris/ie"
 	"github.com/CathalByrneGit/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/money"
 	"github.com/CathalByrneGit/taxfold/internal/report"
 	"github.com/CathalByrneGit/taxfold/internal/store"
 )
@@ -54,6 +55,7 @@ func New(a *app.App) (*Server, error) {
 	funcs := template.FuncMap{
 		"rule":     report.Value,
 		"qty":      report.Qty,
+		"eur":      func(cents int64) string { return money.New(cents, "EUR").Decimal() },
 		"neg":      func(m model.Record) bool { return m.Amount.Minor < 0 },
 		"contains": strings.Contains,
 	}
@@ -765,6 +767,11 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 		set.MarginalRateBps = 0
 	}
 	set.PAYE = r.FormValue("paye") == "on"
+	if err := s.a.SetPAYEIncome(r.FormValue("paye_income")); err != nil {
+		http.Redirect(w, r, "/settings?msg="+url.QueryEscape("Not saved: "+err.Error()), http.StatusSeeOther)
+		return
+	}
+	set.PAYEIncomeCents = s.a.S.Settings().PAYEIncomeCents
 	switch v := model.Tri(r.FormValue("rewards_income")); v {
 	case model.Yes, model.No:
 		set.RewardsIncome = v

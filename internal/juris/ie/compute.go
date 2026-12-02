@@ -281,6 +281,45 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 		}
 	}
 
+	// USC and PRSI on investment income, as estimates. USC does not apply to
+	// deposit interest; PRSI can apply to dividends and interest alike.
+	uscBase := divIEGross + divForeign + rewardIncome
+	prsiBase := uscBase + grossUp(dirtPaid, rules.DIRTRate.Value) + untaxed
+	srcInv := concat(srcDivIE, srcDivForeign, srcRewards)
+	if prsiBase > 0 {
+		switch {
+		case len(rules.USCBands) == 0 || rules.PRSIUnearned.ID == "":
+			res.Flags = append(res.Flags, Flag{ID: "usc-prsi.no-rates",
+				Message: fmt.Sprintf("taxfold does not have the %d USC and PRSI rates yet, so they are not estimated.", year)})
+		default:
+			if uscBase > 0 && set.PAYEIncomeCents == 0 {
+				res.Flags = append(res.Flags, Flag{ID: "settings.paye-income",
+					Message: "Enter your gross pay and pensions for the year on the Settings page (`taxfold settings --paye-income 55000`) to estimate USC on dividends: the USC band depends on your total income."})
+			} else if uscBase > 0 {
+				usc := uscOn(set.PAYEIncomeCents+uscBase, rules) - uscOn(set.PAYEIncomeCents, rules)
+				ids := []string{rules.USCExempt.ID}
+				for _, b := range rules.USCBands {
+					if b.Upto.ID != "" {
+						ids = append(ids, b.Upto.ID)
+					}
+					ids = append(ids, b.Rate.ID)
+				}
+				add(Figure{ID: "usc.investment", Label: fmt.Sprintf("Estimated USC on dividends and other investment income, on top of pay of %s", eur(set.PAYEIncomeCents)),
+					Form: "Form 12", Amount: eur(usc), Sources: srcInv, Rules: ids,
+					Note: "USC does not apply to deposit interest. Source: " + srcUSCDeposit})
+			}
+			if set.PAYE {
+				add(Figure{ID: "prsi.investment", Label: "Estimated PRSI on dividends and deposit interest (none if you are 66 or over)",
+					Form: "Form 12", Amount: eur(prsiBase).MulPPM(rules.PRSIUnearned.Value), Sources: concat(srcInv, srcDirtPaid, srcUntaxed),
+					Rules: []string{rules.PRSIUnearned.ID, rules.DIRTRate.ID},
+					Note:  "Revenue says PRSI applies to deposit interest in some circumstances; check yours. DIRT-paid interest is counted gross."})
+			} else {
+				res.Flags = append(res.Flags, Flag{ID: "prsi.not-paye",
+					Message: "PRSI for the self-employed (Class S, with a minimum payment) is not estimated."})
+			}
+		}
+	}
+
 	// Which income tax return.
 	nonPAYENet := untaxed + divIEGross + divForeign + otherIncome + rewardIncome
 	if nonPAYENet > 0 {
@@ -844,4 +883,27 @@ func rewardFlag(res *Result, year int, rewards []model.Trade, decision model.Tri
 		Message: fmt.Sprintf("You received %d crypto rewards in %d (%s), %s. %s Source: %s",
 			len(rewards), year, strings.Join(parts, ", "), valueNote, decisionNote, srcCryptoTDM),
 		Refs: refs})
+}
+
+// uscOn is the USC on a year's total income (cents): none at or below the
+// exemption limit, otherwise every euro band by band, rounded to the cent.
+func uscOn(income int64, r Rules) int64 {
+	if income <= r.USCExempt.Value {
+		return 0
+	}
+	var prev, sum int64 // sum in cents x bps
+	for _, b := range r.USCBands {
+		upto := b.Upto.Value
+		if b.Upto.ID == "" || upto > income {
+			upto = income
+		}
+		if upto > prev {
+			sum += (upto - prev) * b.Rate.Value
+			prev = upto
+		}
+		if prev >= income {
+			break
+		}
+	}
+	return (sum + 5000) / 10000
 }

@@ -69,6 +69,15 @@ func TestPricesValueRewards(t *testing.T) {
 	if err := a.SetRewardsIncome("maybe"); err == nil {
 		t.Fatal("bad decision accepted")
 	}
+	if err := a.SetPAYEIncome("€55,000.00"); err != nil || a.S.Settings().PAYEIncomeCents != 5500000 {
+		t.Fatalf("pay = %d, %v", a.S.Settings().PAYEIncomeCents, err)
+	}
+	if err := a.SetPAYEIncome("lots"); err == nil {
+		t.Fatal("bad pay accepted")
+	}
+	if err := a.SetPAYEIncome(""); err != nil || a.S.Settings().PAYEIncomeCents != 0 {
+		t.Fatal("empty pay must clear it")
+	}
 }
 
 func TestReorgResolvesMerger(t *testing.T) {

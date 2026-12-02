@@ -242,7 +242,11 @@ The `ie` package implements, per tax year:
   marginal rate. Foreign tax is credited up to the treaty rate (table
   `DividendTreatyRate`, US 15% so far) and capped at the Irish tax on the
   dividend; who withheld is a per-institution setting, unknown by default.
-  USC and PRSI are not estimated yet.
+- **USC and PRSI** on investment income (rules tables `USCBands`,
+  `USCExempt`, `PRSIUnearned`; 2026 only so far). USC is stacked on the gross
+  pay the person enters (`paye_income_cents`) and never charged on deposit
+  interest; PRSI (PAYE only, blended rate for a mid-year change) covers
+  dividends and interest. A year without rates is flagged, never guessed.
 - **Funds/ETFs** (`funds.go`): trades with `Class: fund` skip CGT. Sales are
   matched FIFO per ISIN and taxed at the exit-tax rate for the year (or
   `Settings.ExitTaxRateBps` if set, shown as `settings.exit.rate`); no
