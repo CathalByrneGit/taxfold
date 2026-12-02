@@ -77,38 +77,51 @@ mapping twins.
 
 ### Next
 
-1. Verify each bank profile against a real export (shape only) and flip `Verified`.
-2. 4-week rule (s581): done for shares: identification, loss restriction,
-   and release of the restricted loss against a gain on the shares bought
-   back (tracked per lot, capped at that gain). Corporate actions with market
-   values: done (`taxfold value reorg`).
-3. Foreign tax credit per dividend: done for the US (15%); more treaty
-   countries as needed. USC and PRSI on investment income: done for 2026
-   (2027 rates to add once confirmed). Not covered: the 3% USC surcharge on
-   non-PAYE income over €100,000, medical-card USC rates, Class S PRSI.
-5. XLSX ingest: done with excelize (dates and numbers read as stored). Text PDFs: Bank of Ireland
-   statements are done (`boi-pdf`, via the approved `ledongthuc/pdf`). The
-   Revolut trading statement PDF is not needed for commissions: the CSV's
-   totals already include them (checked 2026-12-02). Its ISINs would help
-   recognise funds. Employment income is out of scope (user, 2026-12-02):
-   Revenue's own PAYE records cover it; taxfold only takes gross pay as one
-   optional setting, for USC on investment income.
-6. FX conversion: done (2026-12-02). `taxfold fx update` fetches the ECB
-   file on request, or `fx import` takes eurofxref-hist or an ECB Data Portal
-   CSV; trades and payments not in euro are converted in the report at the
-   day's rate, with the file's SHA-256 as a rule line.
-9. Crypto (Revolut crypto export, done 2026-12-02): rewards have no value in
-   the export and Revenue's crypto manual (Part 02-01-03) is silent on staking,
-   so they enter the pool at zero cost and are flagged. Values the person
-   enters (done 2026-12-02, `taxfold value`, Values page): coin prices value
-   rewards, and market values settle mergers and spin-offs (s584). Whether
-   rewards are income is the person's setting. Still to do: Revenue's own
-   position on staking if it publishes one. Token migrations and ticker changes: done (`rename` side in the
-   trades template).
-7. Form 11 scope: rental income, self-employment, preliminary tax.
-8. AI and analytics: see the next section. A1 (`taxfold mcp`), A2 (mappings)
-   A3 (model-suggested mappings), A4 (scanned PDFs), A5 (kind suggestions) and
-   analytics 2 and 3 are done.
+Open items first, then what is done (for the record).
+
+1. **Web app polish** (Svelte + kit-ui): a command palette (kit-ui
+   CommandPalette: jump to a page, a record, a figure), keyboard shortcuts on
+   Review (moneyflow style: move, change kind, queue, apply), and Playwright
+   end-to-end tests run by `make check` (as Kishtin's `e2e/`), covering
+   import, queue, apply, settings and values with synthetic data. Then delete
+   the old classic-page screenshots in `docs/screenshots/` once PR #3 is merged.
+2. **2027 rates**: USC bands and PRSI for 2027 once Revenue and the DSP
+   publish them (2027 is flagged until then); check the rest of the 2027 table.
+3. **Account balances**: keep a statement's running balance at import
+   (`Record.Balance`, profiles, a migration). Unlocks running-balance gap
+   checks and an effective interest rate per account.
+4. **Verify bank profiles** against real exports (shape only) and flip
+   `Verified`: AIB, PTSB, bunq, Raisin, Revolut current account.
+5. **ETFs from ISINs**: recognise funds automatically (exit tax, not CGT) from
+   an ISIN, e.g. the Revolut trading PDF's portfolio table. Only matters once
+   ETFs are held.
+6. **More dividend treaties** beyond the US (UK, Germany, ...) as needed.
+7. **Form 11 scope**: rental income, self-employment, preliminary tax, the 3%
+   USC surcharge on non-PAYE income over €100,000, medical-card USC, Class S PRSI.
+
+Done:
+
+- 4-week rule (s581) for shares: identification, loss restriction, and release
+  of the restricted loss against a gain on the shares bought back (per lot,
+  capped at that gain). Corporate actions with market values (`taxfold value
+  reorg`), splits, cash takeovers, position closures, renames.
+- Dividends: foreign tax credit (US 15%). USC and PRSI on investment income
+  for 2026.
+- Ingest: XLSX (excelize), Bank of Ireland PDF statements, Revolut trading
+  (all-time history; its totals include commissions, checked against the PDF)
+  and crypto exports. Employment income is out of scope (user, 2026-12-02):
+  Revenue's PAYE records cover it; taxfold only takes gross pay as an optional
+  setting for USC.
+- FX: ECB rates on request (`taxfold fx update`, or `fx import` of
+  eurofxref-hist or an ECB Data Portal CSV); trades and payments not in euro
+  converted at the day's rate, with the file's SHA-256 as evidence.
+- Crypto: rewards enter at zero cost and are flagged (Revenue's manual is
+  silent on staking); coin prices and the rewards-income decision are the
+  person's (`taxfold value`, Settings); token migrations become renames.
+- Analytics: plan, year by year, deadlines, completeness checks (see below).
+- AI: A1 to A5 (see below).
+- Web app: every page in Svelte + kit-ui over the JSON API; html/template
+  pages removed.
 
 ## AI and analytics plan (agreed 2026-12-01)
 
@@ -217,7 +230,4 @@ type Jurisdiction interface {
 
 ## Later options
 
-- Svelte + kit-ui web app: done 2026-12-02. All eleven pages are Svelte views
-  over the JSON API; the html/template pages are removed. Later: a command
-  palette (kit-ui CommandPalette), keyboard shortcuts for review, and
-  Playwright end-to-end tests in `make check` (as Kishtin's e2e/).
+- Svelte + kit-ui web app: done 2026-12-02 (polish is Next #1).
