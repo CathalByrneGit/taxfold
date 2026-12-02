@@ -90,7 +90,9 @@ mapping twins.
    statements are done (`boi-pdf`, via the approved `ledongthuc/pdf`). The
    Revolut trading statement PDF is not needed for commissions: the CSV's
    totals already include them (checked 2026-12-02). Its ISINs would help
-   recognise funds; next the Employment Detail Summary (pay for USC).
+   recognise funds. Employment income is out of scope (user, 2026-12-02):
+   Revenue's own PAYE records cover it; taxfold only takes gross pay as one
+   optional setting, for USC on investment income.
 6. FX conversion: done (2026-12-02). `taxfold fx update` fetches the ECB
    file on request, or `fx import` takes eurofxref-hist or an ECB Data Portal
    CSV; trades and payments not in euro are converted in the report at the
