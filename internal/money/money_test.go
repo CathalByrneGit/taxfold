@@ -53,3 +53,30 @@ func TestString(t *testing.T) {
 		t.Fatalf("got %q", s)
 	}
 }
+
+func TestConvertPer(t *testing.T) {
+	for _, c := range []struct {
+		minor int64
+		rate  string
+		want  int64
+	}{
+		{9000, "1.1994", 7504},     // 75.0375... -> 75.04
+		{17, "1.1626", 15},         // 0.1462... -> 0.15
+		{-16512, "1.1001", -15010}, // -150.095... -> -150.10 (half away from zero)
+		{100, "2", 50},
+		{1, "2", 1},   // 0.005 -> 0.01
+		{-1, "2", -1}, // -0.005 -> -0.01
+		{0, "1.5", 0},
+		{12345, "1", 12345},
+	} {
+		got, err := New(c.minor, "USD").ConvertPer(c.rate, "eur")
+		if err != nil || got.Minor != c.want || got.Currency != "EUR" {
+			t.Errorf("%d / %s = %v, %v; want %d", c.minor, c.rate, got, err, c.want)
+		}
+	}
+	for _, bad := range []string{"", "0", "-1.2", "abc"} {
+		if _, err := New(100, "USD").ConvertPer(bad, "EUR"); err == nil {
+			t.Errorf("rate %q should fail", bad)
+		}
+	}
+}

@@ -18,6 +18,15 @@ type draft struct {
 	Amount      money.Amount
 	Withheld    money.Amount
 	Kind        model.Kind // optional: set only when the format states it unambiguously
+	Key         string     // optional: same transaction across overlapping exports
+}
+
+// rowOut is what a mixed profile makes of one row: a cash record, a trade,
+// or neither (skipped), with an optional warning for the person.
+type rowOut struct {
+	Record  *draft
+	Trade   *model.Trade
+	Warning string
 }
 
 // Profile describes one export format.
@@ -37,6 +46,7 @@ type Profile struct {
 
 	Record func(r row) (*draft, error)       // cash statements
 	Trade  func(r row) (*model.Trade, error) // trade histories
+	Row    func(r row) (rowOut, error)       // exports mixing cash and trades
 }
 
 func (p *Profile) missing(header []string) []string {

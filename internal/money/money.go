@@ -5,6 +5,7 @@ package money
 import (
 	"errors"
 	"fmt"
+	"math/big"
 	"strings"
 )
 
@@ -102,4 +103,28 @@ func (a Amount) String() string {
 		sign, m = "-", -m
 	}
 	return fmt.Sprintf("%s %s%d.%02d", a.Currency, sign, m/100, m%100)
+}
+
+// ConvertPer converts a into currency to using rate, written as units of a's
+// currency per one unit of to (e.g. "1.1626" USD per EUR). The result is
+// rounded to the nearest cent, halves away from zero, using exact integer
+// arithmetic: no floats touch money (AGENTS.md #1).
+func (a Amount) ConvertPer(rate, to string) (Amount, error) {
+	r, ok := new(big.Rat).SetString(strings.TrimSpace(rate))
+	if !ok || r.Sign() <= 0 {
+		return Amount{}, fmt.Errorf("money: invalid exchange rate %q", rate)
+	}
+	q := new(big.Rat).Quo(new(big.Rat).SetInt64(a.Minor), r)
+	num, den := new(big.Int).Abs(q.Num()), q.Denom()
+	// round half away from zero: (2*num + den) / (2*den)
+	n := new(big.Int).Add(new(big.Int).Mul(num, big.NewInt(2)), den)
+	n.Quo(n, new(big.Int).Mul(den, big.NewInt(2)))
+	if !n.IsInt64() {
+		return Amount{}, errors.New("money: converted amount out of range")
+	}
+	minor := n.Int64()
+	if q.Sign() < 0 {
+		minor = -minor
+	}
+	return New(minor, to), nil
 }

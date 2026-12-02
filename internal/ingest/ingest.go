@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/CathalByrneGit/taxfold/internal/model"
@@ -86,6 +87,8 @@ func Try(data []byte, p *Profile) (*Result, []RowError, error) {
 // parse maps rows with p. With errs nil the first bad row is an error;
 // otherwise bad rows are collected (up to maxRowErrors) and skipped.
 func parse(data []byte, header []string, rows [][]string, p *Profile, errs *[]RowError) (*Result, error) {
+	warnRows := map[string][]int{}
+	var warnOrder []string
 	hash := Hash(data)
 	res := &Result{FileHash: hash, Profile: p.Name, Institution: p.Institution, Verified: p.Verified}
 	idx := index(header)
@@ -110,29 +113,34 @@ func parse(data []byte, header []string, rows [][]string, p *Profile, errs *[]Ro
 			}
 			return nil
 		}
-		if p.Trade != nil {
-			t, err := p.Trade(r)
-			if err != nil {
-				if ferr := fail(err); ferr != nil {
-					return nil, ferr
-				}
-				continue
-			}
-			if t == nil {
-				res.Skipped++
-				continue
-			}
-			t.ID, t.FileHash, t.Row = id, hash, rowNo
-			res.Trades = append(res.Trades, *t)
-			continue
+		var out rowOut
+		var err error
+		switch {
+		case p.Row != nil:
+			out, err = p.Row(r)
+		case p.Trade != nil:
+			out.Trade, err = p.Trade(r)
+		default:
+			out.Record, err = p.Record(r)
 		}
-		d, err := p.Record(r)
 		if err != nil {
 			if ferr := fail(err); ferr != nil {
 				return nil, ferr
 			}
 			continue
 		}
+		if out.Warning != "" {
+			if _, ok := warnRows[out.Warning]; !ok {
+				warnOrder = append(warnOrder, out.Warning)
+			}
+			warnRows[out.Warning] = append(warnRows[out.Warning], rowNo)
+		}
+		if t := out.Trade; t != nil {
+			t.ID, t.FileHash, t.Row = id, hash, rowNo
+			res.Trades = append(res.Trades, *t)
+			continue
+		}
+		d := out.Record
 		if d == nil {
 			res.Skipped++
 			continue
@@ -140,7 +148,7 @@ func parse(data []byte, header []string, rows [][]string, p *Profile, errs *[]Ro
 		rec := model.Record{
 			ID: id, FileHash: hash, Row: rowNo, Profile: p.Name, Institution: firstNonEmpty(d.Institution, p.Institution),
 			Account: d.Account, Date: d.Date, Amount: d.Amount, Description: d.Description,
-			Kind: model.KindUnknown, Withheld: d.Withheld, Version: 1,
+			Kind: model.KindUnknown, Withheld: d.Withheld, Version: 1, Key: d.Key,
 		}
 		if rec.Withheld.Currency == "" {
 			rec.Withheld = money.New(0, rec.Amount.Currency)
@@ -149,6 +157,23 @@ func parse(data []byte, header []string, rows [][]string, p *Profile, errs *[]Ro
 			rec.Kind, rec.KindBy = d.Kind, "profile"
 		}
 		res.Records = append(res.Records, rec)
+	}
+	// One line per distinct warning, naming its rows.
+	for _, w := range warnOrder {
+		rows := warnRows[w]
+		label := "row"
+		if len(rows) > 1 {
+			label = "rows"
+		}
+		parts := make([]string, 0, len(rows))
+		for i, n := range rows {
+			if i == 10 {
+				parts = append(parts, fmt.Sprintf("and %d more", len(rows)-10))
+				break
+			}
+			parts = append(parts, strconv.Itoa(n))
+		}
+		res.Warnings = append(res.Warnings, fmt.Sprintf("%s %s: %s", label, strings.Join(parts, ", "), w))
 	}
 	return res, nil
 }

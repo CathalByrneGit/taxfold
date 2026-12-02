@@ -270,7 +270,7 @@ func TestRecordsPagingAndFilter(t *testing.T) {
 	}
 	var divs page
 	callOK(t, a, "list_records", map[string]any{"year": 2026, "kind": "dividend_foreign"}, &divs)
-	if divs.Total != 1 || divs.Records[0].Kind != model.KindDividendForeign {
+	if want := len(a.RecordsIn(2026, model.KindDividendForeign)); want == 0 || divs.Total != want || divs.Records[0].Kind != model.KindDividendForeign {
 		t.Fatalf("dividends = %+v", divs)
 	}
 	var empty page

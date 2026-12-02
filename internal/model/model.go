@@ -65,6 +65,9 @@ type Record struct {
 	KindBy      string       `json:"kind_by"`  // "rule:<id>", "user", or "profile"
 	Withheld    money.Amount `json:"withheld"` // tax already deducted (e.g. DWT), if known
 	Version     int          `json:"version"`
+	// Key identifies the same transaction across overlapping exports, when
+	// the source gives one (e.g. an exact timestamp). Empty if not.
+	Key string `json:"key,omitempty"`
 }
 
 // Year returns the record's calendar (tax) year.
@@ -99,6 +102,7 @@ type Trade struct {
 	Total    money.Amount `json:"total"`           // EUR paid (buy, incl. fees) or received (sell, net of fees)
 	Class    AssetClass   `json:"class,omitempty"` // empty means share
 	ISIN     string       `json:"isin,omitempty"`
+	Key      string       `json:"key,omitempty"` // as Record.Key
 }
 
 // AssetClass decides which tax regime a trade falls under.
