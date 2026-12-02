@@ -92,10 +92,11 @@ mapping twins.
    records not in euro (they are flagged today).
 9. Crypto (Revolut crypto export, done 2026-12-02): rewards have no value in
    the export and Revenue's crypto manual (Part 02-01-03) is silent on staking,
-   so they enter the pool at zero cost and are flagged. Still to do: a way to
-   set a value on imported rewards (and on spin-off shares such as GEHC, with
-   the parent's cost apportioned under s584), and income treatment once Revenue
-   states one. Token migrations and ticker changes: done (`rename` side in the
+   so they enter the pool at zero cost and are flagged. Values the person
+   enters (done 2026-12-02, `taxfold value`, Values page): coin prices value
+   rewards, and market values settle mergers and spin-offs (s584). Whether
+   rewards are income is the person's setting. Still to do: Revenue's own
+   position on staking if it publishes one. Token migrations and ticker changes: done (`rename` side in the
    trades template).
 7. Form 11 scope: rental income, self-employment, preliminary tax.
 8. AI and analytics: see the next section. A1 (`taxfold mcp`), A2 (mappings)

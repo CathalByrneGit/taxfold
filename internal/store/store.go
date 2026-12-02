@@ -59,6 +59,13 @@ type Store interface {
 	SaveMapping(m Mapping) error
 	// RemoveMapping deletes a format. Records it imported are kept.
 	RemoveMapping(name string) error
+	// Inputs lists values the person typed in, oldest first, removed ones
+	// included (with RemovedAt set).
+	Inputs() []Input
+	// AddInput stores a value and returns it with its ID and AddedAt.
+	AddInput(in Input) (Input, error)
+	// RemoveInput marks a value removed; it stays on file.
+	RemoveInput(id string) error
 	// RecordModelCall appends evidence of a model call (AGENTS.md #8).
 	RecordModelCall(c ModelCall) error
 	// ModelCalls lists every model call, oldest first.
@@ -85,6 +92,16 @@ type Edit struct {
 	At       string     `json:"at"`
 	By       string     `json:"suggested_by,omitempty"` // empty: the person; "llm:<model>": a model
 	Reason   string     `json:"reason,omitempty"`
+}
+
+// Input is a value the person typed in that no file holds. Kind names the
+// shape of Body ("price", "reorg"); internal/app decodes and checks it.
+type Input struct {
+	ID        string          `json:"id"`
+	Kind      string          `json:"kind"`
+	Body      json.RawMessage `json:"body"`
+	AddedAt   string          `json:"added_at"`
+	RemovedAt string          `json:"removed_at,omitempty"`
 }
 
 // Mapping is a saved file format. Spec is the ingest.Mapping JSON; the store

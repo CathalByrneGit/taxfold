@@ -293,6 +293,21 @@ func (s *Server) toolList() []tool {
 			},
 		},
 		{
+			Name:  "list_values",
+			Title: "Values the person entered",
+			Description: "Values no file holds that the person typed in: coin prices (valuing crypto rewards) and the market values that settle a merger or spin-off. " +
+				"Removed ones are listed with removed_at. You cannot add or remove values: if one is missing (e.g. a crypto.rewards or cgt.action flag), tell the person " +
+				"which figures are needed and that they can enter them with `taxfold value` or on the Values page.",
+			Input:    object(nil),
+			ReadOnly: true, Idempotent: true,
+			run: func(args json.RawMessage) (any, error) {
+				if err := decode(args, &struct{}{}); err != nil {
+					return nil, err
+				}
+				return s.a.Values(), nil
+			},
+		},
+		{
 			Name:  "run_checks",
 			Title: "Completeness checks",
 			Description: "Look for signs a tax year's records are incomplete: statements that start late or stop early, months with no records, and transfers between own accounts with only one side imported. " +

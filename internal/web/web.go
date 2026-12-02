@@ -58,7 +58,7 @@ func New(a *app.App) (*Server, error) {
 		"contains": strings.Contains,
 	}
 	s := &Server{a: a, token: hex.EncodeToString(b), tmpl: map[string]*template.Template{}}
-	for _, page := range []string{"dashboard", "records", "review", "import", "settings", "explain", "deadlines", "checks", "formats"} {
+	for _, page := range []string{"dashboard", "records", "review", "import", "settings", "explain", "deadlines", "checks", "formats", "values"} {
 		files := []string{"templates/layout.html", "templates/inspector.html", "templates/" + page + ".html"}
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templatesFS, files...)
 		if err != nil {
@@ -108,6 +108,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /settings", s.settingsPost)
 	mux.HandleFunc("POST /settings/model", s.settingsModelPost)
 	mux.HandleFunc("POST /settings/fx", s.settingsFXPost)
+	mux.HandleFunc("GET /values", s.values)
+	mux.HandleFunc("POST /values/price", s.valuesPrice)
+	mux.HandleFunc("POST /values/reorg", s.valuesReorg)
+	mux.HandleFunc("POST /values/remove", s.valuesRemove)
 	mux.HandleFunc("GET /explain", s.explain)
 	mux.HandleFunc("GET /deadlines", s.deadlines)
 	mux.HandleFunc("GET /checks", s.checks)
@@ -678,6 +682,54 @@ func (s *Server) settingsFXPost(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/settings?msg=Exchange+rates+updated#fx", http.StatusSeeOther)
 }
 
+func (s *Server) values(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, "values", page{Title: "Values you entered", Year: s.year(r), Data: map[string]any{"Values": s.a.Values()}})
+}
+
+func (s *Server) valuesDone(w http.ResponseWriter, r *http.Request, v app.Value, err error) {
+	if err != nil {
+		http.Redirect(w, r, "/values?msg="+url.QueryEscape("Not added: "+err.Error()), http.StatusSeeOther)
+		return
+	}
+	msg := "Added " + v.ID + ": " + v.Summary
+	if v.Reorg != nil && v.Reorg.Cash.Minor > 0 {
+		msg += ". The matching cash payment, if any, is queued as sale proceeds on the Review page."
+	}
+	http.Redirect(w, r, "/values?msg="+url.QueryEscape(msg), http.StatusSeeOther)
+}
+
+func (s *Server) valuesPrice(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	v, err := s.a.AddPrice(model.Price{Asset: r.FormValue("asset"), EUR: r.FormValue("eur"), From: r.FormValue("from"), To: r.FormValue("to"), Note: r.FormValue("note")})
+	s.valuesDone(w, r, v, err)
+}
+
+func (s *Server) valuesReorg(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	v, err := s.a.AddReorgForm(r.FormValue("date"), r.FormValue("from"), r.FormValue("to"), r.FormValue("qty"),
+		r.FormValue("new_value"), r.FormValue("retained_value"), r.FormValue("cash"), r.FormValue("note"))
+	s.valuesDone(w, r, v, err)
+}
+
+func (s *Server) valuesRemove(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	id := r.FormValue("id")
+	msg := "Removed " + id + ". It stays listed; reports no longer use it."
+	if err := s.a.RemoveValue(id); err != nil {
+		msg = "Not removed: " + err.Error()
+	}
+	http.Redirect(w, r, "/values?msg="+url.QueryEscape(msg), http.StatusSeeOther)
+}
+
 func (s *Server) settingsModelPost(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -713,6 +765,12 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 		set.MarginalRateBps = 0
 	}
 	set.PAYE = r.FormValue("paye") == "on"
+	switch v := model.Tri(r.FormValue("rewards_income")); v {
+	case model.Yes, model.No:
+		set.RewardsIncome = v
+	default:
+		set.RewardsIncome = ""
+	}
 	if v := strings.TrimSpace(r.FormValue("exit_rate")); v == "" {
 		set.ExitTaxRateBps = 0
 	} else {

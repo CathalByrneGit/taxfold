@@ -322,7 +322,7 @@ func checkHoldings(res *Result) []string {
 			stated[c.Asset] = true
 			if got := held[c.Asset]; got != c.Qty {
 				warnings = append(warnings, fmt.Sprintf("%s: Revolut moved %s shares on %s, but this file's rows give %s. Shares arrived or left without a row "+
-					"(a spin-off, or rows in another export); enter the difference with its cost in the trades template", c.Asset, qtyString(c.Qty), day, qtyString(got)))
+					"(a spin-off, or rows in another export). For a spin-off, enter the market values on the Values page (`taxfold value reorg`); for missing rows, import the other export", c.Asset, qtyString(c.Qty), day, qtyString(got)))
 				continue
 			}
 			matched++

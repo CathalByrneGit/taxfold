@@ -32,12 +32,16 @@ const (
 	// KindFundDistribution is a payout from a fund or ETF. It is taxed at the
 	// exit-tax rate, not as a dividend.
 	KindFundDistribution Kind = "fund_distribution"
+	// KindProceeds is cash from disposing of an asset (e.g. the cash part of
+	// a merger). The gain is computed from the trade or the values entered
+	// for it, so the cash itself is not income.
+	KindProceeds Kind = "sale_proceeds"
 )
 
 // Kinds lists every valid Kind in display order.
 var Kinds = []Kind{
 	KindUnknown, KindTransfer, KindSpending, KindSalary, KindInterest,
-	KindDividendIrish, KindDividendForeign, KindFundDistribution, KindFee, KindRefund, KindOtherIncome,
+	KindDividendIrish, KindDividendForeign, KindFundDistribution, KindFee, KindRefund, KindOtherIncome, KindProceeds,
 }
 
 // ParseKind validates a Kind string.
@@ -194,6 +198,38 @@ type Settings struct {
 	// FX records the ECB reference-rate file in use, kept as a blob by its
 	// SHA-256 (AGENTS.md #8: fetched only when the person asks).
 	FX FXSettings `json:"fx,omitempty"`
+	// RewardsIncome is the person's decision on crypto rewards (staking):
+	// yes counts their value as other income when received; no or unknown
+	// counts none. Revenue's guidance is silent, so it is theirs to make.
+	RewardsIncome Tri `json:"rewards_income,omitempty"`
+}
+
+// Price is a value per unit, in euro, that the person entered for an asset
+// over a range of dates (inclusive). It values rewards that came with none.
+type Price struct {
+	ID    string `json:"id,omitempty"` // the input it came from
+	Asset string `json:"asset"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+	EUR   string `json:"eur"` // decimal text, e.g. "5.53"
+	Note  string `json:"note,omitempty"`
+}
+
+// Reorg is a merger, share exchange or spin-off the person resolved with
+// market values on the day, which no export gives. The cost of the From
+// holding is split in proportion to Retained (old shares kept, for a
+// spin-off), New (the To shares received) and Cash; the cash part is a
+// disposal, the rest carries over with the original dates (TCA 1997 s584).
+type Reorg struct {
+	ID       string       `json:"id,omitempty"`
+	Date     string       `json:"date"`
+	From     string       `json:"from"`
+	To       string       `json:"to"`
+	ToQty    int64        `json:"to_qty"` // new shares received, scaled by QtyScale
+	Retained money.Amount `json:"retained"`
+	New      money.Amount `json:"new"`
+	Cash     money.Amount `json:"cash"`
+	Note     string       `json:"note,omitempty"`
 }
 
 // FXSettings identifies the exchange-rate file trades not in euro are

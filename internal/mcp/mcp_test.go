@@ -192,7 +192,7 @@ func TestToolList(t *testing.T) {
 	}
 	sort.Strings(names)
 	want := []string{"explain_figure", "get_report", "get_review_queue", "get_settings", "import_file",
-		"list_deadlines", "list_files", "list_profiles", "list_records", "list_trades", "list_years", "queue_kind_change", "run_checks", "test_mapping"}
+		"list_deadlines", "list_files", "list_profiles", "list_records", "list_trades", "list_values", "list_years", "queue_kind_change", "run_checks", "test_mapping"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("tools = %v\nwant    %v", names, want)
 	}

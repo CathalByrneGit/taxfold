@@ -180,3 +180,105 @@ func TestRename(t *testing.T) {
 		t.Fatalf("rename of nothing: %v %+v", err, res)
 	}
 }
+
+// Reorganisations the person resolved with market values (TCA 1997 s584,
+// s586; Revenue TDM Part 19-04-10): each lot's cost is split by value
+// between old shares kept, new shares and cash; the cash part is a disposal.
+func TestReorgs(t *testing.T) {
+	e := func(c int64) money.Amount { return money.New(c, "EUR") }
+	t.Run("merger paying shares and cash", func(t *testing.T) {
+		// Cost €1,000. Received 5 NEW worth €1,500 and €500 cash:
+		// the cash takes 500/2000 of the cost (€250); NEW keeps €750.
+		trades := []model.Trade{
+			trade("b", "2025-01-10", "OLD", model.Buy, 10*q, 100000),
+			trade("a1", "2026-06-01", "OLD", model.Action, -10*q, 0),
+			trade("a2", "2026-06-01", "NEW", model.Action, 5*q, 0),
+			trade("s", "2026-09-01", "NEW", model.Sell, 5*q, 160000),
+		}
+		r := model.Reorg{ID: "v1", Date: "2026-06-01", From: "OLD", To: "NEW", ToQty: 5 * q, Retained: e(0), New: e(150000), Cash: e(50000)}
+		res, err := Compute(2026, nil, trades, model.DefaultSettings(), Inputs{Reorgs: []model.Reorg{r}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cash := disposal(t, res, "v1")
+		if cash.Proceeds.Minor != 50000 || cash.Cost.Minor != 25000 || cash.Gain.Minor != 25000 || cash.Qty != 10*q || cash.Asset != "OLD" {
+			t.Fatalf("cash part = %+v", cash)
+		}
+		if d := disposal(t, res, "s"); d.Cost.Minor != 75000 || d.Lots[0] != "b" {
+			t.Fatalf("NEW sale = %+v", d)
+		}
+		if hasFlag(res, "cgt.action") || hasFlag(res, "cgt.unmatched") {
+			t.Fatalf("flags = %+v", res.Flags)
+		}
+	})
+	t.Run("spin-off with no row", func(t *testing.T) {
+		// 3 PAR cost €900; 1 KID received. PAR worth €800 after, KID €200:
+		// KID takes €180, PAR keeps €720 and its 3 shares.
+		trades := []model.Trade{
+			trade("b", "2022-03-01", "PAR", model.Buy, 3*q, 90000),
+			trade("sk", "2026-04-01", "KID", model.Sell, 1*q, 25000),
+			trade("sp", "2026-05-01", "PAR", model.Sell, 3*q, 100000),
+		}
+		r := model.Reorg{ID: "v2", Date: "2023-01-04", From: "PAR", To: "KID", ToQty: 1 * q, Retained: e(80000), New: e(20000), Cash: e(0)}
+		res, err := Compute(2026, nil, trades, model.DefaultSettings(), Inputs{Reorgs: []model.Reorg{r}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := disposal(t, res, "sk"); d.Cost.Minor != 18000 || d.Gain.Minor != 7000 {
+			t.Fatalf("KID sale = %+v", d)
+		}
+		if d := disposal(t, res, "sp"); d.Cost.Minor != 72000 {
+			t.Fatalf("PAR sale = %+v", d)
+		}
+		for _, d := range res.Disposals {
+			if d.TradeID == "v2" {
+				t.Fatal("a spin-off with no cash is not a disposal")
+			}
+		}
+	})
+	t.Run("nothing held", func(t *testing.T) {
+		r := model.Reorg{ID: "v3", Date: "2026-01-01", From: "X", To: "Y", ToQty: q, New: e(100), Retained: e(0), Cash: e(0)}
+		res, err := Compute(2026, nil, nil, model.DefaultSettings(), Inputs{Reorgs: []model.Reorg{r}})
+		if err != nil || !hasFlag(res, "cgt.reorg.v3") {
+			t.Fatalf("%v %+v", err, res)
+		}
+	})
+}
+
+func TestRewardIncomeDecision(t *testing.T) {
+	crypto := func(tr model.Trade) model.Trade { tr.Class = model.ClassCrypto; return tr }
+	trades := []model.Trade{
+		crypto(trade("r1", "2026-02-01", "EXC", model.Reward, q, 300)),
+		crypto(trade("r2", "2026-03-01", "EXC", model.Reward, q, 200)),
+	}
+	for _, c := range []struct {
+		decision model.Tri
+		income   int64 // 0: no figure
+		flag     bool
+	}{
+		{model.TriUnknown, 0, true},
+		{model.No, 0, false},
+		{model.Yes, 500, false},
+	} {
+		set := model.DefaultSettings()
+		set.RewardsIncome = c.decision
+		res, err := Compute(2026, nil, trades, set)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, ok := res.Figure("income.crypto_rewards")
+		if (c.income == 0) == ok || ok && f.Amount.Minor != c.income || hasFlag(res, "crypto.rewards.2026") != c.flag {
+			t.Errorf("%s: figure %+v (%v), flags %+v", c.decision, f, ok, res.Flags)
+		}
+		if c.income > 0 && fig(t, res, "nonpaye.total") != c.income {
+			t.Errorf("%s: nonpaye.total = %d", c.decision, fig(t, res, "nonpaye.total"))
+		}
+	}
+	// An unvalued reward keeps the flag even after a decision.
+	set := model.DefaultSettings()
+	set.RewardsIncome = model.Yes
+	res, _ := Compute(2026, nil, append(trades, crypto(trade("r3", "2026-04-01", "EXC", model.Reward, q, 0))), set)
+	if !hasFlag(res, "crypto.rewards.2026") {
+		t.Fatalf("flags = %+v", res.Flags)
+	}
+}

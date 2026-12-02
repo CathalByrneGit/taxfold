@@ -389,3 +389,37 @@ func TestExchangeRates(t *testing.T) {
 		t.Fatalf("settings after:\n%s", w.Body.String())
 	}
 }
+
+func TestValuesPage(t *testing.T) {
+	s, h := setup(t)
+	form := func(path, body string) *httptest.ResponseRecorder {
+		req := authed(s, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		return do(h, req)
+	}
+	w := form("/values/price", "asset=dot&eur=5.53&from=2026-01-01&to=2026-01-31&note=app")
+	if loc := w.Header().Get("Location"); w.Code != http.StatusSeeOther || !strings.Contains(loc, "Added+v1") {
+		t.Fatalf("add price: %d %s", w.Code, loc)
+	}
+	w = form("/values/reorg", "date=2026-11-17&from=OLDCO&to=NEWCO&qty=0.5")
+	if loc := w.Header().Get("Location"); !strings.Contains(loc, "Not+added") {
+		t.Fatalf("reorg without a value: %s", loc)
+	}
+	if w = form("/values/reorg", "date=2026-11-17&from=OLDCO&to=NEWCO&qty=0.5&new_value=30&cash=90"); !strings.Contains(w.Header().Get("Location"), "Added+v2") {
+		t.Fatalf("add reorg: %s", w.Header().Get("Location"))
+	}
+	if w = form("/values/remove", "id=v1"); !strings.Contains(w.Header().Get("Location"), "Removed+v1") {
+		t.Fatalf("remove: %s", w.Header().Get("Location"))
+	}
+	body := do(h, authed(s, httptest.NewRequest("GET", "/values", nil))).Body.String()
+	for _, want := range []string{"DOT at €5.53 each, 2026-01-01 to 2026-01-31 (app)", "OLDCO on 2026-11-17", "Removed 20", "Stop using", "Settle it"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("values page lacks %q", want)
+		}
+	}
+	// The rewards decision is a setting.
+	w = form("/settings", "rewards_income=yes")
+	if w.Code != http.StatusSeeOther || s.a.S.Settings().RewardsIncome != model.Yes {
+		t.Fatalf("rewards setting: %d %q", w.Code, s.a.S.Settings().RewardsIncome)
+	}
+}

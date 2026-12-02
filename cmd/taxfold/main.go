@@ -41,6 +41,13 @@ Commands:
                         local model; shows what would be sent; --send reads it and
                         checks the rows against the statement's balances
   model-calls           every call made to a model: when, where, what (hashes)
+  value list            values you entered that no file holds (prices, mergers)
+  value price ASSET EUR --from D [--to D] [--note N]
+                        a coin's price in euro over dates, to value rewards
+  value reorg --date D --from OLD --to NEW --qty Q --new-value EUR
+              [--retained-value EUR] [--cash EUR] [--note N]
+                        resolve a merger or spin-off with market values on the day
+  value remove ID       stop using a value (it stays listed)
   fx                    show the exchange-rate file used for trades not in euro
   fx update             fetch the ECB's euro reference rates (the only time taxfold
                         contacts the ECB; kept by SHA-256 as evidence)
@@ -138,7 +145,18 @@ func run(args []string, out io.Writer) error {
 	var ics, send bool
 	var outFile string
 	var mf modelFlags
+	var vf valueFlags
+	var rewards string
 	switch cmd {
+	case "value":
+		fs.StringVar(&vf.from, "from", "", "price: first date; reorg: the old shares")
+		fs.StringVar(&vf.to, "to", "", "price: last date (default: --from); reorg: the new shares")
+		fs.StringVar(&vf.date, "date", "", "reorg: the day it happened (YYYY-MM-DD)")
+		fs.StringVar(&vf.qty, "qty", "", "reorg: number of new shares received")
+		fs.StringVar(&vf.newValue, "new-value", "", "reorg: market value in euro of the new shares received, on the day")
+		fs.StringVar(&vf.retained, "retained-value", "", "reorg (spin-off): market value in euro of the old shares you kept, on the day")
+		fs.StringVar(&vf.cash, "cash", "", "reorg: cash received in euro")
+		fs.StringVar(&vf.note, "note", "", "where the value came from (e.g. broker notice)")
 	case "import":
 		fs.StringVar(&profile, "profile", "", "force a profile instead of detecting it")
 	case "deadlines":
@@ -150,6 +168,7 @@ func run(args []string, out io.Writer) error {
 		fs.Float64Var(&exitRate, "exit-rate", -1, "override the exit-tax rate on funds/ETFs in percent (e.g. 35); 0 = use the rate in law")
 		fs.StringVar(&dirt, "dirt", "", "INSTITUTION=yes|no|unknown: does it deduct DIRT from interest?")
 		fs.StringVar(&paye, "paye", "", "true if you are a PAYE employee or pensioner")
+		fs.StringVar(&rewards, "rewards-income", "", "yes|no|unknown: count crypto staking rewards as income at their value")
 		fs.StringVar(&wht, "wht", "", "INSTITUTION=US|none|unknown: tax withheld abroad on its foreign dividends (US: 15% under the treaty)")
 		fs.StringVar(&mf.on, "model", "", "on or off: allow model suggestions (off by default)")
 		fs.StringVar(&mf.provider, "model-provider", "", "ollama or openai (any OpenAI-compatible server)")
@@ -191,6 +210,8 @@ func run(args []string, out io.Writer) error {
 		return cmdModelCalls(out, a, c)
 	case "fx":
 		return cmdFX(out, a, c, pos)
+	case "value":
+		return cmdValue(out, a, c, pos, vf)
 	case "extract":
 		return cmdExtract(out, a, c, pos, send, outFile)
 	case "import":
@@ -214,6 +235,11 @@ func run(args []string, out io.Writer) error {
 	case "settings":
 		if err := mf.apply(a); err != nil {
 			return err
+		}
+		if rewards != "" {
+			if err := a.SetRewardsIncome(rewards); err != nil {
+				return err
+			}
 		}
 		if wht != "" {
 			inst, val, ok := strings.Cut(wht, "=")
@@ -748,6 +774,57 @@ func cmdExtract(out io.Writer, a *app.App, c common, pos []string, send bool, ou
 	return nil
 }
 
+type valueFlags struct {
+	from, to, date, qty, newValue, retained, cash, note string
+}
+
+func cmdValue(out io.Writer, a *app.App, c common, pos []string, f valueFlags) error {
+	var v app.Value
+	var err error
+	switch {
+	case len(pos) == 0 || pos[0] == "list" && len(pos) == 1:
+		vs := a.Values()
+		if c.json {
+			return writeJSON(out, vs)
+		}
+		if len(vs) == 0 {
+			fmt.Fprintln(out, "No values entered. Add one with `taxfold value price` or `taxfold value reorg`.")
+			return nil
+		}
+		for _, v := range vs {
+			state := ""
+			if v.RemovedAt != "" {
+				state = " [removed " + v.RemovedAt + "]"
+			}
+			fmt.Fprintf(out, "%s  %-5s  %s%s\n", v.ID, v.Kind, v.Summary, state)
+		}
+		return nil
+	case pos[0] == "remove" && len(pos) == 2:
+		if err := a.RemoveValue(pos[1]); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Removed %s. It stays listed; reports no longer use it.\n", pos[1])
+		return nil
+	case pos[0] == "price" && len(pos) == 3:
+		v, err = a.AddPrice(model.Price{Asset: pos[1], EUR: pos[2], From: f.from, To: f.to, Note: f.note})
+	case pos[0] == "reorg" && len(pos) == 1:
+		v, err = a.AddReorgForm(f.date, f.from, f.to, f.qty, f.newValue, f.retained, f.cash, f.note)
+	default:
+		return errors.New("usage: taxfold value [list | price ASSET EUR --from D [--to D] | reorg --date D --from OLD --to NEW --qty Q --new-value EUR [--retained-value EUR] [--cash EUR] | remove ID]")
+	}
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, v)
+	}
+	fmt.Fprintf(out, "Added %s: %s\n", v.ID, v.Summary)
+	if v.Reorg != nil && v.Reorg.Cash.Minor > 0 {
+		fmt.Fprintln(out, "The matching cash payment, if any, is queued as sale proceeds: run `taxfold review` to see it and `taxfold review apply` to commit.")
+	}
+	return nil
+}
+
 func cmdFX(out io.Writer, a *app.App, c common, pos []string) error {
 	var st app.FXStatus
 	var err error
@@ -848,6 +925,14 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate flo
 		exit = app.BpsToPercent(set.ExitTaxRateBps) + " (your override)"
 	}
 	fmt.Fprintf(out, "PAYE: %v\nMarginal rate: %s\nExit tax on funds/ETFs: %s\n", set.PAYE, rate, exit)
+	switch set.RewardsIncome {
+	case model.Yes:
+		fmt.Fprintln(out, "Crypto rewards: counted as income at their value")
+	case model.No:
+		fmt.Fprintln(out, "Crypto rewards: not counted as income")
+	default:
+		fmt.Fprintln(out, "Crypto rewards as income: not decided (no income counted)")
+	}
 	st := a.ModelStatus()
 	switch {
 	case !st.Enabled:

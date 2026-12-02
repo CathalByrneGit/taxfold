@@ -53,9 +53,10 @@ exchange rate for each row.
   the number of shares. A takeover paid fully in cash (cash in, the shares
   gone, in the same moment) is treated as a sale. A merger paying new shares,
   or cash and shares, is not applied: it is flagged in the report until you
-  enter the result in the trades template, because the cost has to be split
-  by market value.
+  settle it with the market values on the day (see [Values you enter](#values-you-enter)),
+  because the cost has to be split by market value.
 - **Spin-offs** (for example GE HealthCare from GE) often have no row at all.
+  Settle them the same way, giving the value of the old shares you kept too.
 - **Older exports.** In August 2023 Revolut moved every position from Revolut
   Trading Ltd to Revolut Securities Europe UAB. Those rows are not sales;
   taxfold skips them and compares each quantity moved with the holding your
@@ -81,7 +82,10 @@ as stocks.
 - **Staking and learn rewards** add coins, but the export gives them no value,
   and Revenue's crypto guidance ([Part 02-01-03](https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-02/02-01-03.pdf))
   does not say how they are taxed. taxfold adds them to your holding at a cost
-  of zero, counts no income, and flags each year's rewards in the report.
+  of zero and flags each year's rewards in the report. Give it prices to value
+  them (see [Values you enter](#values-you-enter)), and decide in Settings
+  whether to count them as income (`taxfold settings --rewards-income yes`).
+  Until you decide, no income is counted.
 - **Stake and Unstake** keep the coins in your account and are skipped.
 - **Send** takes the coins out of your holding (first in, first out) with no
   gain or loss, as for a move to your own wallet, and is flagged: paying
@@ -259,3 +263,28 @@ needs no model: import it (Bank of Ireland is read directly).
 - Dates accept `YYYY-MM-DD` everywhere and `DD/MM/YYYY` where the bank uses it; a trailing time is ignored.
 - Built-in formats redact account numbers to their last four characters on
   import; a mapping does so when its account has `"redact": true`.
+
+## Values you enter
+
+Some figures are in no export. Enter them once with `taxfold value` or on the
+**Values** page. Each one gets an ID (v1, v2, ...), is kept with when you
+added it, and is named in the report's rules wherever it is used. "Stop
+using" removes a value from reports, but it stays listed.
+
+- **Coin prices** value crypto rewards that came with none:
+  `taxfold value price DOT 5.53 --from 2026-01-01 --to 2026-01-31 --note "monthly average"`.
+  A reward on a date in the range is valued at quantity times price, to the
+  cent. Ranges for one coin may not overlap.
+- **Mergers and spin-offs** are settled with market values on the day:
+
+  ```
+  taxfold value reorg --date 2026-11-17 --from OLDCO --to NEWCO --qty 0.5 \
+      --new-value 30.00 --cash 90.00 --note "broker notice"
+  ```
+
+  Your cost is split in proportion to the value of the new shares, the value
+  of any old shares you kept (`--retained-value`, for a spin-off) and the
+  cash (TCA 1997 s584). The new shares keep their share of the cost and your
+  original purchase dates. The cash part is a disposal in the year it was
+  paid. The matching cash payment is queued on the Review page as
+  `sale_proceeds`, so it is not counted as income.

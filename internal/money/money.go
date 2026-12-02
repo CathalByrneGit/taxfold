@@ -128,3 +128,27 @@ func (a Amount) ConvertPer(rate, to string) (Amount, error) {
 	}
 	return New(minor, to), nil
 }
+
+// Times returns qty units (fixed point, scale units per whole) at price per
+// unit (a decimal string such as "5.53") in currency cur, rounded to the
+// nearest cent, halves away from zero, with exact integer arithmetic.
+func Times(qty, scale int64, price, cur string) (Amount, error) {
+	p, ok := new(big.Rat).SetString(strings.TrimSpace(price))
+	if !ok || p.Sign() < 0 || scale <= 0 {
+		return Amount{}, fmt.Errorf("money: invalid price %q", price)
+	}
+	// cents = qty/scale * price * 100
+	q := new(big.Rat).Mul(new(big.Rat).SetFrac(big.NewInt(qty), big.NewInt(scale)), p)
+	q.Mul(q, big.NewRat(100, 1))
+	num, den := new(big.Int).Abs(q.Num()), q.Denom()
+	n := new(big.Int).Add(new(big.Int).Mul(num, big.NewInt(2)), den)
+	n.Quo(n, new(big.Int).Mul(den, big.NewInt(2)))
+	if !n.IsInt64() {
+		return Amount{}, errors.New("money: amount out of range")
+	}
+	minor := n.Int64()
+	if q.Sign() < 0 {
+		minor = -minor
+	}
+	return New(minor, cur), nil
+}

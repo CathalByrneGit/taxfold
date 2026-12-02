@@ -225,7 +225,9 @@ The `ie` package implements, per tax year:
 - **CGT**: share matching (FIFO; s581: shares bought in the 4 weeks before a
   sale are matched first, latest first, and a loss is restricted when the
   shares are bought back within 4 weeks after), splits keep cost (s584), cash
-  takeovers are sales, share exchanges and mixed mergers are flagged (s586), a
+  takeovers are sales, share exchanges and mixed mergers are flagged (s586) until
+  the person settles them with market values (`taxfold value reorg`: cost split
+  by value, cash part a disposal), a
   broker's position closure sells the whole holding, crypto disposals (rewards
   enter at the value given, else zero, and are flagged: Revenue's crypto manual
   is silent on staking; coins sent or received are flagged), the €1,270 annual exemption, loss carry-forward, the two payment

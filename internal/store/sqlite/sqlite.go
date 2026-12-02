@@ -54,6 +54,7 @@ type cache struct {
 	history  []store.Edit
 	settings model.Settings
 	mappings []store.Mapping
+	inputs   []store.Input
 	calls    []store.ModelCall
 }
 
@@ -144,6 +145,9 @@ func (s *Store) load(ctx context.Context) error {
 	}
 	if c.calls, err = loadModelCalls(ctx, tx); err != nil {
 		return fmt.Errorf("load model calls: %w", err)
+	}
+	if c.inputs, err = loadInputs(ctx, tx); err != nil {
+		return fmt.Errorf("load inputs: %w", err)
 	}
 	if c.mappings, err = loadMappings(ctx, tx); err != nil {
 		return fmt.Errorf("load mappings: %w", err)
@@ -598,6 +602,56 @@ func (s *Store) RemoveMapping(name string) error {
 	})
 }
 
+// Inputs lists values the person typed in, oldest first.
+func (s *Store) Inputs() []store.Input {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	out := make([]store.Input, len(s.c.inputs))
+	for i, in := range s.c.inputs {
+		in.Body = append(json.RawMessage{}, in.Body...)
+		out[i] = in
+	}
+	return out
+}
+
+// AddInput stores a value with the next ID (v1, v2, ...).
+func (s *Store) AddInput(in store.Input) (store.Input, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if in.Kind == "" || !json.Valid(in.Body) {
+		return in, fmt.Errorf("add input: kind and valid JSON body are required")
+	}
+	in.AddedAt, in.RemovedAt = s.stamp(), ""
+	err := s.write(func(ctx context.Context, tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM inputs").Scan(&n); err != nil {
+			return err
+		}
+		in.ID = fmt.Sprintf("v%d", n+1)
+		_, err := tx.ExecContext(ctx, "INSERT INTO inputs (id, kind, body, added_at) VALUES (?, ?, ?, ?)", in.ID, in.Kind, string(in.Body), in.AddedAt)
+		return err
+	})
+	return in, err
+}
+
+// RemoveInput marks a value removed. Removing one twice is an error.
+func (s *Store) RemoveInput(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at := s.stamp()
+	return s.write(func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "UPDATE inputs SET removed_at = ? WHERE id = ? AND removed_at = ''", at, id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("no value %q (or it was already removed)", id)
+		}
+		return nil
+	})
+}
+
 // RecordModelCall appends evidence of a model call.
 func (s *Store) RecordModelCall(c store.ModelCall) error {
 	s.mu.Lock()
@@ -640,6 +694,25 @@ func loadModelCalls(ctx context.Context, q querier) ([]store.ModelCall, error) {
 			return nil, err
 		}
 		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func loadInputs(ctx context.Context, q querier) ([]store.Input, error) {
+	rows, err := q.QueryContext(ctx, "SELECT id, kind, body, added_at, removed_at FROM inputs ORDER BY rowid")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []store.Input{}
+	for rows.Next() {
+		var in store.Input
+		var body string
+		if err := rows.Scan(&in.ID, &in.Kind, &body, &in.AddedAt, &in.RemovedAt); err != nil {
+			return nil, err
+		}
+		in.Body = json.RawMessage(body)
+		out = append(out, in)
 	}
 	return out, rows.Err()
 }

@@ -80,3 +80,27 @@ func TestConvertPer(t *testing.T) {
 		}
 	}
 }
+
+func TestTimes(t *testing.T) {
+	for _, c := range []struct {
+		qty   int64
+		price string
+		want  int64
+	}{
+		{100000000, "5.53", 553},    // 1 unit
+		{287147, "5.53", 2},         // 0.00287147 x 5.53 = 0.0158...
+		{50000000, "0.01", 1},       // 0.5 x 0.01 = 0.005: half rounds up
+		{12345678900, "0.10", 1235}, // 123.456789 x 0.10
+		{0, "100", 0},
+	} {
+		got, err := Times(c.qty, 100000000, c.price, "EUR")
+		if err != nil || got.Minor != c.want || got.Currency != "EUR" {
+			t.Errorf("Times(%d, %s) = %v, %v; want %d", c.qty, c.price, got, err, c.want)
+		}
+	}
+	for _, bad := range []string{"", "x", "-1"} {
+		if _, err := Times(1, 1, bad, "EUR"); err == nil {
+			t.Errorf("Times price %q: want an error", bad)
+		}
+	}
+}

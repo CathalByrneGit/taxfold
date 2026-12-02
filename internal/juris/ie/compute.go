@@ -94,7 +94,16 @@ func AssumesDIRT(institution string) bool { return irishBanks[institution] }
 func eur(m int64) money.Amount { return money.New(m, "EUR") }
 
 // Compute runs the Irish rules for one year.
-func Compute(year int, recs []model.Record, trades []model.Trade, set model.Settings) (*Result, error) {
+// Inputs are values the person entered that no file holds.
+type Inputs struct {
+	Reorgs []model.Reorg
+}
+
+func Compute(year int, recs []model.Record, trades []model.Trade, set model.Settings, inputs ...Inputs) (*Result, error) {
+	var in Inputs
+	for _, i := range inputs {
+		in.Reorgs = append(in.Reorgs, i.Reorgs...)
+	}
 	rules, err := For(year)
 	if err != nil {
 		return nil, err
@@ -255,11 +264,28 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 			Message: fmt.Sprintf("%d incoming payments are unclassified. Review them: some may be taxable income.", len(unknownIn)), Refs: unknownIn})
 	}
 
+	// Crypto rewards, if the person decided they are income: their value
+	// when received (from the export or a price they entered).
+	var rewardIncome int64
+	var srcRewards []string
+	if set.RewardsIncome == model.Yes {
+		for _, t := range trades {
+			if t.Side == model.Reward && t.Year() == year && t.Total.Currency == "EUR" && t.Total.Minor > 0 {
+				rewardIncome += t.Total.Minor
+				srcRewards = append(srcRewards, t.ID)
+			}
+		}
+		if rewardIncome > 0 {
+			add(Figure{ID: "income.crypto_rewards", Label: "Crypto rewards counted as income, at their value when received (your decision; taxed at your marginal rate, not estimated)",
+				Form: "Form 12", Amount: eur(rewardIncome), Sources: srcRewards})
+		}
+	}
+
 	// Which income tax return.
-	nonPAYENet := untaxed + divIEGross + divForeign + otherIncome
+	nonPAYENet := untaxed + divIEGross + divForeign + otherIncome + rewardIncome
 	if nonPAYENet > 0 {
 		add(Figure{ID: "nonpaye.total", Label: "Total non-PAYE income (for the Form 12 / Form 11 test)", Amount: eur(nonPAYENet),
-			Sources: concat(srcUntaxed, srcDivIE, srcDivForeign, srcOther), Rules: []string{rules.NonPAYENetLimit.ID, rules.NonPAYEGrossLimit.ID}})
+			Sources: concat(srcUntaxed, srcDivIE, srcDivForeign, srcOther, srcRewards), Rules: []string{rules.NonPAYENetLimit.ID, rules.NonPAYEGrossLimit.ID}})
 		if !set.PAYE || nonPAYENet > rules.NonPAYENetLimit.Value || nonPAYENet > rules.NonPAYEGrossLimit.Value {
 			d := dl["form11.payfile"]
 			res.Tasks = append(res.Tasks, Task{ID: "file.form11", Title: "Register for self-assessment and file Form 11",
@@ -276,7 +302,7 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 			cgtTrades = append(cgtTrades, t)
 		}
 	}
-	if err := computeCGT(res, year, cgtTrades, rules, dl); err != nil {
+	if err := computeCGT(res, year, cgtTrades, rules, dl, set.RewardsIncome, in.Reorgs); err != nil {
 		return nil, err
 	}
 	fundIncome := computeFunds(res, year, recs, trades, rules, set, dl)
@@ -355,8 +381,17 @@ func grossUp(net, rateBps int64) int64 {
 
 // computeCGT matches sells to buys FIFO per asset across all years, carries
 // losses forward, and computes the target year's tax and payment periods.
-func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map[string]Deadline) error {
+func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map[string]Deadline, decision model.Tri, reorgs []model.Reorg) error {
 	sorted := append([]model.Trade(nil), trades...)
+	// Reorganisations the person resolved run after that day's trades; the
+	// share changes they explain are not flagged again.
+	reorgByID := map[string]model.Reorg{}
+	resolved := map[string]bool{}
+	for _, r := range reorgs {
+		reorgByID[r.ID] = r
+		sorted = append(sorted, model.Trade{ID: r.ID, Date: r.Date, Asset: r.From, Side: sideReorg, Total: eur(0)})
+		resolved[r.Date+"|"+r.From], resolved[r.Date+"|"+r.To] = true, true
+	}
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Date < sorted[j].Date })
 
 	type lot struct {
@@ -435,7 +470,59 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 			}
 			pools[t.Asset] = rescale(pools[t.Asset], held, after, func(l *lot) *int64 { return &l.qty })
 			continue
+		case sideReorg:
+			r := reorgByID[t.ID]
+			pool := pools[r.From]
+			var held int64
+			for _, l := range pool {
+				held += l.qty
+			}
+			total := r.Retained.Minor + r.New.Minor + r.Cash.Minor
+			if held == 0 || total <= 0 || r.ToQty <= 0 {
+				res.Flags = append(res.Flags, Flag{ID: "cgt.reorg." + r.ID,
+					Message: fmt.Sprintf("The %s to %s reorganisation you entered for %s was not applied: taxfold has no %s shares then (held %s) or the values are missing.", r.From, r.To, r.Date, r.From, qtyText(held)),
+					Refs:    []string{r.ID}})
+				continue
+			}
+			// s584: each lot's cost is split by market value between the old
+			// shares kept, the new shares and the cash; the new shares keep
+			// the lot's date, and the cash part is a disposal.
+			var moved []lot
+			var cashCost int64
+			var lotIDs []string
+			for i := range pool {
+				l := &pool[i]
+				cC := l.cost * r.Cash.Minor / total
+				cR := l.cost * r.Retained.Minor / total
+				moved = append(moved, lot{l.id, l.date, l.qty, l.cost - cC - cR})
+				cashCost += cC
+				l.cost = cR
+				lotIDs = append(lotIDs, l.id)
+			}
+			if r.Retained.Minor == 0 {
+				delete(pools, r.From)
+			}
+			moved = rescale(moved, held, r.ToQty, func(l *lot) *int64 { return &l.qty })
+			merged := append(pools[r.To], moved...)
+			sort.SliceStable(merged, func(i, j int) bool { return merged[i].date < merged[j].date })
+			pools[r.To] = merged
+			if r.Cash.Minor > 0 {
+				period := "initial"
+				if strings.HasSuffix(r.Date[:7], "-12") {
+					period = "later"
+				}
+				var q int64
+				if r.Retained.Minor == 0 {
+					q = held
+				}
+				byYear[t.Year()] = append(byYear[t.Year()], Disposal{TradeID: r.ID, Date: r.Date, Asset: r.From, Qty: q, Proceeds: r.Cash,
+					Cost: eur(cashCost), Gain: eur(r.Cash.Minor - cashCost), Lots: lotIDs, Period: period, RestrictedLoss: eur(0)})
+			}
+			continue
 		case model.Action:
+			if resolved[t.Date+"|"+t.Asset] {
+				continue
+			}
 			if t.Class == model.ClassCrypto {
 				msg := fmt.Sprintf("%s %s was received into the account on %s. taxfold has not added it: if it is your own coins coming back (from another wallet, or from staking), "+
 					"they are already counted or were bought elsewhere; enter any purchase taxfold has not seen in the trades template.", qtyText(t.Qty), t.Asset, t.Date)
@@ -468,7 +555,7 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 			}
 			res.Flags = append(res.Flags, Flag{ID: "cgt.action." + t.ID,
 				Message: fmt.Sprintf("A merger or share exchange changed your %s holding by %s on %s. taxfold has not applied it: if you received new shares, the cost usually carries over to them (TCA 1997 s584, s586); "+
-					"if you also received cash, part of the holding was sold and the cost is split by market value. Enter the result in the trades template. Source: %s",
+					"if you also received cash, part of the holding was sold and the cost is split by market value. Settle it with the market values on the day on the Values page (`taxfold value reorg`). Source: %s",
 					t.Asset, qtyText(t.Qty), t.Date, srcShareExchange),
 				Refs: []string{t.ID}})
 			continue
@@ -546,7 +633,7 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		byYear[t.Year()] = append(byYear[t.Year()], d)
 	}
 
-	rewardFlag(res, year, rewards)
+	rewardFlag(res, year, rewards, decision)
 
 	// Carry net losses forward from earlier years. The exemption is not carried.
 	var carried int64
@@ -708,9 +795,12 @@ func sortedKeys(m map[string]bool) []string {
 
 func slug(s string) string { return strings.ToLower(strings.ReplaceAll(s, " ", "-")) }
 
+// sideReorg marks a reorganisation the person entered, in the sorted list.
+const sideReorg model.Side = "_reorg"
+
 // rewardFlag sums the year's crypto rewards per asset in one flag: Revenue's
 // guidance does not say how they are taxed, so taxfold counts no income.
-func rewardFlag(res *Result, year int, rewards []model.Trade) {
+func rewardFlag(res *Result, year int, rewards []model.Trade, decision model.Tri) {
 	if len(rewards) == 0 {
 		return
 	}
@@ -729,18 +819,29 @@ func rewardFlag(res *Result, year int, rewards []model.Trade) {
 		}
 		refs = append(refs, t.ID)
 	}
+	decided := decision == model.Yes || decision == model.No
+	if decided && unvalued == 0 {
+		return
+	}
 	sort.Strings(assets)
 	parts := make([]string, len(assets))
 	for i, a := range assets {
 		parts[i] = qtyText(qty[a]) + " " + a
 	}
-	valueNote := fmt.Sprintf("worth %s as exported", eur(value))
+	valueNote := fmt.Sprintf("worth %s (from the export or prices you entered)", eur(value))
 	if unvalued > 0 {
-		valueNote = fmt.Sprintf("%d of them with no value in the export, so taxfold gave those a cost of zero: a later gain on them is overstated, not understated", unvalued)
+		valueNote = fmt.Sprintf("%d of them with no value. Add a price for the coin (`taxfold value price`, or the Values page); until then their cost is zero, which overstates a later gain rather than understating it", unvalued)
+	}
+	decisionNote := "Revenue's crypto manual (Part 02-01-03) does not say how staking or similar rewards are taxed; they may be income when received, at their value then. " +
+		"taxfold counts no income for them until you decide (`taxfold settings --rewards-income yes|no`, or the Settings page)."
+	switch decision {
+	case model.Yes:
+		decisionNote = "You chose to count rewards as income: only the valued ones are in the income figure."
+	case model.No:
+		decisionNote = "You chose not to count rewards as income."
 	}
 	res.Flags = append(res.Flags, Flag{ID: fmt.Sprintf("crypto.rewards.%d", year),
-		Message: fmt.Sprintf("You received %d crypto rewards in %d (%s), %s. Revenue's crypto manual (Part 02-01-03) does not say how staking or similar rewards are taxed; they may be income when received, at their value then. "+
-			"taxfold has counted no income for them and cannot yet take a value for an imported reward. Check before filing and keep a note of their values. Source: %s",
-			len(rewards), year, strings.Join(parts, ", "), valueNote, srcCryptoTDM),
+		Message: fmt.Sprintf("You received %d crypto rewards in %d (%s), %s. %s Source: %s",
+			len(rewards), year, strings.Join(parts, ", "), valueNote, decisionNote, srcCryptoTDM),
 		Refs: refs})
 }

@@ -381,6 +381,41 @@ func Run(t *testing.T, open Opener) {
 		}
 	})
 
+	t.Run("Inputs", func(t *testing.T) {
+		s, dir := fresh(t)
+		if got := s.Inputs(); got == nil || len(got) != 0 {
+			t.Fatalf("empty inputs = %#v, want []", got)
+		}
+		if _, err := s.AddInput(store.Input{Kind: "price", Body: json.RawMessage("not json")}); err == nil {
+			t.Fatal("invalid body accepted")
+		}
+		a, err := s.AddInput(store.Input{Kind: "price", Body: json.RawMessage(`{"asset":"EXC"}`)})
+		if err != nil || a.ID != "v1" || a.AddedAt == "" {
+			t.Fatalf("add = %+v, %v", a, err)
+		}
+		if b, err := s.AddInput(store.Input{Kind: "reorg", Body: json.RawMessage(`{}`)}); err != nil || b.ID != "v2" {
+			t.Fatalf("second add = %+v, %v", b, err)
+		}
+		if err := s.RemoveInput("v1"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RemoveInput("v1"); err == nil {
+			t.Fatal("removed twice")
+		}
+		if err := s.RemoveInput("v9"); err == nil {
+			t.Fatal("removed a missing input")
+		}
+		s = reopen(t, s, dir)
+		got := s.Inputs()
+		if len(got) != 2 || got[0].RemovedAt == "" || got[1].RemovedAt != "" || string(got[0].Body) != `{"asset":"EXC"}` || got[1].Kind != "reorg" {
+			t.Fatalf("after reopen: %+v", got)
+		}
+		// IDs keep counting past removed inputs.
+		if c, err := s.AddInput(store.Input{Kind: "price", Body: json.RawMessage(`{}`)}); err != nil || c.ID != "v3" {
+			t.Fatalf("third add = %+v, %v", c, err)
+		}
+	})
+
 	t.Run("CorporateActionSides", func(t *testing.T) {
 		s, dir := fresh(t)
 		if _, err := s.Import("split.csv", []byte(splitTemplate), ""); err != nil {

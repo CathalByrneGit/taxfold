@@ -100,13 +100,29 @@ func (a *App) Report(year int) (*ie.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := ie.Compute(year, a.S.Records(), trades, a.S.Settings())
+	trades, priceRule, err := a.applyPrices(trades)
+	if err != nil {
+		return nil, err
+	}
+	reorgs := a.activeReorgs()
+	res, err := ie.Compute(year, a.S.Records(), trades, a.S.Settings(), ie.Inputs{Reorgs: reorgs})
 	if err != nil {
 		return nil, err
 	}
 	res.Flags = append(res.Flags, flags...)
-	if rule != nil {
-		res.Rules = append(res.Rules, *rule)
+	for _, r := range []*ie.Value{rule, priceRule} {
+		if r != nil {
+			res.Rules = append(res.Rules, *r)
+		}
+	}
+	if len(reorgs) > 0 {
+		ids := make([]string, len(reorgs))
+		for i, r := range reorgs {
+			ids[i] = r.ID
+		}
+		res.Rules = append(res.Rules, ie.Value{ID: "input.reorgs", Value: int64(len(reorgs)), Unit: "entries",
+			Label:  "Mergers and spin-offs resolved with the market values you entered (" + strings.Join(ids, ", ") + "; cost split by value, TCA 1997 s584)",
+			Source: "your entries: `taxfold value list`"})
 	}
 	return res, nil
 }

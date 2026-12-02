@@ -30,6 +30,7 @@ var kindHelp = map[model.Kind]string{
 	model.KindFundDistribution: "payout from a fund or ETF",
 	model.KindFee:              "a bank or broker fee or charge",
 	model.KindRefund:           "a refund of an earlier purchase",
+	model.KindProceeds:         "cash from selling shares or crypto (taxed as a gain, not income)",
 	model.KindOtherIncome:      "other money received that may be taxable (rent, freelance work, gifts...): a person must decide",
 }
 
