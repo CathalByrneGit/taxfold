@@ -32,6 +32,19 @@
 <button class="btn primary">Save</button>
 </form>
 
+<form method="post" action="/settings/fx" id="fx" enctype="multipart/form-data">
+<section class="section" style="margin-top:32px"><div class="section-head"><h2>Exchange rates</h2><span class="hint">for trades not in euro</span></div>
+  {{with .Data.FX}}
+  {{if .Loaded}}<div class="callout ok"><span>ECB reference rates {{.First}} to {{.Last}}, from {{.Source}} ({{.Fetched}}). File SHA-256 <code>{{.SHA256}}</code>.</span></div>
+  {{else}}<div class="callout"><span>No exchange rates yet. taxfold only contacts the ECB when you press the button below.</span></div>{{end}}
+  <p class="small muted">{{.NonEUR}} trade(s) are not in euro{{if .Missing}}; {{.Missing}} have no rate and are left out of the CGT figures{{end}}. Each is converted at the ECB reference rate for its date, or the last day before it with a rate.</p>
+  <div class="form-row"><label for="rates">Or use a file you downloaded<div class="small muted">eurofxref-hist.zip from the ECB website</div></label><input id="rates" type="file" name="rates" accept=".zip,.csv"></div>
+  <button class="btn primary">{{if .Loaded}}Update rates from the ECB{{else}}Fetch rates from the ECB{{end}}</button>
+  <p class="small muted">Fetches {{.URL}}. With a file chosen, that file is used instead and nothing is fetched.</p>
+  {{end}}
+</section>
+</form>
+
 <form method="post" action="/settings/model" id="model">
 <section class="section" style="margin-top:32px"><div class="section-head"><h2>Model suggestions</h2><span class="hint">optional; off unless you turn it on</span></div>
   {{with .Data.Model}}

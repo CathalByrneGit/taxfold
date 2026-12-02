@@ -90,6 +90,7 @@ internal/web/         Local web app (net/http + embedded html/template).
 internal/mcp/         `taxfold mcp`: MCP server (JSON-RPC over stdio) for AI agents.
 internal/llm/         Opt-in model client (Ollama, OpenAI-compatible); enforces #8 before any request.
 internal/assist/      Builds the redacted prompt for a model; no calls, no tax logic.
+internal/fx/          ECB euro reference rates: parse the historical file, look up a date's rate, fetch on request.
 internal/pdf/         Reads page images (and whether pages have text) from PDFs; stdlib only. pdftest writes synthetic PDFs.
 docs/                 User and contributor docs. docs/PLAN.md is the roadmap.
 testdata/             Synthetic fixtures and golden outputs only.

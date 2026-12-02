@@ -86,9 +86,10 @@ mapping twins.
 5. XLSX ingest: done with excelize (dates and numbers read as stored). Text PDFs: Bank of Ireland
    statements are done (`boi-pdf`, via the approved `ledongthuc/pdf`); next the
    Revolut trading statement PDF (commissions, ISINs) and Employment Detail Summary.
-6. FX conversion with cached ECB reference rates recorded as evidence. The
-   Revolut crypto export prices some 2021-22 buys in dollars with no rate;
-   they are skipped with a warning until this exists.
+6. FX conversion: done for trades (2026-12-02). `taxfold fx update` fetches
+   the ECB file on request; trades not in euro are converted in the report at
+   the day's rate, with the file's SHA-256 as a rule line. Still to do: cash
+   records not in euro (they are flagged today).
 9. Crypto (Revolut crypto export, done 2026-12-02): rewards have no value in
    the export and Revenue's crypto manual (Part 02-01-03) is silent on staking,
    so they enter the pool at zero cost and are flagged. Still to do: a way to

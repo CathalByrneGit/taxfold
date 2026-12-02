@@ -24,23 +24,24 @@ const (
 	warnCryptoReward = "rewards (staking, learn) add coins with no value in this export: taxfold gives them a cost of zero and flags them in the report, because their tax treatment is not settled"
 	warnCryptoStake  = "staking or unstaking keeps the coins in your account: not a disposal, so nothing is imported"
 	warnCryptoMove   = "coins sent out of or received into the account: a move between your own wallets is not a disposal, but a payment is. The report flags each one for you to decide"
-	warnCryptoUSD    = "priced in US dollars and the export gives no exchange rate, so the row is skipped: enter it in euro with the trades template (the ECB rate for the day is a reasonable choice)"
+	warnCryptoUSD    = "priced in US dollars with no exchange rate in the export: kept in dollars and converted at the ECB reference rate for the day in the report. Run `taxfold fx update` once to fetch the rates"
 )
 
 var revolutCryptoDate = []string{"2 Jan 2006, 15:04:05", "2 Jan 2006"}
 
-// cryptoEUR reads an amount that must be in euro. An empty cell is zero; a
-// dollar amount reports usd.
-func cryptoEUR(cell string) (a money.Amount, usd bool, err error) {
+// cryptoAmount reads "€1,234.56" (euro) or "$1,234.56" (US dollars). An
+// empty cell is zero in euro.
+func cryptoAmount(cell string) (money.Amount, error) {
 	s := strings.TrimSpace(cell)
-	if s == "" {
-		return money.New(0, "EUR"), false, nil
-	}
+	cur := "EUR"
 	if strings.Contains(s, "$") || strings.Contains(strings.ToUpper(s), "USD") {
-		return money.Amount{}, true, nil
+		cur = "USD"
+		s = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(s, "USD", ""), "usd", ""))
 	}
-	a, err = parseAmount(s, "EUR")
-	return a, false, err
+	if s == "" {
+		return money.New(0, cur), nil
+	}
+	return parseAmount(s, cur)
 }
 
 func revolutCryptoRow(r row) (rowOut, error) {
@@ -65,12 +66,9 @@ func revolutCryptoRow(r row) (rowOut, error) {
 
 	switch {
 	case strings.Contains(typ, "reward"):
-		value, usd, err := cryptoEUR(r.get("value"))
+		value, err := cryptoAmount(r.get("value"))
 		if err != nil {
 			return rowOut{}, fmt.Errorf("value: %w", err)
-		}
-		if usd {
-			value = money.New(0, "EUR")
 		}
 		return rowOut{Trade: trade(model.Reward, qty, value), Warning: warnCryptoReward}, nil
 	case typ == "stake" || typ == "unstake":
@@ -81,24 +79,28 @@ func revolutCryptoRow(r row) (rowOut, error) {
 		}
 		return rowOut{Trade: trade(model.Action, qty, money.New(0, "EUR")), Warning: warnCryptoMove}, nil
 	case typ == "buy" || typ == "sell":
-		value, usd, err := cryptoEUR(r.get("value"))
+		value, err := cryptoAmount(r.get("value"))
 		if err != nil {
 			return rowOut{}, fmt.Errorf("value: %w", err)
 		}
-		fee, feeUSD, err := cryptoEUR(r.get("fees"))
+		fee, err := cryptoAmount(r.get("fees"))
 		if err != nil {
 			return rowOut{}, fmt.Errorf("fees: %w", err)
 		}
-		if usd || feeUSD {
-			return rowOut{Warning: warnCryptoUSD}, nil
+		if fee.Minor != 0 && fee.Currency != value.Currency {
+			return rowOut{}, fmt.Errorf("value in %s but fees in %s", value.Currency, fee.Currency)
 		}
 		value.Minor, fee.Minor = abs64(value.Minor), abs64(fee.Minor)
+		warn := ""
+		if value.Currency != "EUR" {
+			warn = warnCryptoUSD
+		}
 		if typ == "buy" {
 			value.Minor += fee.Minor
-			return rowOut{Trade: trade(model.Buy, qty, value)}, nil
+			return rowOut{Trade: trade(model.Buy, qty, value), Warning: warn}, nil
 		}
 		value.Minor -= fee.Minor
-		return rowOut{Trade: trade(model.Sell, qty, value)}, nil
+		return rowOut{Trade: trade(model.Sell, qty, value), Warning: warn}, nil
 	}
 	return rowOut{Warning: fmt.Sprintf("%q rows are not recognised; skipped. Tell us what they are so taxfold can read them", r.get("type"))}, nil
 }

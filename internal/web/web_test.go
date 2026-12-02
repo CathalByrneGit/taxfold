@@ -360,3 +360,32 @@ func TestImportScannedPDF(t *testing.T) {
 		t.Fatalf("records = %+v", recs)
 	}
 }
+
+func TestExchangeRates(t *testing.T) {
+	s, h := setup(t)
+	w := do(h, authed(s, httptest.NewRequest("GET", "/settings", nil)))
+	if !strings.Contains(w.Body.String(), "No exchange rates yet") || !strings.Contains(w.Body.String(), "Fetch rates from the ECB") {
+		t.Fatalf("settings before:\n%s", w.Body.String())
+	}
+	fetched := 0
+	ecb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetched++
+		w.Write([]byte("Date,USD,\n2026-01-07,1.2000,\n"))
+	}))
+	defer ecb.Close()
+	s.a.HTTP, s.a.FXSource = ecb.Client(), ecb.URL+"/eurofxref-hist.zip"
+
+	// A file chosen: used instead, nothing fetched. A bad one is refused.
+	w = do(h, multipartPost(t, s, "/settings/fx", nil, map[string][]byte{"rates:rates.csv": []byte("nonsense")}))
+	if loc := w.Header().Get("Location"); w.Code != http.StatusSeeOther || !strings.Contains(loc, "not+updated") || fetched != 0 {
+		t.Fatalf("bad upload: %d %s fetched=%d", w.Code, loc, fetched)
+	}
+	w = do(h, multipartPost(t, s, "/settings/fx", nil, nil))
+	if w.Code != http.StatusSeeOther || fetched != 1 {
+		t.Fatalf("fetch: %d fetched=%d", w.Code, fetched)
+	}
+	w = do(h, authed(s, httptest.NewRequest("GET", "/settings", nil)))
+	if !strings.Contains(w.Body.String(), "ECB reference rates 2026-01-07 to 2026-01-07") || !strings.Contains(w.Body.String(), "Update rates from the ECB") {
+		t.Fatalf("settings after:\n%s", w.Body.String())
+	}
+}

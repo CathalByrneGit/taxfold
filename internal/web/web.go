@@ -107,6 +107,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /settings", s.settings)
 	mux.HandleFunc("POST /settings", s.settingsPost)
 	mux.HandleFunc("POST /settings/model", s.settingsModelPost)
+	mux.HandleFunc("POST /settings/fx", s.settingsFXPost)
 	mux.HandleFunc("GET /explain", s.explain)
 	mux.HandleFunc("GET /deadlines", s.deadlines)
 	mux.HandleFunc("GET /checks", s.checks)
@@ -631,7 +632,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.render(w, r, "settings", page{Title: "Settings", Data: map[string]any{"Settings": set, "Institutions": insts, "ExitRate": exit,
-		"LawRates": lawRates, "Model": s.a.ModelStatus(), "DividendInsts": s.dividendInsts(set), "TreatyCountries": ie.TreatyCountries()}})
+		"LawRates": lawRates, "Model": s.a.ModelStatus(), "FX": s.a.FXStatus(), "DividendInsts": s.dividendInsts(set), "TreatyCountries": ie.TreatyCountries()}})
 }
 
 type dividendInst struct {
@@ -644,6 +645,37 @@ func (s *Server) dividendInsts(set model.Settings) []dividendInst {
 		out = append(out, dividendInst{n, set.DividendWithholding[n]})
 	}
 	return out
+}
+
+// settingsFXPost fetches the ECB rates (the person pressed the button) or
+// uses a rates file they uploaded.
+func (s *Server) settingsFXPost(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+	if err := r.ParseMultipartForm(maxUpload); err != nil {
+		http.Error(w, "Upload too large or malformed: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	var err error
+	if fhs := r.MultipartForm.File["rates"]; len(fhs) > 0 && fhs[0].Size > 0 {
+		var raw []byte
+		f, ferr := fhs[0].Open()
+		if ferr == nil {
+			raw, ferr = io.ReadAll(io.LimitReader(f, maxUpload))
+			f.Close()
+		}
+		if ferr != nil {
+			http.Error(w, ferr.Error(), http.StatusBadRequest)
+			return
+		}
+		_, err = s.a.ImportFX(fhs[0].Filename, raw)
+	} else {
+		_, err = s.a.UpdateFX(r.Context())
+	}
+	if err != nil {
+		http.Redirect(w, r, "/settings?msg="+url.QueryEscape("Exchange rates not updated: "+err.Error())+"#fx", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/settings?msg=Exchange+rates+updated#fx", http.StatusSeeOther)
 }
 
 func (s *Server) settingsModelPost(w http.ResponseWriter, r *http.Request) {

@@ -111,13 +111,15 @@ func TestCryptoRewardsAndMoves(t *testing.T) {
 		crypto(trade("r1", "2026-02-01", "EXC", model.Reward, 1*q, 0)),
 		crypto(trade("r2", "2026-02-02", "EXD", model.Reward, q/2, 300)),
 		crypto(trade("m", "2026-03-01", "EXC", model.Action, -q, 0)),
-		crypto(trade("s", "2026-11-01", "EXC", model.Sell, 3*q, 9000)),
+		crypto(trade("s", "2026-11-01", "EXC", model.Sell, 2*q, 9000)),
 	}
 	res, err := Compute(2026, nil, trades, model.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := disposal(t, res, "s"); d.Cost.Minor != 1000 || hasFlag(res, "cgt.unmatched") {
+	// The coin sent out took the bought lot (first in, first out); the sale
+	// matches the two rewards, at zero cost.
+	if d := disposal(t, res, "s"); d.Cost.Minor != 0 || len(d.Lots) != 2 || d.Lots[0] != "r0" || hasFlag(res, "cgt.unmatched") {
 		t.Fatalf("sale = %+v, flags %+v", d, res.Flags)
 	}
 	var reward *Flag

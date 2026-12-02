@@ -4,6 +4,7 @@ package app
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -22,6 +23,9 @@ type App struct {
 	Dir string
 	// Now is the clock, for "today" in deadlines and checks. Tests set it.
 	Now func() time.Time
+	// HTTP and FXSource are for fetching exchange rates; tests set them.
+	HTTP     *http.Client
+	FXSource string
 }
 
 func (a *App) now() time.Time {
@@ -92,7 +96,19 @@ func (a *App) QueueKind(id, kind string) error {
 
 // Report computes a tax year.
 func (a *App) Report(year int) (*ie.Result, error) {
-	return ie.Compute(year, a.S.Records(), a.S.Trades(), a.S.Settings())
+	trades, flags, rule, err := a.toEUR(a.S.Trades())
+	if err != nil {
+		return nil, err
+	}
+	res, err := ie.Compute(year, a.S.Records(), trades, a.S.Settings())
+	if err != nil {
+		return nil, err
+	}
+	res.Flags = append(res.Flags, flags...)
+	if rule != nil {
+		res.Rules = append(res.Rules, *rule)
+	}
+	return res, nil
 }
 
 // Years returns tax years that have data and are supported, newest first.

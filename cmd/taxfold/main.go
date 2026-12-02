@@ -41,6 +41,10 @@ Commands:
                         local model; shows what would be sent; --send reads it and
                         checks the rows against the statement's balances
   model-calls           every call made to a model: when, where, what (hashes)
+  fx                    show the exchange-rate file used for trades not in euro
+  fx update             fetch the ECB's euro reference rates (the only time taxfold
+                        contacts the ECB; kept by SHA-256 as evidence)
+  fx import FILE        use a copy of eurofxref-hist.zip (or .csv) you downloaded
   records               list imported records
   set-kind ID KIND      queue a change to a record's classification
   review [apply|discard] show, apply or discard queued changes
@@ -185,6 +189,8 @@ func run(args []string, out io.Writer) error {
 		return cmdMapping(out, a, c, pos)
 	case "model-calls":
 		return cmdModelCalls(out, a, c)
+	case "fx":
+		return cmdFX(out, a, c, pos)
 	case "extract":
 		return cmdExtract(out, a, c, pos, send, outFile)
 	case "import":
@@ -739,6 +745,38 @@ func cmdExtract(out io.Writer, a *app.App, c common, pos []string, send bool, ou
 	} else {
 		fmt.Fprintln(out, "Use --out ROWS.csv to keep the rows, then import that file.")
 	}
+	return nil
+}
+
+func cmdFX(out io.Writer, a *app.App, c common, pos []string) error {
+	var st app.FXStatus
+	var err error
+	switch {
+	case len(pos) == 0:
+		st = a.FXStatus()
+	case pos[0] == "update" && len(pos) == 1:
+		st, err = a.UpdateFX(context.Background())
+	case pos[0] == "import" && len(pos) == 2:
+		raw, rerr := os.ReadFile(pos[1])
+		if rerr != nil {
+			return rerr
+		}
+		st, err = a.ImportFX(pos[1], raw)
+	default:
+		return errors.New("usage: taxfold fx [update | import FILE]")
+	}
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, st)
+	}
+	if !st.Loaded {
+		fmt.Fprintf(out, "No exchange rates. Run `taxfold fx update` to fetch the ECB's reference rates from %s.\n", st.URL)
+	} else {
+		fmt.Fprintf(out, "ECB reference rates %s to %s, from %s (%s), SHA-256 %s.\n", st.First, st.Last, st.Source, st.Fetched, st.SHA256)
+	}
+	fmt.Fprintf(out, "%d trade(s) not in euro, %d without a rate.\n", st.NonEUR, st.Missing)
 	return nil
 }
 

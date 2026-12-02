@@ -415,15 +415,33 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 			continue
 		case model.Action:
 			if t.Class == model.ClassCrypto {
-				verb := "sent out of"
-				if t.Qty > 0 {
-					verb = "received into"
+				msg := fmt.Sprintf("%s %s was received into the account on %s. taxfold has not added it: if it is your own coins coming back (from another wallet, or from staking), "+
+					"they are already counted or were bought elsewhere; enter any purchase taxfold has not seen in the trades template.", qtyText(t.Qty), t.Asset, t.Date)
+				if t.Qty < 0 {
+					// Coins sent out leave the holding, first in, first out, with
+					// no gain or loss: what a move to the person's own wallet is.
+					remaining := -t.Qty
+					pool := pools[t.Asset]
+					for i := range pool {
+						if remaining == 0 {
+							break
+						}
+						n := min(remaining, pool[i].qty)
+						pool[i].cost -= pool[i].cost * n / pool[i].qty
+						pool[i].qty -= n
+						remaining -= n
+					}
+					kept := pool[:0]
+					for _, l := range pool {
+						if l.qty > 0 {
+							kept = append(kept, l)
+						}
+					}
+					pools[t.Asset] = kept
+					msg = fmt.Sprintf("%s %s was sent out of the account on %s. taxfold took it out of your holding (first in, first out) with no gain or loss, as for a move to your own wallet; "+
+						"sales from that wallet are not in these files. If you paid someone with it, it was a disposal: enter it as a sale in the trades template.", qtyText(-t.Qty), t.Asset, t.Date)
 				}
-				res.Flags = append(res.Flags, Flag{ID: "cgt.action." + t.ID,
-					Message: fmt.Sprintf("%s %s was %s the account on %s. taxfold has not applied it. A move between your own wallets is not a disposal, but taxfold no longer sees those coins: "+
-						"enter later sales from the other wallet in the trades template. Paying someone in crypto is a disposal (Revenue's crypto manual, Part 02-01-03): enter it as a sale. Source: %s",
-						qtyText(abs(t.Qty)), t.Asset, verb, t.Date, srcCryptoTDM),
-					Refs: []string{t.ID}})
+				res.Flags = append(res.Flags, Flag{ID: "cgt.action." + t.ID, Message: msg + " Source: " + srcCryptoTDM, Refs: []string{t.ID}})
 				continue
 			}
 			res.Flags = append(res.Flags, Flag{ID: "cgt.action." + t.ID,
@@ -703,11 +721,4 @@ func rewardFlag(res *Result, year int, rewards []model.Trade) {
 			"taxfold has counted no income for them and cannot yet take a value for an imported reward. Check before filing and keep a note of their values. Source: %s",
 			len(rewards), year, strings.Join(parts, ", "), valueNote, srcCryptoTDM),
 		Refs: refs})
-}
-
-func abs(n int64) int64 {
-	if n < 0 {
-		return -n
-	}
-	return n
 }

@@ -185,6 +185,19 @@ type Settings struct {
 	DividendWithholding map[string]string `json:"dividend_withholding,omitempty"`
 	// Model configures optional model calls (AGENTS.md #8). Off unless Enabled.
 	Model ModelSettings `json:"model"`
+	// FX records the ECB reference-rate file in use, kept as a blob by its
+	// SHA-256 (AGENTS.md #8: fetched only when the person asks).
+	FX FXSettings `json:"fx,omitempty"`
+}
+
+// FXSettings identifies the exchange-rate file trades not in euro are
+// converted with.
+type FXSettings struct {
+	SHA256  string `json:"sha256,omitempty"`
+	Source  string `json:"source,omitempty"`  // URL fetched, or the file name imported
+	Fetched string `json:"fetched,omitempty"` // when, RFC 3339
+	First   string `json:"first,omitempty"`   // dates covered
+	Last    string `json:"last,omitempty"`
 }
 
 // ModelSettings says which model, if any, taxfold may ask for suggestions.

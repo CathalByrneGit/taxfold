@@ -72,15 +72,21 @@ as stocks.
 - **Buys and sells** become crypto trades. The fee is added to the cost of a
   buy and taken from the proceeds of a sale.
 - **Dollar prices.** Some older rows are priced in US dollars, and the export
-  gives no exchange rate. taxfold skips them with a warning: enter them in euro
-  in the trades template (`class` crypto).
+  gives no exchange rate. taxfold keeps them in dollars and converts them in
+  the report at the ECB's euro reference rate for the day (or the last day
+  before it with a rate). Fetch the rates once with `taxfold fx update`, or
+  the button under Exchange rates on the Settings page. That is the only time
+  taxfold contacts the ECB. The file is kept by its SHA-256 and named in the
+  report. Until then those rows are left out and flagged.
 - **Staking and learn rewards** add coins, but the export gives them no value,
   and Revenue's crypto guidance ([Part 02-01-03](https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-02/02-01-03.pdf))
   does not say how they are taxed. taxfold adds them to your holding at a cost
   of zero, counts no income, and flags each year's rewards in the report.
 - **Stake and Unstake** keep the coins in your account and are skipped.
-- **Send and Receive** are flagged, not applied: a move between your own
-  wallets is not a disposal, but paying someone in crypto is.
+- **Send** takes the coins out of your holding (first in, first out) with no
+  gain or loss, as for a move to your own wallet, and is flagged: paying
+  someone in crypto is a disposal, so enter that as a sale. **Receive** is
+  flagged and not added, because it is often your own coins coming back.
 - **Token migrations** (such as MATIC to POL) have no row; enter them yourself.
 
 The annual "Costs and Charges Report" PDF is a regulatory summary with no
