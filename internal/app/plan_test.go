@@ -91,7 +91,7 @@ func TestPlanExemptionBoundary(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.TaxFree.Minor != c.taxFree || !strings.Contains(p.TaxFreeNote, c.note) || p.Open || !p.Payments[1].Past {
+		if p.TaxFree.Minor != c.taxFree || !strings.Contains(p.TaxFreeNote, c.note) || p.Open || !p.Payments[1].Past || p.HoldingsAsOf != "2026-12-31" {
 			t.Errorf("gain %d: tax-free %d, note %q, open %v", c.gain, p.TaxFree.Minor, p.TaxFreeNote, p.Open)
 		}
 	}

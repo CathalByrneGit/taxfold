@@ -32,8 +32,11 @@ type Plan struct {
 	Rules       []string     `json:"rules"`
 
 	Payments []PlanPayment `json:"payments"`
-	Holdings []PlanHolding `json:"holdings"`
-	Warnings []string      `json:"warnings"`
+	// HoldingsAsOf is today for the current year, or 31 December for a year
+	// that has ended (holdings then, before any later trades).
+	HoldingsAsOf string        `json:"holdings_as_of"`
+	Holdings     []PlanHolding `json:"holdings"`
+	Warnings     []string      `json:"warnings"`
 }
 
 // PlanPayment is when CGT on a sale made in a window is due.
@@ -120,6 +123,10 @@ func (a *App) Plan(year int) (*Plan, error) {
 		t, _ := time.Parse(model.DateLayout, date)
 		return t.AddDate(0, 0, window).Format(model.DateLayout)
 	}
+	p.HoldingsAsOf = today
+	if !p.Open {
+		p.HoldingsAsOf = fmt.Sprintf("%d-12-31", year)
+	}
 	prices := a.activePrices()
 	for _, h := range res.Holdings {
 		ph := PlanHolding{Holding: h, Recent: []ie.HoldingLot{}}
@@ -132,6 +139,12 @@ func (a *App) Plan(year int) (*Plan, error) {
 			}
 		}
 		ph.BreakEven = perUnit(h.Cost.Minor, h.Qty)
+		if !p.Open {
+			// A closed year: what was held then; selling now is another year's plan.
+			ph.PriceID, ph.Price, ph.Value, ph.Unrealised = "", "", nil, nil
+			p.Holdings = append(p.Holdings, ph)
+			continue
+		}
 		ph.TaxFreeUpTo = perUnit(h.Cost.Minor+p.TaxFree.Minor, h.Qty)
 		for _, l := range h.Lots {
 			if l.Date >= since && l.Date <= today {
@@ -147,7 +160,7 @@ func (a *App) Plan(year int) (*Plan, error) {
 	// A loss on shares sold in the last 4 weeks is restricted if you buy
 	// the same shares back before the 4 weeks are up.
 	for _, d := range res.Disposals {
-		if d.Gain.Minor < 0 && d.RestrictedLoss.Minor == 0 && d.Date >= since && d.Date <= today && !isCrypto(res, d.Asset) {
+		if p.Open && d.Gain.Minor < 0 && d.RestrictedLoss.Minor == 0 && d.Date >= since && d.Date <= today && !isCrypto(res, d.Asset) {
 			p.Warnings = append(p.Warnings, fmt.Sprintf("You sold %s at a loss of %s on %s. Buying %s back on or before %s would restrict that loss (TCA 1997 s581): it could then only be used against a gain on the shares bought back.",
 				d.Asset, money.New(-d.Gain.Minor, "EUR"), d.Date, d.Asset, until(d.Date)))
 		}

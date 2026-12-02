@@ -56,6 +56,10 @@ type Disposal struct {
 	// allows against a gain on the shares bought back; it is not an
 	// allowable loss for the year or for carrying forward.
 	RestrictedLoss money.Amount `json:"restricted_loss"`
+	// RestrictedUsed is an earlier restricted loss released against this
+	// disposal's gain, because the shares sold are the ones bought back
+	// (s581(3)); it counts as an allowable loss this year, up to the gain.
+	RestrictedUsed money.Amount `json:"restricted_used"`
 }
 
 // Result is the full computation for one year.
@@ -472,24 +476,63 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		id, date string
 		qty      int64
 		cost     int64 // remaining cost, cents
+		// restricted is a loss restricted by s581(3) that can be set only
+		// against a gain on these shares (they were bought back).
+		restricted int64
 	}
+	pendingRestricted := map[string]int64{} // by buy trade ID, until the buy is processed
+	yearEnd := fmt.Sprintf("%d-12-31", year)
+	snapped := false
+	var snapshot func()
 	pools := map[string][]lot{}
+	classOf := map[string]model.AssetClass{}
+	for _, t := range trades {
+		if t.Side == model.Buy || t.Side == model.Reward || t.Side == model.Rename {
+			classOf[t.Asset] = t.Class
+		}
+	}
+	snapshot = func() {
+		res.Holdings = []Holding{}
+		assets := make([]string, 0, len(pools))
+		for a := range pools {
+			assets = append(assets, a)
+		}
+		sort.Strings(assets)
+		for _, a := range assets {
+			h := Holding{Asset: a, Class: classOf[a], Cost: eur(0), Lots: []HoldingLot{}}
+			for _, l := range pools[a] {
+				if l.qty <= 0 {
+					continue
+				}
+				h.Qty += l.qty
+				h.Cost.Minor += l.cost
+				h.Lots = append(h.Lots, HoldingLot{TradeID: l.id, Date: l.date, Qty: l.qty, Cost: eur(l.cost)})
+			}
+			if h.Qty > 0 {
+				res.Holdings = append(res.Holdings, h)
+			}
+		}
+	}
 	byYear := map[int][]Disposal{}
 	var rewards []model.Trade
 	window := int(rules.ShareWindowDays.Value)
 
 	for _, t := range sorted {
+		if !snapped && t.Date > yearEnd {
+			snapshot() // holdings as at the end of the tax year
+			snapped = true
+		}
 		if t.Total.Currency != "EUR" {
 			return fmt.Errorf("trade %s: totals must be in EUR", t.ID)
 		}
 		switch t.Side {
 		case model.Buy:
-			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Date, t.Qty, t.Total.Minor})
+			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Date, t.Qty, t.Total.Minor, pendingRestricted[t.ID]})
 			continue
 		case model.Reward:
 			// Received, not bought: the cost is the value the export gave, else
 			// zero (which overstates a later gain rather than understating it).
-			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Date, t.Qty, t.Total.Minor})
+			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Date, t.Qty, t.Total.Minor, 0})
 			if t.Year() == year {
 				rewards = append(rewards, t)
 			}
@@ -568,7 +611,8 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 				l := &pool[i]
 				cC := l.cost * r.Cash.Minor / total
 				cR := l.cost * r.Retained.Minor / total
-				moved = append(moved, lot{l.id, l.date, l.qty, l.cost - cC - cR})
+				moved = append(moved, lot{l.id, l.date, l.qty, l.cost - cC - cR, l.restricted})
+				l.restricted = 0
 				cashCost += cC
 				l.cost = cR
 				lotIDs = append(lotIDs, l.id)
@@ -634,7 +678,7 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 				Refs: []string{t.ID}})
 			continue
 		}
-		remaining, cost := t.Qty, int64(0)
+		remaining, cost, releasable := t.Qty, int64(0), int64(0)
 		var lots []string
 		pool := pools[t.Asset]
 		take := func(l *lot) {
@@ -642,6 +686,9 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 			part := l.cost * n / l.qty // proportional cost of the part sold
 			cost += part
 			l.cost -= part
+			rel := l.restricted * n / l.qty // the restricted loss on the part sold
+			releasable += rel
+			l.restricted -= rel
 			l.qty -= n
 			remaining -= n
 			lots = append(lots, l.id)
@@ -686,7 +733,20 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 			period = "later"
 		}
 		d := Disposal{TradeID: t.ID, Date: t.Date, Asset: t.Asset, Qty: t.Qty, Proceeds: t.Total,
-			Cost: eur(cost), Gain: eur(t.Total.Minor - cost), Lots: lots, Period: period, RestrictedLoss: eur(0)}
+			Cost: eur(cost), Gain: eur(t.Total.Minor - cost), Lots: lots, Period: period, RestrictedLoss: eur(0), RestrictedUsed: eur(0)}
+		// s581(3): a restricted loss on shares bought back is allowable
+		// against a gain when those shares are sold, up to that gain; any
+		// excess cannot be used elsewhere.
+		if releasable > 0 {
+			used := min(releasable, max(0, d.Gain.Minor))
+			d.RestrictedUsed = eur(used)
+			msg := fmt.Sprintf("%s sold on %s includes shares you bought back within 4 weeks of selling them at a loss. %s of that restricted loss is set against this sale's gain (TCA 1997 s581(3)).",
+				t.Asset, t.Date, eur(used))
+			if lost := releasable - used; lost > 0 {
+				msg += fmt.Sprintf(" The other %s exceeds the gain on those shares and cannot be used.", eur(lost))
+			}
+			res.Flags = append(res.Flags, Flag{ID: "cgt.4week-release." + t.ID, Message: msg + " Source: " + rules.ShareWindowDays.Source, Refs: []string{t.ID}})
+		}
 		// s581(3): a loss on shares bought back within 4 weeks after the sale is
 		// only allowable against a gain on those shares; if fewer are bought
 		// back, a corresponding fraction of the loss is restricted.
@@ -698,8 +758,9 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 					restricted++
 				}
 				d.RestrictedLoss = eur(restricted)
+				attachRestricted(sorted, t, window, n, restricted, pendingRestricted)
 				res.Flags = append(res.Flags, Flag{ID: "cgt.4week." + t.ID,
-					Message: fmt.Sprintf("%s of the %s loss on %s sold %s is restricted: you bought the same shares back within 4 weeks. It can only be set against a gain when you sell those shares, so taxfold leaves it out of your allowable losses (and does not yet apply it to that later sale). Source: %s",
+					Message: fmt.Sprintf("%s of the %s loss on %s sold %s is restricted: you bought the same shares back within 4 weeks. It can only be set against a gain when you sell those shares, so taxfold leaves it out of this year's allowable losses and applies it when you sell them. Source: %s",
 						d.RestrictedLoss, eur(loss), t.Asset, t.Date, rules.ShareWindowDays.Source),
 					Refs: []string{t.ID}})
 			}
@@ -707,33 +768,10 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		byYear[t.Year()] = append(byYear[t.Year()], d)
 	}
 
+	if !snapped {
+		snapshot()
+	}
 	rewardFlag(res, year, rewards, decision)
-
-	classOf := map[string]model.AssetClass{}
-	for _, t := range trades {
-		if t.Side == model.Buy || t.Side == model.Reward || t.Side == model.Rename {
-			classOf[t.Asset] = t.Class
-		}
-	}
-	assets := make([]string, 0, len(pools))
-	for a := range pools {
-		assets = append(assets, a)
-	}
-	sort.Strings(assets)
-	for _, a := range assets {
-		h := Holding{Asset: a, Class: classOf[a], Cost: eur(0), Lots: []HoldingLot{}}
-		for _, l := range pools[a] {
-			if l.qty <= 0 {
-				continue
-			}
-			h.Qty += l.qty
-			h.Cost.Minor += l.cost
-			h.Lots = append(h.Lots, HoldingLot{TradeID: l.id, Date: l.date, Qty: l.qty, Cost: eur(l.cost)})
-		}
-		if h.Qty > 0 {
-			res.Holdings = append(res.Holdings, h)
-		}
-	}
 
 	// Carry net losses forward from earlier years. The exemption is not carried.
 	var carried int64
@@ -747,7 +785,7 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 	for _, y := range years {
 		var net int64
 		for _, d := range byYear[y] {
-			net += d.Gain.Minor + d.RestrictedLoss.Minor // restricted losses are not carried
+			net += d.Gain.Minor + d.RestrictedLoss.Minor - d.RestrictedUsed.Minor // restricted losses are not carried; released ones count
 		}
 		net -= carried
 		if net < 0 {
@@ -772,6 +810,7 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 				yt.Losses.Minor += -d.Gain.Minor - d.RestrictedLoss.Minor
 				yt.Restricted.Minor += d.RestrictedLoss.Minor
 			}
+			yt.Losses.Minor += d.RestrictedUsed.Minor
 		}
 		res.YearTotals = append(res.YearTotals, yt)
 	}
@@ -781,14 +820,23 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 	}
 	res.Disposals = disposals
 
-	var gainsInit, lossesInit, gainsLater, lossesLater, restricted int64
-	var ids, restrictedIDs []string
+	var gainsInit, lossesInit, gainsLater, lossesLater, restricted, released int64
+	var ids, restrictedIDs, releasedIDs []string
 	for _, d := range disposals {
 		ids = append(ids, d.TradeID)
 		g := d.Gain.Minor + d.RestrictedLoss.Minor // only the allowable part of a loss
 		if d.RestrictedLoss.Minor > 0 {
 			restricted += d.RestrictedLoss.Minor
 			restrictedIDs = append(restrictedIDs, d.TradeID)
+		}
+		if u := d.RestrictedUsed.Minor; u > 0 {
+			released += u
+			releasedIDs = append(releasedIDs, d.TradeID)
+			if d.Period == "initial" {
+				lossesInit += u
+			} else {
+				lossesLater += u
+			}
 		}
 		switch {
 		case d.Period == "initial" && g >= 0:
@@ -820,6 +868,10 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		Figure{ID: "cgt.net", Label: "Net gains after losses", Form: "CG1", Amount: eur(netYear), Sources: ids, Rules: cgtRules},
 		Figure{ID: "cgt.tax", Label: "CGT due for the year", Form: "CG1", Amount: taxYear, Sources: ids, Rules: cgtRules},
 	)
+	if released > 0 {
+		res.Figures = append(res.Figures, Figure{ID: "cgt.losses.released", Label: "Earlier 4-week-restricted losses set against gains on the shares bought back (included in allowable losses)",
+			Form: "CG1", Amount: eur(released), Sources: releasedIDs, Rules: []string{rules.ShareWindowDays.ID}})
+	}
 	if restricted > 0 {
 		res.Figures = append(res.Figures, Figure{ID: "cgt.losses.restricted", Label: "Losses restricted by the 4-week rule (only usable against a gain on the shares bought back)",
 			Form: "CG1", Amount: eur(restricted), Sources: restrictedIDs, Rules: []string{rules.ShareWindowDays.ID}})
@@ -985,4 +1037,28 @@ func uscOn(income int64, r Rules) int64 {
 		}
 	}
 	return (sum + 5000) / 10000
+}
+
+// attachRestricted spreads a loss restricted by s581(3) over the buys that
+// bought the shares back (within the window after the sale, earliest first,
+// up to n shares), so it is released when those shares are sold.
+func attachRestricted(sorted []model.Trade, sell model.Trade, days int, n, restricted int64, pending map[string]int64) {
+	end := addDays(sell.Date, days)
+	left, given := n, int64(0)
+	for _, t := range sorted {
+		if left == 0 {
+			break
+		}
+		if t.Asset != sell.Asset || t.Side != model.Buy || t.Date <= sell.Date || t.Date > end {
+			continue
+		}
+		take := min(left, t.Qty)
+		left -= take
+		share := restricted * take / n
+		if left == 0 {
+			share = restricted - given // the last buy takes the rounding remainder
+		}
+		pending[t.ID] += share
+		given += share
+	}
 }

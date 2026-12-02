@@ -78,16 +78,19 @@ mapping twins.
 ### Next
 
 1. Verify each bank profile against a real export (shape only) and flip `Verified`.
-2. 4-week rule (s581): done for shares (identification and loss restriction);
-   still to do: setting a restricted loss against the later sale of the shares
-   bought back, and corporate actions with market values (share exchanges).
+2. 4-week rule (s581): done for shares: identification, loss restriction,
+   and release of the restricted loss against a gain on the shares bought
+   back (tracked per lot, capped at that gain). Corporate actions with market
+   values: done (`taxfold value reorg`).
 3. Foreign tax credit per dividend: done for the US (15%); more treaty
    countries as needed. USC and PRSI on investment income: done for 2026
    (2027 rates to add once confirmed). Not covered: the 3% USC surcharge on
    non-PAYE income over €100,000, medical-card USC rates, Class S PRSI.
 5. XLSX ingest: done with excelize (dates and numbers read as stored). Text PDFs: Bank of Ireland
-   statements are done (`boi-pdf`, via the approved `ledongthuc/pdf`); next the
-   Revolut trading statement PDF (commissions, ISINs) and Employment Detail Summary.
+   statements are done (`boi-pdf`, via the approved `ledongthuc/pdf`). The
+   Revolut trading statement PDF is not needed for commissions: the CSV's
+   totals already include them (checked 2026-12-02). Its ISINs would help
+   recognise funds; next the Employment Detail Summary (pay for USC).
 6. FX conversion: done (2026-12-02). `taxfold fx update` fetches the ECB
    file on request, or `fx import` takes eurofxref-hist or an ECB Data Portal
    CSV; trades and payments not in euro are converted in the report at the
@@ -141,7 +144,7 @@ it is also an MCP tool.
 1. Tax planning (**done** 2026-12-02, `taxfold plan`, Plan page, MCP
    `get_plan`): tax-free room from the exemption and losses, payment dates
    by sale window, 4-week warnings, break-even and tax-free prices per
-   holding. Still to do: holdings as of a past year's end (it shows now).
+   holding; a closed year shows holdings at 31 December.
 2. Completeness checks (**done**, except balances): late starts, early stops,
    month gaps and one-sided transfers. Still to do: running-balance gaps, which
    need `Record.Balance` kept at import (model, profiles and a schema migration).

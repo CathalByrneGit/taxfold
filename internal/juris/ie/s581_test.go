@@ -142,3 +142,91 @@ func TestFourWeekCryptoIsFlaggedNotApplied(t *testing.T) {
 		t.Fatalf("crypto: lots %v, flags %+v", d.Lots, res.Flags)
 	}
 }
+
+// s581(3): a loss restricted because the shares were bought back within 4
+// weeks is allowable against a gain on those shares when they are sold, up
+// to that gain; any excess is lost.
+func TestRestrictedLossReleased(t *testing.T) {
+	for _, c := range []struct {
+		name               string
+		laterSale          int64 // proceeds of the bought-back shares
+		released, gain     int64
+		lossesYear, netYer int64
+	}{
+		// Loss 400 restricted; later gain 580 takes all of it.
+		{"gain larger than the loss", 120000, 40000, 58000, 40000, 18000},
+		// Later gain 100: 100 released, 300 lost.
+		{"gain smaller than the loss", 72000, 10000, 10000, 10000, 0},
+		// Later sale at a loss: nothing released.
+		{"later sale at a loss", 50000, 0, -12000, 12000, -12000},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			trades := []model.Trade{
+				trade("b1", "2026-01-10", "X", model.Buy, 10*q, 100000),
+				trade("s1", "2026-03-01", "X", model.Sell, 10*q, 60000), // loss 400
+				trade("b2", "2026-03-15", "X", model.Buy, 10*q, 62000),  // bought back within 4 weeks
+				trade("s2", "2026-09-01", "X", model.Sell, 10*q, c.laterSale),
+			}
+			res, err := Compute(2026, nil, trades, model.DefaultSettings())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d := disposal(t, res, "s1"); d.RestrictedLoss.Minor != 40000 {
+				t.Fatalf("restricted = %+v", d)
+			}
+			d := disposal(t, res, "s2")
+			if d.RestrictedUsed.Minor != c.released || d.Gain.Minor != c.gain {
+				t.Fatalf("s2 = %+v", d)
+			}
+			if got := fig(t, res, "cgt.losses"); got != c.lossesYear {
+				t.Errorf("losses = %d, want %d", got, c.lossesYear)
+			}
+			if got := fig(t, res, "cgt.net"); got != c.netYer {
+				t.Errorf("net = %d, want %d", got, c.netYer)
+			}
+			if !hasFlag(res, "cgt.4week-release.s2") {
+				t.Errorf("flags = %+v", res.Flags)
+			}
+			if c.released > 0 && fig(t, res, "cgt.losses.released") != c.released {
+				t.Errorf("released figure = %d", fig(t, res, "cgt.losses.released"))
+			}
+		})
+	}
+	// Released in a later year: the 2027 report counts it there.
+	trades := []model.Trade{
+		trade("b1", "2026-01-10", "X", model.Buy, 10*q, 100000),
+		trade("s1", "2026-03-01", "X", model.Sell, 10*q, 60000),
+		trade("b2", "2026-03-15", "X", model.Buy, 4*q, 24800),  // only 4 bought back: 4/10 of the loss restricted
+		trade("s2", "2027-02-01", "X", model.Sell, 4*q, 40000), // gain 152
+	}
+	res, err := Compute(2027, nil, trades, model.DefaultSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 2026: loss 400, 160 restricted, 240 allowable and carried into 2027.
+	if d := disposal(t, res, "s2"); d.RestrictedUsed.Minor != 15200 {
+		t.Fatalf("2027 sale = %+v", d)
+	}
+	if fig(t, res, "cgt.losses.carried") != 24000 || fig(t, res, "cgt.losses") != 15200 {
+		t.Fatalf("2027 figures %+v", res.Figures)
+	}
+}
+
+// Holdings in a past year's report are those at that year's end.
+func TestHoldingsAtYearEnd(t *testing.T) {
+	trades := []model.Trade{
+		trade("b1", "2026-01-10", "X", model.Buy, 2*q, 2000),
+		trade("b2", "2027-01-10", "X", model.Buy, 3*q, 3000),
+		trade("b3", "2027-02-10", "Y", model.Buy, 1*q, 1000),
+	}
+	res, err := Compute(2026, nil, trades, model.DefaultSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Holdings) != 1 || res.Holdings[0].Asset != "X" || res.Holdings[0].Qty != 2*q {
+		t.Fatalf("2026 holdings = %+v", res.Holdings)
+	}
+	if res, _ = Compute(2027, nil, trades, model.DefaultSettings()); len(res.Holdings) != 2 || res.Holdings[0].Qty != 5*q {
+		t.Fatalf("2027 holdings = %+v", res.Holdings)
+	}
+}

@@ -852,7 +852,7 @@ func cmdPlan(out io.Writer, a *app.App, c common) error {
 		fmt.Fprintf(out, "%s: CGT due %s%s\n", pay.Window, pay.Due, state)
 	}
 	if len(p.Holdings) > 0 {
-		fmt.Fprintln(out, "\nHoldings (taxfold has no prices; compare these with the market):")
+		fmt.Fprintf(out, "\nHoldings as of %s (taxfold has no prices; compare these with the market):\n", p.HoldingsAsOf)
 		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
 		fmt.Fprintln(tw, "ASSET\tQUANTITY\tCOST\tBREAK-EVEN\tTAX-FREE UP TO\tSINCE\tVALUE (YOUR PRICE)\tGAIN IF SOLD")
 		for _, h := range p.Holdings {

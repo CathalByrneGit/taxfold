@@ -21,7 +21,7 @@
 {{if .Warnings}}<section class="section"><div class="section-head"><h2>The 4-week rule</h2></div>
   {{range .Warnings}}<div class="callout"><span>⚠</span><span>{{.}}</span></div>{{end}}
 </section>{{end}}
-<section class="section"><div class="section-head"><h2>What you hold</h2><span class="hint">taxfold has no market prices</span></div>
+<section class="section"><div class="section-head"><h2>What you hold</h2><span class="hint">as of {{.HoldingsAsOf}}; taxfold has no market prices</span></div>
 {{if .Holdings}}<table><thead><tr><th>Asset</th><th class="num">Quantity</th><th class="num">Cost</th><th class="num">Break-even price</th><th class="num">Tax-free up to</th><th>Held since</th><th class="num">Value at your price</th><th class="num">Gain if sold</th></tr></thead><tbody>
   {{range .Holdings}}<tr><td>{{.Asset}}{{if eq .Class "crypto"}} <span class="chip">crypto</span>{{end}}{{if .Recent}} <span class="chip warn">bought in last 4 weeks</span>{{end}}</td>
     <td class="num">{{qty .Qty}}</td><td class="num">{{.Cost}}</td><td class="num">{{if .BreakEven}}€{{.BreakEven}}{{end}}</td><td class="num">{{if .TaxFreeUpTo}}€{{.TaxFreeUpTo}}{{end}}</td>
