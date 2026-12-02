@@ -22,6 +22,13 @@
     <option value="no" {{if eq .Value "no"}}selected{{end}}>No, I declare it</option></select></div>{{end}}
   <p class="small muted">Irish banks normally deduct DIRT. If you're not sure, taxfold treats interest as untaxed so the estimate errs on the safe side.</p>
 </section>{{end}}
+{{if .Data.DividendInsts}}<section class="section"><div class="section-head"><h2>Foreign dividends: was tax taken abroad?</h2></div>
+  {{range .Data.DividendInsts}}<div class="form-row"><label>{{.Name}}</label><select name="wht:{{.Name}}" aria-label="Foreign tax on {{.Name}} dividends">
+    <option value="unknown" {{if eq .Value ""}}selected{{end}}>Not sure</option>
+    {{$v := .Value}}{{range $.Data.TreatyCountries}}<option value="{{.}}" {{if eq $v .}}selected{{end}}>Yes: {{.}} tax at the treaty rate</option>{{end}}
+    <option value="none" {{if eq .Value "none"}}selected{{end}}>No, paid in full</option></select></div>{{end}}
+  <p class="small muted">US companies usually withhold 15% when you have given your broker a W-8BEN form (Revolut and most EU brokers do this). Ireland taxes the full dividend and gives you a credit for that 15%. If you're not sure, taxfold counts the amount you received and gives no credit.</p>
+</section>{{end}}
 <button class="btn primary">Save</button>
 </form>
 

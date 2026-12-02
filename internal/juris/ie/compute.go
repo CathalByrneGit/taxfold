@@ -106,6 +106,11 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 		unknownIn                                                        []string
 	)
 	untaxedByInst := map[string]bool{}
+	// Foreign dividends: gross, foreign tax withheld (creditable part), and
+	// institutions whose withholding is unknown or has no treaty rate here.
+	var divForeignWHT, divForeignExcess int64
+	whtUnknown, whtNoRate := map[string]bool{}, map[string]string{}
+	treatyUsed := map[string]bool{}
 
 	for _, r := range recs {
 		if r.Year() != year {
@@ -146,7 +151,10 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 			divIEDWT += gross - r.Amount.Minor
 			srcDivIE = append(srcDivIE, r.ID)
 		case model.KindDividendForeign:
-			divForeign += r.Amount.Minor + r.Withheld.Minor
+			gross, wht, excess := foreignDividend(r, set, rules, treatyUsed, whtUnknown, whtNoRate)
+			divForeign += gross
+			divForeignWHT += wht
+			divForeignExcess += excess
 			srcDivForeign = append(srcDivForeign, r.ID)
 		case model.KindOtherIncome:
 			otherIncome += r.Amount.Minor
@@ -180,10 +188,33 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 		add(Figure{ID: "dividends.irish.dwt", Label: "Dividend withholding tax already paid (credit)", Form: "Form 12", Amount: eur(divIEDWT),
 			Sources: srcDivIE, Rules: []string{rules.DWTRate.ID}})
 	}
+	treatyIDs := []string{}
+	for _, c := range sortedKeys(treatyUsed) {
+		treatyIDs = append(treatyIDs, rules.DividendTreatyRate[c].ID)
+	}
 	if len(srcDivForeign) > 0 {
-		add(Figure{ID: "dividends.foreign.gross", Label: "Foreign dividends, gross", Form: "Form 12", Amount: eur(divForeign),
-			Sources: srcDivForeign, Rules: []string{rules.DWTRate.ID},
-			Note: "Enter foreign tax withheld per payment to claim a credit (usually limited to the treaty rate)."})
+		add(Figure{ID: "dividends.foreign.gross", Label: "Foreign dividends, gross (before any foreign tax)", Form: "Form 12", Amount: eur(divForeign),
+			Sources: srcDivForeign, Rules: treatyIDs,
+			Note: "Taxed at your marginal rate on the gross amount. Source: " + srcDividends})
+		if divForeignWHT > 0 {
+			add(Figure{ID: "dividends.foreign.tax_withheld", Label: "Foreign tax withheld on those dividends, up to the treaty rate (credit)", Form: "Form 12",
+				Amount: eur(divForeignWHT), Sources: srcDivForeign, Rules: treatyIDs,
+				Note: "The credit cannot exceed the Irish tax on the same dividends. Source: " + srcForeignTax})
+		}
+		if divForeignExcess > 0 {
+			res.Flags = append(res.Flags, Flag{ID: "dividends.foreign.excess-wht",
+				Message: fmt.Sprintf("%s of foreign tax was withheld above the treaty rate. Ireland gives no credit for it: reclaim it from the foreign tax authority. Source: %s", eur(divForeignExcess), srcForeignTax),
+				Refs:    srcDivForeign})
+		}
+		for _, inst := range sortedKeys(whtUnknown) {
+			res.Flags = append(res.Flags, Flag{ID: "dividends.wht-unknown." + slug(inst),
+				Message: fmt.Sprintf("Were %s's foreign dividends paid after foreign tax (for example 15%% US tax)? taxfold has counted the amount received. "+
+					"If tax was withheld, your taxable dividend is higher but you get a credit for that tax. Set it in settings.", inst)})
+		}
+		for _, inst := range sortedStringKeys(whtNoRate) {
+			res.Flags = append(res.Flags, Flag{ID: "dividends.wht-no-rate." + slug(inst),
+				Message: fmt.Sprintf("taxfold has no treaty rate for %s, which you set for %s's dividends, so it counted the amount received and no credit. Enter the gross and tax withheld from the payer's tax statement.", whtNoRate[inst], inst)})
+		}
 		res.Flags = append(res.Flags, Flag{ID: "dividends.check-origin",
 			Message: "Dividends were classified as foreign. If any came from an Irish company, reclassify them as dividend_irish so the DWT credit is counted.", Refs: srcDivForeign})
 	}
@@ -192,16 +223,25 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 		res.Flags = append(res.Flags, Flag{ID: "income.other", Message: "Other income needs a human decision on how it is taxed.", Refs: srcOther})
 	}
 
-	// Income tax on dividends at the person's marginal rate, less DWT. USC and PRSI are not estimated.
+	// Income tax on dividends at the person's marginal rate, less DWT and the
+	// foreign tax credit (capped at the Irish tax on foreign dividends). USC and
+	// PRSI are not estimated.
 	divTotal := divIEGross + divForeign
 	if divTotal > 0 {
 		if set.MarginalRateBps == 0 {
 			res.Flags = append(res.Flags, Flag{ID: "settings.marginal-rate",
 				Message: "Set your marginal income tax rate (20% or 40%) to estimate tax on dividends."})
 		} else {
-			tax := eur(divTotal).MulRate(set.MarginalRateBps).Minor - divIEDWT
-			add(Figure{ID: "dividends.tax", Label: fmt.Sprintf("Estimated income tax on dividends at %d%% less DWT credit (USC and PRSI not included)", set.MarginalRateBps/100),
-				Form: "Form 12", Amount: eur(tax), Sources: append(append([]string{}, srcDivIE...), srcDivForeign...), Rules: []string{rules.DWTRate.ID}})
+			credit := min(divForeignWHT, eur(divForeign).MulRate(set.MarginalRateBps).Minor)
+			tax := eur(divTotal).MulRate(set.MarginalRateBps).Minor - divIEDWT - credit
+			label := fmt.Sprintf("Estimated income tax on dividends at %d%% less DWT credit (USC and PRSI not included)", set.MarginalRateBps/100)
+			ruleIDs := []string{rules.DWTRate.ID}
+			if credit > 0 {
+				label = fmt.Sprintf("Estimated income tax on dividends at %d%% less DWT and foreign tax credits (USC and PRSI not included)", set.MarginalRateBps/100)
+				ruleIDs = append(ruleIDs, treatyIDs...)
+			}
+			add(Figure{ID: "dividends.tax", Label: label,
+				Form: "Form 12", Amount: eur(tax), Sources: append(append([]string{}, srcDivIE...), srcDivForeign...), Rules: ruleIDs})
 		}
 	}
 
@@ -258,6 +298,47 @@ func findFigure(r *Result, id string) *Figure {
 }
 
 // grossUp returns gross such that gross - gross*rate ≈ net, rounded to the cent.
+// foreignDividend works out one foreign dividend's gross amount, the foreign
+// tax withheld that is creditable (up to the treaty rate) and any excess.
+// The record's own Withheld amount wins; otherwise the person's setting for
+// the institution decides. Unknown means the amount received is used.
+func foreignDividend(r model.Record, set model.Settings, rules Rules, used, unknown map[string]bool, noRate map[string]string) (gross, creditable, excess int64) {
+	country := set.DividendWithholding[r.Institution]
+	treaty, hasTreaty := rules.DividendTreatyRate[country]
+	if r.Withheld.Minor > 0 {
+		gross, creditable = r.Amount.Minor+r.Withheld.Minor, r.Withheld.Minor
+		if hasTreaty {
+			used[country] = true
+			if max := eur(gross).MulRate(treaty.Value).Minor; creditable > max {
+				creditable, excess = max, creditable-max
+			}
+		}
+		return gross, creditable, excess
+	}
+	switch {
+	case country == "none":
+		return r.Amount.Minor, 0, 0
+	case hasTreaty:
+		used[country] = true
+		gross = grossUp(r.Amount.Minor, treaty.Value)
+		return gross, gross - r.Amount.Minor, 0
+	case country == "":
+		unknown[r.Institution] = true
+	default:
+		noRate[r.Institution] = country
+	}
+	return r.Amount.Minor, 0, 0
+}
+
+func sortedStringKeys(m map[string]string) []string {
+	ks := make([]string, 0, len(m))
+	for k := range m {
+		ks = append(ks, k)
+	}
+	sort.Strings(ks)
+	return ks
+}
+
 func grossUp(net, rateBps int64) int64 {
 	den := 10000 - rateBps
 	g := net * 10000 / den

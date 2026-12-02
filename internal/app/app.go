@@ -222,3 +222,54 @@ func BpsToPercent(bps int64) string {
 func (a *App) Checks(year int) checks.Result {
 	return checks.Run(year, a.now().Format(model.DateLayout), a.S.Records())
 }
+
+// SetDividendWithholding records who withheld tax on an institution's foreign
+// dividends: a country with a treaty rate (e.g. "US"), "none", or "unknown".
+func (a *App) SetDividendWithholding(institution, value string) error {
+	v, err := ParseWithholding(value)
+	if err != nil {
+		return fmt.Errorf("withholding for %s: %w", institution, err)
+	}
+	set := a.S.Settings()
+	if set.DividendWithholding == nil {
+		set.DividendWithholding = map[string]string{}
+	}
+	if v == "" {
+		delete(set.DividendWithholding, institution)
+	} else {
+		set.DividendWithholding[institution] = v
+	}
+	return a.S.UpdateSettings(set)
+}
+
+// ParseWithholding validates a withholding setting: a treaty country code,
+// "none", or "unknown"/"" (returned as "").
+func ParseWithholding(value string) (string, error) {
+	v := strings.TrimSpace(value)
+	switch strings.ToLower(v) {
+	case "unknown", "":
+		return "", nil
+	case "none":
+		return "none", nil
+	}
+	v = strings.ToUpper(v)
+	for _, c := range ie.TreatyCountries() {
+		if c == v {
+			return v, nil
+		}
+	}
+	return "", fmt.Errorf("want none, unknown or one of %v, got %q", ie.TreatyCountries(), value)
+}
+
+// DividendInstitutions lists institutions that paid foreign dividends.
+func (a *App) DividendInstitutions() []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, r := range a.S.Records() {
+		if r.Kind == model.KindDividendForeign && !seen[r.Institution] {
+			seen[r.Institution] = true
+			out = append(out, r.Institution)
+		}
+	}
+	return out
+}

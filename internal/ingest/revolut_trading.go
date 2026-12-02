@@ -21,8 +21,8 @@ import (
 // share-only rows are skipped, each with a warning (AGENTS.md #7).
 
 const (
-	warnDividendNet = "dividends are usually paid after foreign (e.g. US) tax was withheld; taxfold records the amount received. " +
-		"Check the gross dividend and the tax withheld on Revolut's annual tax statement before filing"
+	warnDividendNet = "dividends are usually paid after foreign tax was withheld (15% for US shares with a W-8BEN); taxfold records the amount received. " +
+		"Say so with `taxfold settings --wht Revolut=US` (or on the Settings page) so the gross dividend and the credit are counted"
 	warnMergerCash = "cash paid for shares in a merger or takeover: this may be a sale for CGT. It is imported as an unclassified " +
 		"payment for you to review; your share holdings are not changed"
 	warnNoCommission = "this export does not show commissions; if you paid any, they are allowable costs that taxfold cannot see"

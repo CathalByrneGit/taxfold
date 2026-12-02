@@ -159,6 +159,10 @@ type Settings struct {
 	// ExitTaxRateBps overrides the exit-tax rate for funds and ETFs (e.g. 3500).
 	// 0 means use the rate in law for the tax year.
 	ExitTaxRateBps int64 `json:"exit_tax_rate_bps,omitempty"`
+	// DividendWithholding records, per institution, who withheld tax on its
+	// foreign dividends before paying them: a country code with a treaty rate
+	// in the jurisdiction's tables (e.g. "US"), "none", or absent for unknown.
+	DividendWithholding map[string]string `json:"dividend_withholding,omitempty"`
 	// Model configures optional model calls (AGENTS.md #8). Off unless Enabled.
 	Model ModelSettings `json:"model"`
 }

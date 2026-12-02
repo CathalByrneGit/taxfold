@@ -31,6 +31,11 @@ type Rules struct {
 	ExitTaxRate       Value
 	NonPAYENetLimit   Value // above this, file Form 11
 	NonPAYEGrossLimit Value // above this, file Form 11
+	// DividendTreatyRate is the withholding rate a treaty allows the source
+	// country on portfolio dividends paid to Irish residents, by country code.
+	// Foreign tax up to this rate is creditable against Irish tax on the same
+	// dividend; any excess must be reclaimed from the foreign tax authority.
+	DividendTreatyRate map[string]Value
 }
 
 // Source URLs. One place, so a moved page is a one-line fix.
@@ -43,6 +48,8 @@ const (
 	srcWhichReturn = "https://revenue.ie/en/additional-incomes/do-you-need-to-submit-a-tax-return/index.aspx"
 	srcPayAndFile  = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-41/41-00-28-20250722152008.pdf"
 	srcDebtsS541   = "https://www.irishstatutebook.ie/1997/en/act/pub/0039/sec0541.html"
+	srcUSTreaty    = "https://www.revenue.ie/en/tax-professionals/documents/double-taxation-treaties/u/usa-1997.pdf"
+	srcForeignTax  = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-34/34-00-01.pdf"
 	srcExitTax2026 = "https://www.mccannfitzgerald.com/knowledge/asset-management-and-investment-funds/budget-2027-a-welcome-step-on-deemed-disposal-but-the-job-isnt-finished2"
 	srcExitTax2027 = "https://www.crowe.com/ie/insights/budget-2027-highlights"
 )
@@ -56,6 +63,10 @@ func base(year int) Rules {
 		DWTRate:           Value{"ie.dwt.rate", "Dividend withholding tax on Irish dividends", 2500, "bps", srcDividends},
 		NonPAYENetLimit:   Value{"ie.nonpaye.net", "Net non-PAYE income limit for Form 12", 500000, "EUR cents", srcWhichReturn},
 		NonPAYEGrossLimit: Value{"ie.nonpaye.gross", "Gross non-PAYE income limit for Form 12", 3000000, "EUR cents", srcWhichReturn},
+		DividendTreatyRate: map[string]Value{
+			// Ireland-US convention 1997, Article 10(2)(b): 15% on portfolio dividends.
+			"US": {"ie.treaty.us.dividends", "US tax on dividends to Irish residents allowed by the treaty (portfolio holdings), creditable in Ireland", 1500, "bps", srcUSTreaty},
+		},
 	}
 }
 
@@ -95,6 +106,9 @@ func Years() []int {
 // All lists the year's values for display and `taxfold explain`.
 func (r Rules) All() []Value {
 	vs := []Value{r.CGTRate, r.CGTExemption, r.DIRTRate, r.DWTRate, r.ExitTaxRate, r.NonPAYENetLimit, r.NonPAYEGrossLimit}
+	for _, c := range TreatyCountries() {
+		vs = append(vs, r.DividendTreatyRate[c])
+	}
 	return vs
 }
 
@@ -113,4 +127,14 @@ func deadlines(year int) map[string]Deadline {
 		"cgt.return":      {"ie.deadline.cgt.return", fmt.Sprintf("%d-10-31", year+1), "File CGT return (Form CG1, or Form 11 if self-assessed)", srcCGTCalc},
 		"form11.payfile":  {"ie.deadline.form11", fmt.Sprintf("%d-10-31", year+1), "Pay and file Form 11", srcPayAndFile},
 	}
+}
+
+// TreatyCountries lists the country codes with a dividend treaty rate, sorted.
+func TreatyCountries() []string {
+	var cs []string
+	for c := range base(0).DividendTreatyRate {
+		cs = append(cs, c)
+	}
+	sort.Strings(cs)
+	return cs
 }

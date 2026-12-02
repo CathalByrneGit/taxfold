@@ -68,5 +68,6 @@ Run `taxfold explain <ID>` to see the records and rules behind a figure.
 - `ie.exit.rate.2026` Exit tax on funds and ETFs (from 1 Jan 2026): 38% ([source](https://www.mccannfitzgerald.com/knowledge/asset-management-and-investment-funds/budget-2027-a-welcome-step-on-deemed-disposal-but-the-job-isnt-finished2))
 - `ie.nonpaye.net` Net non-PAYE income limit for Form 12: €5000.00 ([source](https://revenue.ie/en/additional-incomes/do-you-need-to-submit-a-tax-return/index.aspx))
 - `ie.nonpaye.gross` Gross non-PAYE income limit for Form 12: €30000.00 ([source](https://revenue.ie/en/additional-incomes/do-you-need-to-submit-a-tax-return/index.aspx))
+- `ie.treaty.us.dividends` US tax on dividends to Irish residents allowed by the treaty (portfolio holdings), creditable in Ireland: 15% ([source](https://www.revenue.ie/en/tax-professionals/documents/double-taxation-treaties/u/usa-1997.pdf))
 
 _Losses on loans you made directly (for example crowdfunding subordinated loans) are generally not allowable for CGT unless the loan is a 'debt on a security' (TCA 1997 s541). taxfold does not claim them. Source: https://www.irishstatutebook.ie/1997/en/act/pub/0039/sec0541.html_

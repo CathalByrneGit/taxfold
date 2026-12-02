@@ -38,3 +38,28 @@ func TestRecordsInAndQueueKind(t *testing.T) {
 		t.Fatal("QueueKind must not apply the change")
 	}
 }
+
+func TestDividendWithholdingSetting(t *testing.T) {
+	a, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if _, err := a.Import("rt.csv", storetest.Fixture(t, "revolut_trading_2026.csv"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.DividendInstitutions(); len(got) != 1 || got[0] != "Revolut" {
+		t.Fatalf("dividend institutions = %v", got)
+	}
+	for _, c := range []struct{ in, want string }{{"us", "US"}, {"none", "none"}, {"unknown", ""}} {
+		if err := a.SetDividendWithholding("Revolut", c.in); err != nil {
+			t.Fatal(err)
+		}
+		if got := a.S.Settings().DividendWithholding["Revolut"]; got != c.want {
+			t.Errorf("%s: stored %q, want %q", c.in, got, c.want)
+		}
+	}
+	if err := a.SetDividendWithholding("Revolut", "ZZ"); err == nil {
+		t.Error("a country without a treaty rate must be refused")
+	}
+}

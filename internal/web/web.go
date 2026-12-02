@@ -631,7 +631,19 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.render(w, r, "settings", page{Title: "Settings", Data: map[string]any{"Settings": set, "Institutions": insts, "ExitRate": exit,
-		"LawRates": lawRates, "Model": s.a.ModelStatus()}})
+		"LawRates": lawRates, "Model": s.a.ModelStatus(), "DividendInsts": s.dividendInsts(set), "TreatyCountries": ie.TreatyCountries()}})
+}
+
+type dividendInst struct {
+	Name, Value string
+}
+
+func (s *Server) dividendInsts(set model.Settings) []dividendInst {
+	out := []dividendInst{}
+	for _, n := range s.a.DividendInstitutions() {
+		out = append(out, dividendInst{n, set.DividendWithholding[n]})
+	}
+	return out
 }
 
 func (s *Server) settingsModelPost(w http.ResponseWriter, r *http.Request) {
@@ -689,6 +701,21 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			set.DIRTAtSource[n] = t
+		}
+	}
+	for _, n := range s.a.DividendInstitutions() {
+		v, err := app.ParseWithholding(r.FormValue("wht:" + n))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if set.DividendWithholding == nil {
+			set.DividendWithholding = map[string]string{}
+		}
+		if v == "" {
+			delete(set.DividendWithholding, n)
+		} else {
+			set.DividendWithholding[n] = v
 		}
 	}
 	if err := s.a.S.UpdateSettings(set); err != nil {

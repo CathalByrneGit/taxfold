@@ -536,6 +536,12 @@ func (s *Store) Settings() model.Settings {
 	for k, v := range s.c.settings.DIRTAtSource {
 		cp.DIRTAtSource[k] = v
 	}
+	if s.c.settings.DividendWithholding != nil {
+		cp.DividendWithholding = make(map[string]string, len(s.c.settings.DividendWithholding))
+		for k, v := range s.c.settings.DividendWithholding {
+			cp.DividendWithholding[k] = v
+		}
+	}
 	return cp
 }
 

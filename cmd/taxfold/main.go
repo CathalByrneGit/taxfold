@@ -130,7 +130,7 @@ func run(args []string, out io.Writer) error {
 	var profile, addr string
 	var marginal int
 	var exitRate float64
-	var dirt, paye string
+	var dirt, paye, wht string
 	var ics, send bool
 	var outFile string
 	var mf modelFlags
@@ -146,6 +146,7 @@ func run(args []string, out io.Writer) error {
 		fs.Float64Var(&exitRate, "exit-rate", -1, "override the exit-tax rate on funds/ETFs in percent (e.g. 35); 0 = use the rate in law")
 		fs.StringVar(&dirt, "dirt", "", "INSTITUTION=yes|no|unknown: does it deduct DIRT from interest?")
 		fs.StringVar(&paye, "paye", "", "true if you are a PAYE employee or pensioner")
+		fs.StringVar(&wht, "wht", "", "INSTITUTION=US|none|unknown: tax withheld abroad on its foreign dividends (US: 15% under the treaty)")
 		fs.StringVar(&mf.on, "model", "", "on or off: allow model suggestions (off by default)")
 		fs.StringVar(&mf.provider, "model-provider", "", "ollama or openai (any OpenAI-compatible server)")
 		fs.StringVar(&mf.endpoint, "model-endpoint", "", "base URL; 'default' for the provider's local address")
@@ -207,6 +208,15 @@ func run(args []string, out io.Writer) error {
 	case "settings":
 		if err := mf.apply(a); err != nil {
 			return err
+		}
+		if wht != "" {
+			inst, val, ok := strings.Cut(wht, "=")
+			if !ok {
+				return errors.New("--wht wants INSTITUTION=US|none|unknown")
+			}
+			if err := a.SetDividendWithholding(inst, val); err != nil {
+				return err
+			}
 		}
 		return cmdSettings(out, a, c, marginal, exitRate, dirt, paye)
 	case "report":
@@ -810,6 +820,21 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate flo
 		fmt.Fprintf(out, "Model suggestions: on, %s via %s at %s (this computer)\n", st.Name, st.Provider, st.ResolvedEndpoint)
 	default:
 		fmt.Fprintf(out, "Model suggestions: on, %s at %s (%s, not this computer)\n", st.Name, st.ResolvedEndpoint, st.CloudProvider)
+	}
+	if insts := a.DividendInstitutions(); len(insts) > 0 {
+		fmt.Fprintln(out, "Tax withheld abroad on foreign dividends:")
+		for _, inst := range insts {
+			v := a.S.Settings().DividendWithholding[inst]
+			switch v {
+			case "":
+				v = "unknown (taxfold counts the amount received)"
+			case "none":
+				v = "none"
+			default:
+				v += " treaty rate"
+			}
+			fmt.Fprintf(out, "  %s: %s\n", inst, v)
+		}
 	}
 	fmt.Fprintln(out, "DIRT deducted at source:")
 	for _, inst := range a.Institutions() {
