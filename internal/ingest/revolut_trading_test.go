@@ -51,7 +51,10 @@ func TestRevolutTrading(t *testing.T) {
 		t.Errorf("records not found: %v", want)
 	}
 	joined := strings.Join(res.Warnings, "\n")
-	for _, part := range []string{"rows 2, 3, 6: this export does not show commissions", "row 4: dividends are usually paid after foreign", "EXMC takeover for cash on 2026-09-20: treated as a sale of 2 shares for EUR 50.00"} {
+	if strings.Contains(strings.Join(res.Warnings, "\n"), "commission") {
+		t.Errorf("totals include commissions; no warning is due: %v", res.Warnings)
+	}
+	for _, part := range []string{"row 4: dividends are usually paid after foreign", "EXMC takeover for cash on 2026-09-20: treated as a sale of 2 shares for EUR 50.00"} {
 		if !strings.Contains(joined, part) {
 			t.Errorf("warnings lack %q:\n%s", part, joined)
 		}

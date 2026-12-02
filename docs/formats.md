@@ -47,8 +47,10 @@ exchange rate for each row.
   a credit for the 15%. Until you do, it counts the amount received and asks.
   They are classified as foreign dividends, with the usual prompt to
   reclassify any Irish company.
-- **Commissions** are not in this export. If you paid any, they are allowable
-  costs taxfold cannot see (the PDF statement lists them).
+- **Commissions and fees** are already in each trade's Total Amount. A buy's
+  total is above quantity × price by the commission, and a sale's is below
+  it. This was checked against the PDF statement's Fees and Commission
+  columns, so taxfold counts them as costs without the PDF.
 - **Corporate actions.** A split or consolidation keeps your cost and changes
   the number of shares. A takeover paid fully in cash (cash in, the shares
   gone, in the same moment) is treated as a sale. A merger paying new shares,

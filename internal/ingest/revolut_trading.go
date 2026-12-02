@@ -28,9 +28,8 @@ const (
 		"payment for you to review, and the share changes are flagged in the report"
 	warnInternalMove = "shares moved between Revolut companies (Revolut Trading Ltd to Revolut Securities Europe UAB in 2023): not a sale, so nothing is imported. " +
 		"taxfold checks the quantities moved against the holdings your rows give"
-	warnDividendTax  = "a correction to tax withheld on a dividend: imported with the dividends, so a correction and its reversal cancel out"
-	warnClosure      = "Revolut closed the position for cash (usually a delisted share): treated as a sale of the whole holding on that day, a disposal for CGT"
-	warnNoCommission = "this export does not show commissions; if you paid any, they are allowable costs that taxfold cannot see"
+	warnDividendTax = "a correction to tax withheld on a dividend: imported with the dividends, so a correction and its reversal cancel out"
+	warnClosure     = "Revolut closed the position for cash (usually a delisted share): treated as a sale of the whole holding on that day, a disposal for CGT"
 )
 
 func revolutAmount(cell, currency string) (money.Amount, error) {
@@ -118,8 +117,10 @@ func revolutTradingRow(r row) (rowOut, error) {
 		if eur.Minor < 0 {
 			eur.Minor = -eur.Minor
 		}
-		return rowOut{Trade: &model.Trade{Date: date, Asset: ticker, Side: side, Qty: qty, Total: eur, Class: model.ClassShare, Key: key},
-			Warning: warnNoCommission}, nil
+		// Total Amount already includes Revolut's commission and fees: a buy's
+		// total is above quantity x price by the commission, a sale's below it
+		// (checked against the PDF statement's Fees and Commission columns).
+		return rowOut{Trade: &model.Trade{Date: date, Asset: ticker, Side: side, Qty: qty, Total: eur, Class: model.ClassShare, Key: key}}, nil
 	case strings.HasPrefix(typ, "DIVIDEND TAX"):
 		// A correction to tax withheld changes what was received; it is
 		// imported like a dividend so a correction and its reversal cancel.
