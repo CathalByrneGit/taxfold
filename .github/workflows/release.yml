@@ -1,0 +1,50 @@
+# Pushing a version tag (git tag v0.1.0 && git push origin v0.1.0) checks
+# the code, builds taxfold for Linux, macOS and Windows (`make dist`) and
+# publishes the binaries and SHA256SUMS as a GitHub release. Nothing else:
+# no telemetry, no update checks in the binary (AGENTS.md #8).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: make check
+      - run: make dist VERSION="$GITHUB_REF_NAME"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          Download the file for your computer, then check it against `SHA256SUMS`.
+
+          | Computer | File |
+          |---|---|
+          | Windows | `taxfold_<version>_windows_amd64.exe` (`arm64` for Arm laptops) |
+          | Mac with Apple silicon (M1 or later) | `taxfold_<version>_darwin_arm64` |
+          | Mac with Intel | `taxfold_<version>_darwin_amd64` |
+          | Linux | `taxfold_<version>_linux_amd64` (or `arm64`) |
+
+          On Mac and Linux, rename it to `taxfold` and run `chmod +x taxfold` first.
+          The binaries are not signed, so macOS and Windows warn the first time
+          (see the README's Install section).
+
+          Prepared by taxfold. Not tax advice. Check figures before filing.
+          EOF
+          gh release create "$GITHUB_REF_NAME" bin/dist/* \
+            --title "taxfold $GITHUB_REF_NAME" --notes-file notes.md --generate-notes

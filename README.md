@@ -40,11 +40,31 @@ by when. It runs on your own computer. Ireland is the first country supported.
 
 It never files anything with Revenue and never logs in to ROS or myAccount.
 
-## Quick start
+## Install
 
-Building needs Go 1.24 and [Bun](https://bun.sh) (for the web app, which is
-compiled into the binary). Clone with `--recurse-submodules`, or let
-`make build` fetch the kit-ui submodule.
+taxfold is a single program with nothing else to install: no database server,
+no account, no internet connection needed.
+
+**Download.** Each tagged version is published on the
+[Releases page](https://github.com/CathalByrneGit/taxfold/releases) for
+Windows, macOS and Linux, with a `SHA256SUMS` file to check the download
+against. No version has been tagged yet; until then, build from source.
+
+- Mac and Linux: rename the file to `taxfold` and make it runnable
+  (`chmod +x taxfold`). The binaries are not signed, so the first time macOS
+  says it cannot check the developer: run `xattr -d com.apple.quarantine taxfold`,
+  or allow it under System Settings, Privacy & Security.
+- Windows: SmartScreen may warn about an unrecognised app: choose
+  *More info*, then *Run anyway*. taxfold runs in a terminal (PowerShell):
+  `.\taxfold.exe serve` starts the web app.
+
+**Build from source.** Needs Go 1.24, [Bun](https://bun.sh) (for the web app,
+which is compiled into the binary) and `make`. Clone with
+`--recurse-submodules`, or let `make build` fetch the kit-ui submodule.
+`make build` takes under a minute and writes `bin/taxfold`; `make dist`
+builds every platform into `bin/dist`.
+
+## Quick start
 
 ```sh
 make build
