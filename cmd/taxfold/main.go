@@ -24,14 +24,16 @@ import (
 	"github.com/CathalByrneGit/taxfold/internal/web"
 )
 
-const version = "0.1.0-dev"
+// version is set at release time: -ldflags "-X main.version=v0.1.0".
+var version = "0.1.0-dev"
 
 const usage = `taxfold - organise your tax records (Ireland first)
 
 Usage: taxfold <command> [flags]
 
 Commands:
-  import FILE...        import CSV statements (Revolut, bunq, Raisin, AIB, BOI, PTSB, templates)
+  import FILE...        import statements: CSV, Excel (.xlsx) or PDF (Revolut, DEGIRO,
+                        bunq, Raisin, AIB, BOI, PTSB, templates, your own mappings)
   profiles              list supported file formats (built-in and your own)
   mapping test MAPPING.json FILE   try a format you described on a sample file
   mapping add MAPPING.json FILE    save it (only if the test passes)
@@ -149,6 +151,9 @@ func run(args []string, out io.Writer) error {
 		fmt.Fprint(out, usage)
 		return nil
 	case "version":
+		if len(rest) > 0 && rest[0] == "--json" {
+			return json.NewEncoder(out).Encode(map[string]string{"version": version})
+		}
 		fmt.Fprintln(out, "taxfold", version)
 		return nil
 	}
