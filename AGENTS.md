@@ -69,6 +69,13 @@ add a rule here in the same change that fixes it.
   `testdata/mappings/`.
 - Golden files: `go test ./... -update` rewrites `testdata/*.golden`. Review
   every golden diff by hand before committing it.
+- CI and releases: `.github/workflows/ci.yml` runs `make check` on Linux and
+  `go test` on macOS and Windows; `release.yml` runs on a `v*` tag, builds
+  every platform with `make dist` (version from the tag via
+  `-X main.version`) and publishes a GitHub release. Only the user tags
+  releases; agents never push tags. Workflows use only `actions/*` and
+  `oven-sh/setup-bun`; another action needs the user's approval. The binary
+  never checks for updates (#8).
 - Never call work done until `make check` passes and you have run the CLI on a
   fixture in `testdata/` and read the output.
 - Environment variables do not persist between agent shell commands. Pass

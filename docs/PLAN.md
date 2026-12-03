@@ -102,7 +102,13 @@ Open items first, then what is done (for the record).
 5. **ETFs from ISINs**: done for DEGIRO (UCITS in the name, or an IE/LU ISIN
    from a fund provider). Still to do: other brokers' exports with ISINs.
 6. **More dividend treaties** beyond the US (UK, Germany, ...) as needed.
-7. **Form 11 scope**: rental income, self-employment, preliminary tax, the 3%
+7. **First release**: when the user is happy with the state of `main`, they
+   tag `v0.1.0`; check the CI's macOS and Windows test runs before that, and
+   try the Windows binary once on a real PC (data directory, `serve`, file
+   paths). Then drop "No version has been tagged yet" from the README.
+   Later: a TUI (Bubble Tea, as pintail) for keyboard review, once the
+   modules are approved.
+8. **Form 11 scope**: rental income, self-employment, preliminary tax, the 3%
    USC surcharge on non-PAYE income over €100,000, medical-card USC, Class S PRSI.
 
 Done:
@@ -128,6 +134,9 @@ Done:
 - AI: A1 to A5 (see below).
 - Web app: every page in Svelte + kit-ui over the JSON API; html/template
   pages removed.
+- Distribution (2026-12-03): CI (`make check` on Linux, Go tests on macOS
+  and Windows) and a release workflow: a `v*` tag builds Linux, macOS and
+  Windows binaries (`make dist`) with SHA256SUMS on a GitHub release.
 
 ## AI and analytics plan (agreed 2026-12-01)
 
