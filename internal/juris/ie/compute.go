@@ -406,6 +406,7 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 	if err := computeCGT(res, year, cgtTrades, rules, dl, set.RewardsIncome, in.Reorgs); err != nil {
 		return nil, err
 	}
+	computeSchemes(res, year, cgtTrades, rules)
 	fundIncome := computeFunds(res, year, recs, trades, rules, set, dl)
 	if fundIncome > 0 {
 		// Fund gains and distributions are non-PAYE income for the Form 11 test.

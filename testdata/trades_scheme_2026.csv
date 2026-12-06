@@ -1,0 +1,5 @@
+date,asset,side,quantity,total_eur,scheme,market_value_eur
+2026-03-16,EXCO,buy,600,,rsu,42000.00
+2026-03-16,EXCO,sell,313,21900.00,,
+2026-06-30,EXCO,buy,100,4600.00,espp,6000.00
+2026-11-02,EXCO,sell,287,22960.00,,

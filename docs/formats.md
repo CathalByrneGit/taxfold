@@ -176,6 +176,22 @@ date,asset,side,quantity,total_eur,class,isin
   date,asset,side,quantity,total_eur,class,from
   2024-09-04,POL,rename,,,crypto,MATIC
   ```
+- Shares from your employer (RSUs, an ESPP) take two extra columns:
+  `scheme` (`rsu` or `espp`) and `market_value_eur`, their market value on
+  the vesting or purchase day, converted at that day's rate. That value is
+  their CGT cost: the part you did not pay was taxed as income through
+  payroll, so a later sale is taxed only on the rise since (TCA 1997 s552).
+  `total_eur` is what you paid: empty or 0 for RSUs, the purchase price for
+  an ESPP. Shares sold on the vesting day to pay the tax (sell-to-cover) are
+  an ordinary `sell` row. The report shows the amount taxed through payroll,
+  so you do not declare it again, and flags shares that came in at no cost.
+
+  ```csv
+  date,asset,side,quantity,total_eur,scheme,market_value_eur
+  2026-03-16,EXCO,buy,600,,rsu,42000.00
+  2026-03-16,EXCO,sell,313,21900.00,,
+  2026-06-30,EXCO,buy,100,4600.00,espp,6000.00
+  ```
 - `class` is `share` (default), `crypto`, or `fund` (also `etf`, `ucits`).
   Funds and ETFs are taxed under the exit-tax regime, not CGT.
 - `isin` matters for funds: its first two letters say where the fund is based.

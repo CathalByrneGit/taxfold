@@ -311,8 +311,8 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 		}
 	}
 	tr, err := tx.PrepareContext(ctx, `INSERT INTO trades
-		(id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin, source_key, from_asset)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		(id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin, source_key, from_asset, scheme, paid_minor)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -326,8 +326,15 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 				return fmt.Errorf("trade %s: %w", t.ID, err)
 			}
 		}
+		var paid int64
+		if t.Scheme != "" {
+			if _, err := model.ParseScheme(string(t.Scheme)); err != nil || t.Side != model.Buy || t.Paid == nil || t.Paid.Currency != t.Total.Currency {
+				return fmt.Errorf("trade %s: a scheme acquisition must be a buy with the amount paid in its currency", t.ID)
+			}
+			paid = t.Paid.Minor
+		}
 		if _, err := tr.ExecContext(ctx, t.ID, f.Hash, t.Row, t.Date, t.Asset, string(t.Side), t.Qty,
-			t.Total.Minor, t.Total.Currency, string(t.Class), t.ISIN, t.Key, t.From); err != nil {
+			t.Total.Minor, t.Total.Currency, string(t.Class), t.ISIN, t.Key, t.From, string(t.Scheme), paid); err != nil {
 			return fmt.Errorf("trade %s: %w", t.ID, err)
 		}
 	}
@@ -899,7 +906,7 @@ func loadRecords(ctx context.Context, q querier) ([]model.Record, error) {
 }
 
 func loadTrades(ctx context.Context, q querier) ([]model.Trade, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin, source_key, from_asset
+	rows, err := q.QueryContext(ctx, `SELECT id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin, source_key, from_asset, scheme, paid_minor
 		FROM trades ORDER BY date, id`)
 	if err != nil {
 		return nil, err
@@ -908,13 +915,17 @@ func loadTrades(ctx context.Context, q querier) ([]model.Trade, error) {
 	out := []model.Trade{}
 	for rows.Next() {
 		var t model.Trade
-		var side, class string
+		var side, class, scheme string
 		var total money.Amount
+		var paid int64
 		if err := rows.Scan(&t.ID, &t.FileHash, &t.Row, &t.Date, &t.Asset, &side, &t.Qty,
-			&total.Minor, &total.Currency, &class, &t.ISIN, &t.Key, &t.From); err != nil {
+			&total.Minor, &total.Currency, &class, &t.ISIN, &t.Key, &t.From, &scheme, &paid); err != nil {
 			return nil, err
 		}
 		t.Side, t.Class, t.Total = model.Side(side), model.AssetClass(class), total
+		if scheme != "" {
+			t.Scheme, t.Paid = model.Scheme(scheme), &money.Amount{Minor: paid, Currency: total.Currency}
+		}
 		out = append(out, t)
 	}
 	return out, rows.Err()

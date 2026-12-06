@@ -380,7 +380,8 @@ func init() {
 		Headers: []string{"date", "asset", "side", "quantity", "total_eur"},
 		Notes: "taxfold template: date, asset, side (buy|sell|split|rename; a split's quantity is the signed change, total_eur empty; a rename moves the holding " +
 			"named in the from column to asset, with its cost, and quantity is the new quantity or empty to keep it), quantity, total_eur (paid incl. fees for buys, " +
-			"received net of fees for sells); optional class (share|crypto|fund), isin and from.",
+			"received net of fees for sells); optional class (share|crypto|fund), isin and from. For shares from an employer, scheme (rsu|espp) and " +
+			"market_value_eur (their market value on the vesting or purchase day, the CGT cost); total_eur is then what you paid (empty or 0 for RSUs).",
 		Trade: func(r row) (*model.Trade, error) {
 			date, err := parseDate(r.get("date"), append(iso, dmy...)...)
 			if err != nil {
@@ -413,6 +414,16 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
+			scheme, err := model.ParseScheme(r.get("scheme"))
+			if err != nil {
+				return nil, err
+			}
+			if scheme != "" {
+				return schemeTrade(date, side, qty, total, r)
+			}
+			if strings.TrimSpace(r.get("market_value_eur")) != "" {
+				return nil, fmt.Errorf("market_value_eur is only for shares from an employer: set scheme to rsu or espp")
+			}
 			if (side == model.Buy || side == model.Sell) && strings.TrimSpace(r.get("total_eur")) == "" {
 				return nil, fmt.Errorf("total_eur is required for a %s", side)
 			}
@@ -427,4 +438,35 @@ func init() {
 				Class: class, ISIN: strings.ToUpper(r.get("isin")), From: from}, nil
 		},
 	})
+}
+
+// schemeTrade is a trades-template row for shares from an employer scheme:
+// the market value on the day is their CGT cost (TCA 1997 s552), and what
+// was paid (total_eur) is kept beside it.
+func schemeTrade(date string, side model.Side, qty int64, paid money.Amount, r row) (*model.Trade, error) {
+	scheme, _ := model.ParseScheme(r.get("scheme"))
+	if side != model.Buy {
+		return nil, fmt.Errorf("scheme %s is for the shares you received (side buy); a sale, sell-to-cover included, is an ordinary sell row", scheme)
+	}
+	if c := strings.ToLower(strings.TrimSpace(r.get("class"))); c != "" && c != "share" && c != "shares" && c != "stock" && c != "equity" {
+		return nil, fmt.Errorf("scheme %s is for shares, not class %q", scheme, c)
+	}
+	if strings.TrimSpace(r.get("market_value_eur")) == "" {
+		return nil, fmt.Errorf("scheme %s needs market_value_eur: the shares' market value on the day, which is their CGT cost", scheme)
+	}
+	mv, err := optionalAmount(r.get("market_value_eur"), "EUR")
+	if err != nil {
+		return nil, err
+	}
+	if paid.Currency == "" {
+		paid = money.Amount{Currency: "EUR"}
+	}
+	if paid.Minor < 0 {
+		paid.Minor = -paid.Minor
+	}
+	if mv.Minor <= 0 || paid.Minor > mv.Minor {
+		return nil, fmt.Errorf("market_value_eur %s must be above zero and at least what you paid (%s)", mv, paid)
+	}
+	return &model.Trade{Date: date, Asset: strings.ToUpper(r.get("asset")), Side: model.Buy, Qty: qty, Total: mv,
+		Class: model.ClassShare, ISIN: strings.ToUpper(r.get("isin")), Scheme: scheme, Paid: &paid}, nil
 }

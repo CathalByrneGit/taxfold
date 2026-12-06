@@ -136,6 +136,33 @@ type Trade struct {
 	ISIN     string       `json:"isin,omitempty"`
 	Key      string       `json:"key,omitempty"`  // as Record.Key
 	From     string       `json:"from,omitempty"` // Rename only: the asset the holding moves from
+	// Scheme marks shares acquired through an employer (RSUs, an ESPP):
+	// Total is then their market value on the day, their CGT cost (TCA 1997
+	// s552), and Paid is what the person paid; the difference was taxed as
+	// income through payroll.
+	Scheme Scheme        `json:"scheme,omitempty"`
+	Paid   *money.Amount `json:"paid,omitempty"`
+}
+
+// Scheme is an employer share scheme.
+type Scheme string
+
+const (
+	SchemeRSU  Scheme = "rsu"  // restricted stock units, taxed on vesting
+	SchemeESPP Scheme = "espp" // employee share purchase plan, taxed on the discount
+)
+
+// ParseScheme reads a scheme from a template cell. Empty means none.
+func ParseScheme(s string) (Scheme, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "":
+		return "", nil
+	case "rsu", "rsus":
+		return SchemeRSU, nil
+	case "espp":
+		return SchemeESPP, nil
+	}
+	return "", fmt.Errorf("unknown scheme %q (want rsu or espp)", s)
 }
 
 // AssetClass decides which tax regime a trade falls under.
