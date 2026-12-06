@@ -128,7 +128,11 @@ well, a TUI view (AGENTS.md #10).
     page): the sale is added to the real computation, nothing is stored.
 13. **Using the annual exemption**: how much gain can still be realised tax
     free before 31 December, per holding at a price you enter, with the
-    4-week buy-back rule and the spouse rule spelled out.
+    4-week buy-back rule and the spouse rule spelled out. Done: the Plan's "tax-free to
+    sell now" per holding with a price, and in each what-if; notes from
+    Revenue's pages. Revenue's s581 manual says "the same person in the same
+    capacity" and is silent on a spouse buying back, so taxfold says so and
+    does not decide (#7).
 14. **Couples**: a profile each and a joint view; the exemption is per
     person, losses can be set against a spouse's gains when jointly assessed.
 15. **Excess foreign withholding**: tax withheld above the treaty rate (not

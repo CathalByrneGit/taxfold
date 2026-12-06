@@ -16,6 +16,7 @@
     since: (h) => h.lots[0]?.date ?? "",
     value: (h) => h.value?.Minor ?? -1,
     gain: (h) => h.unrealised?.Minor ?? Number.NEGATIVE_INFINITY,
+    taxFreeQty: (h) => h.tax_free_qty ?? -1,
   });
   const holdings = $derived(plan ? sorter.sort(plan.holdings) : []);
 
@@ -85,6 +86,7 @@
           <TableHeaderCell label="Held since" sort={sorter} column="since" />
           <TableHeaderCell label="Value at your price" numeric sort={sorter} column="value" />
           <TableHeaderCell label="Gain if sold" numeric sort={sorter} column="gain" />
+          <TableHeaderCell label="Tax-free to sell now" numeric sort={sorter} column="taxFreeQty" />
         {/snippet}
         {#each holdings as h (h.asset)}
           <tr>
@@ -100,12 +102,14 @@
             <td class="nowrap">{h.lots[0]?.date ?? ""}</td>
             <td class="num">{#if h.value}{money(h.value)} <span class="muted small">({h.price_id})</span>{/if}</td>
             <td class="num">{h.unrealised ? money(h.unrealised) : ""}</td>
+            <td class="num">{#if h.tax_free_qty !== undefined}{qty(h.tax_free_qty)} <span class="muted small">(gain {money(h.tax_free_gain)})</span>{/if}</td>
           </tr>
         {/each}
       </Table>
       <p class="muted small">
         Prices are per unit, in euro, for selling the whole holding. Above the break-even price a sale is a gain; up to the tax-free price,
-        selling everything stays within your tax-free room. Add a price covering today on the <a href="/values">Values</a> page to see a value.
+        selling everything stays within your tax-free room. Add a price covering today on the <a href="/values">Values</a> page to see a value
+        and how many units you can sell now without tax.
       </p>
     {:else}
       <p class="muted">No shares or crypto held, from the files imported.</p>
@@ -113,6 +117,18 @@
   </section>
 
   <WhatIf assets={plan.holdings.map((h) => h.asset)} />
+
+  {#if plan.open && plan.exemption_notes.length}
+    <section>
+      <h2>Before selling to use the exemption</h2>
+      {#each plan.exemption_notes as n (n.text)}
+        <Notice tone="info" variant="inline">
+          <div>{n.text}</div>
+          <a href={n.source} target="_blank" rel="noreferrer">Source</a>
+        </Notice>
+      {/each}
+    </section>
+  {/if}
 {/if}
 
 <style>

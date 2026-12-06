@@ -89,6 +89,8 @@ export interface PlanHolding {
   price?: string;
   value?: Amount;
   unrealised?: Amount;
+  tax_free_qty?: number;
+  tax_free_gain?: Amount;
 }
 
 export interface Plan {
@@ -107,6 +109,7 @@ export interface Plan {
   holdings_as_of: string;
   holdings: PlanHolding[];
   warnings: string[];
+  exemption_notes: { text: string; source: string }[];
 }
 
 export interface SummaryInst {
@@ -377,6 +380,7 @@ export interface WhatIfResult {
   extra: Amount;
   due: string;
   due_source: string;
+  tax_free_qty?: number;
   notes: string[];
   rules: string[];
   notice: string;

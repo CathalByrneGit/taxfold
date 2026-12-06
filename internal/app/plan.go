@@ -37,6 +37,9 @@ type Plan struct {
 	HoldingsAsOf string        `json:"holdings_as_of"`
 	Holdings     []PlanHolding `json:"holdings"`
 	Warnings     []string      `json:"warnings"`
+	// ExemptionNotes are the rules to know before selling to use the
+	// exemption (buying back, spouses and civil partners), with sources.
+	ExemptionNotes []ie.Note `json:"exemption_notes"`
 }
 
 // PlanPayment is when CGT on a sale made in a window is due.
@@ -64,6 +67,10 @@ type PlanHolding struct {
 	Price      string        `json:"price,omitempty"`
 	Value      *money.Amount `json:"value,omitempty"`
 	Unrealised *money.Amount `json:"unrealised,omitempty"`
+	// With that price, in a year still open: the units that can be sold
+	// now while the gain stays within TaxFree, and the gain they give.
+	TaxFreeQty  *int64        `json:"tax_free_qty,omitempty"`
+	TaxFreeGain *money.Amount `json:"tax_free_gain,omitempty"`
 }
 
 // Plan works out the year's planning view.
@@ -80,7 +87,7 @@ func (a *App) Plan(year int) (*Plan, error) {
 	today := now.Format(model.DateLayout)
 	p := &Plan{Year: year, AsOf: today, Open: today <= fmt.Sprintf("%d-12-31", year), Notice: ie.Notice,
 		LossesCarried: res.LossesCarried, Exemption: money.New(rules.CGTExemption.Value, "EUR"),
-		Rules: []string{rules.CGTExemption.ID, rules.CGTRate.ID, rules.ShareWindowDays.ID}, Payments: []PlanPayment{}, Holdings: []PlanHolding{}, Warnings: []string{}}
+		Rules: []string{rules.CGTExemption.ID, rules.CGTRate.ID, rules.ShareWindowDays.ID}, Payments: []PlanPayment{}, Holdings: []PlanHolding{}, Warnings: []string{}, ExemptionNotes: ie.ExemptionNotes()}
 	figure := func(id string) money.Amount {
 		if f, ok := res.Figure(id); ok {
 			return f.Amount
@@ -146,6 +153,12 @@ func (a *App) Plan(year int) (*Plan, error) {
 			continue
 		}
 		ph.TaxFreeUpTo = perUnit(h.Cost.Minor+p.TaxFree.Minor, h.Qty)
+		if ph.Price != "" {
+			if q, g, ok := a.taxFreeQty(year, h, ph.Price, today, p.TaxFree.Minor, figure("cgt.tax").Minor); ok {
+				gain := money.New(g, "EUR")
+				ph.TaxFreeQty, ph.TaxFreeGain = &q, &gain
+			}
+		}
 		for _, l := range h.Lots {
 			if l.Date >= since && l.Date <= today {
 				ph.Recent = append(ph.Recent, l)

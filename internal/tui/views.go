@@ -333,6 +333,9 @@ func (m *Model) planTable() table {
 			if h.Unrealised != nil {
 				d = append(d, "Gain if sold: "+eur(*h.Unrealised))
 			}
+			if h.TaxFreeQty != nil {
+				d = append(d, fmt.Sprintf("Tax-free to sell now: %s (a gain of %s)", report.Qty(*h.TaxFreeQty), eur(*h.TaxFreeGain)))
+			}
 		}
 		if len(h.Recent) > 0 {
 			d = append(d, "", "# Bought in the last 4 weeks", "A sale now is matched with these first, latest first (s581).")
@@ -344,6 +347,12 @@ func (m *Model) planTable() table {
 			d = append(d, "", "# Lots (first in, first out)")
 			for _, l := range h.Lots {
 				d = append(d, fmt.Sprintf("%s  %s  %s", l.Date, report.Qty(l.Qty), eur(l.Cost)))
+			}
+		}
+		if p.Open && len(p.ExemptionNotes) > 0 {
+			d = append(d, "", "# Before selling to use the exemption")
+			for _, n := range p.ExemptionNotes {
+				d = append(d, "· "+n.Text)
 			}
 		}
 		t.rows = append(t.rows, row{id: h.Asset, cells: []string{clean(h.Asset), report.Qty(h.Qty), eur(h.Cost), euroOr(h.BreakEven), euroOr(h.TaxFreeUpTo)}, detail: d})
