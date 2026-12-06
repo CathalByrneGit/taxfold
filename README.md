@@ -94,6 +94,17 @@ the checks, any model calls, and a `SHA256SUMS` file. Give it to an accountant
 or keep it for a Revenue query; taxfold sends it nowhere, and the same data
 always gives the same zip.
 
+## Backup
+
+`taxfold backup` writes an encrypted copy of the whole profile (imported files,
+records, changes, values, settings); it asks for a passphrase twice, or reads
+`TAXFOLD_PASSPHRASE` or `--passphrase-file`. The Settings page has the same
+as a download. `taxfold restore FILE --dir NEW-FOLDER` brings it back into a
+new folder, checks every file against its SHA-256 and never overwrites a
+profile. Encryption is AES-256-GCM with a key derived from your passphrase
+(PBKDF2-SHA256, 600,000 rounds); without the passphrase the backup cannot be
+opened, by you or anyone.
+
 ## Keyboard interface (TUI)
 
 `taxfold tui` opens the same data in the terminal, for fast review:

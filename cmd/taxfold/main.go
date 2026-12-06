@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,7 @@ import (
 	"github.com/CathalByrneGit/taxfold/internal/report"
 	"github.com/CathalByrneGit/taxfold/internal/tui"
 	"github.com/CathalByrneGit/taxfold/internal/web"
+	"github.com/charmbracelet/x/term"
 	"go.kenn.io/kit/provenance"
 )
 
@@ -92,6 +94,11 @@ Commands:
   evidence [--year Y] [--out F.zip]
                         a zip of the year's report, the rows and rules behind
                         every figure and your imported files, for an accountant
+  backup [--out F] [--passphrase-file F]
+                        an encrypted copy of the whole profile (asks for a
+                        passphrase; or TAXFOLD_PASSPHRASE)
+  restore FILE --dir NEW-FOLDER
+                        restore a backup into a new folder (never over a profile)
   tui [--year Y]        keyboard interface in the terminal: review and queue
                         kinds fast, read the checklist, plan and checks
   mcp                   serve AI agents over MCP (stdio); they can read and
@@ -185,7 +192,7 @@ func run(args []string, out io.Writer) error {
 	var exitRate float64
 	var dirt, paye, wht string
 	var ics, send bool
-	var outFile string
+	var outFile, passFile string
 	var mf modelFlags
 	var vf valueFlags
 	var rewards string
@@ -238,6 +245,11 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&outFile, "out", "", "write the checked rows to this CSV file")
 	case "evidence":
 		fs.StringVar(&outFile, "out", "", "zip file to write (default taxfold-evidence-YEAR.zip)")
+	case "backup":
+		fs.StringVar(&outFile, "out", "", "file to write (default taxfold-backup-DATE.tfbak)")
+		fs.StringVar(&passFile, "passphrase-file", "", "read the passphrase from this file instead of asking")
+	case "restore":
+		fs.StringVar(&passFile, "passphrase-file", "", "read the passphrase from this file instead of asking")
 	case "review":
 		fs.BoolVar(&send, "send", false, "suggest: send the shown prompt to your model")
 	case "mapping":
@@ -247,6 +259,9 @@ func run(args []string, out io.Writer) error {
 	pos, err := parse(fs, rest)
 	if err != nil {
 		return err
+	}
+	if cmd == "restore" { // before Open: the target folder must not hold a profile yet
+		return cmdRestore(out, c, pos, passFile)
 	}
 	a, err := app.Open(c.dir)
 	if err != nil {
@@ -342,6 +357,8 @@ func run(args []string, out io.Writer) error {
 		return web.Serve(a, addr, out)
 	case "evidence":
 		return cmdEvidence(out, a, c, outFile)
+	case "backup":
+		return cmdBackup(out, a, c, outFile, passFile)
 	case "tui":
 		if c.json {
 			return fmt.Errorf("tui is interactive; every other command takes --json")
@@ -549,6 +566,93 @@ func cmdRecords(out io.Writer, a *app.App, c common) error {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Date, r.Institution, r.Amount, r.Kind, r.KindBy, r.Description)
 	}
 	return tw.Flush()
+}
+
+// passphrase reads a backup passphrase: from TAXFOLD_PASSPHRASE, a file, or
+// the terminal without echo (twice when making a backup).
+func passphrase(file string, confirm bool) ([]byte, error) {
+	if p := os.Getenv("TAXFOLD_PASSPHRASE"); p != "" {
+		return []byte(p), nil
+	}
+	if file != "" {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		return bytes.TrimRight(b, "\r\n"), nil
+	}
+	fd := os.Stdin.Fd()
+	if !term.IsTerminal(fd) {
+		return nil, fmt.Errorf("no passphrase: run in a terminal, or use --passphrase-file or TAXFOLD_PASSPHRASE")
+	}
+	fmt.Fprint(os.Stderr, "Passphrase: ")
+	p, err := term.ReadPassword(fd)
+	fmt.Fprintln(os.Stderr)
+	if err != nil || !confirm {
+		return p, err
+	}
+	fmt.Fprint(os.Stderr, "Again: ")
+	again, err := term.ReadPassword(fd)
+	fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(p, again) {
+		return nil, fmt.Errorf("the passphrases differ")
+	}
+	return p, nil
+}
+
+func cmdBackup(out io.Writer, a *app.App, c common, path, passFile string) error {
+	if path == "" {
+		path = "taxfold-backup-" + time.Now().Format("2006-01-02") + ".tfbak"
+	}
+	pass, err := passphrase(passFile, true)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("backup: %w (choose another --out; an existing file is never overwritten)", err)
+	}
+	info, err := a.Backup(f, pass)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(path)
+		return err
+	}
+	if c.json {
+		return writeJSON(out, info)
+	}
+	fmt.Fprintf(out, "Wrote %s (%d bytes, encrypted): %d files, %d records, %d trades, %d values.\n", path, info.Bytes, info.Files, info.Records, info.Trades, info.Values)
+	fmt.Fprintln(out, "Keep the passphrase safe: without it the backup cannot be opened, by you or anyone.")
+	return nil
+}
+
+func cmdRestore(out io.Writer, c common, pos []string, passFile string) error {
+	if len(pos) != 1 {
+		return fmt.Errorf("usage: taxfold restore FILE --dir NEW-FOLDER")
+	}
+	f, err := os.Open(pos[0])
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	pass, err := passphrase(passFile, false)
+	if err != nil {
+		return err
+	}
+	info, err := app.Restore(f, pass, c.dir)
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, info)
+	}
+	fmt.Fprintf(out, "Restored into %s: %d files, %d records, %d trades, %d values (backup made %s by taxfold %s).\n", c.dir, info.Files, info.Records, info.Trades, info.Values, info.Created, info.Version)
+	return nil
 }
 
 // cmdEvidence writes the year's evidence pack to a zip file.

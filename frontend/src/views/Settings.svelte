@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Notice, SelectDropdown, SettingsSection, Spinner, TextInput, Toggle } from "@kenn-io/kit-ui";
-  import { get, post, ruleValue, upload, type FXStatus, type ModelStatus, type SettingsView } from "../lib/api";
+  import { download, get, post, ruleValue, upload, type FXStatus, type ModelStatus, type SettingsView } from "../lib/api";
 
   let view = $state<SettingsView | null>(null);
   let error = $state("");
@@ -44,6 +44,21 @@
       msg = { ok: true, text: "Saved." };
     } catch (e) {
       msg = { ok: false, text: `Not saved: ${(e as Error).message}` };
+    }
+  }
+
+  let backupPass = $state("");
+  let backupBusy = $state(false);
+  async function makeBackup() {
+    backupBusy = true;
+    try {
+      await download("/api/backup", { passphrase: backupPass }, "taxfold-backup.tfbak");
+      backupPass = "";
+      msg = { ok: true, text: "Backup saved. Keep the passphrase safe: without it the backup cannot be opened." };
+    } catch (e) {
+      msg = { ok: false, text: `No backup: ${(e as Error).message}` };
+    } finally {
+      backupBusy = false;
     }
   }
 
@@ -148,6 +163,16 @@
       <Button tone="info" surface="solid" busy={fxBusy} label={ratesFile?.length ? "Use this file" : view.fx.loaded ? "Update rates from the ECB" : "Fetch rates from the ECB"} onclick={updateRates} />
     </div>
     <p class="small muted">Fetches {view.fx.url}. With a file chosen, that file is used instead and nothing is fetched.</p>
+  </SettingsSection>
+
+  <SettingsSection title="Backup" description="An encrypted copy of everything in this profile: your imported files, records, changes, values and settings. It never leaves this computer unless you move it.">
+    <div class="row">
+      <label>Passphrase <span class="muted small">at least 12 characters; there is no way to recover it</span>
+        <TextInput type="password" bind:value={backupPass} placeholder="a long phrase you will remember" />
+      </label>
+      <Button tone="info" surface="solid" busy={backupBusy} disabled={backupPass.length < 12} label="Download encrypted backup" onclick={makeBackup} />
+    </div>
+    <p class="small muted">To restore, use <code>taxfold restore FILE --dir NEW-FOLDER</code>: it makes a new profile and never overwrites one.</p>
   </SettingsSection>
 
   <SettingsSection title="Model suggestions" description="Optional; off unless you turn it on. A model only ever proposes: suggestions are queued for you to review, never applied.">

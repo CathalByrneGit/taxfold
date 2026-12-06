@@ -100,6 +100,24 @@ func (s *Store) open() error {
 	return s.load(ctx)
 }
 
+// SnapshotTo copies the database into dir with VACUUM INTO: one consistent
+// read transaction, so a running `taxfold serve` does not matter.
+func (s *Store) SnapshotTo(dir string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	dst := filepath.Join(dir, FileName)
+	if _, err := os.Stat(dst); err == nil {
+		return fmt.Errorf("snapshot: %s already exists", dst)
+	}
+	if _, err := s.db.ExecContext(context.Background(), "VACUUM INTO ?", dst); err != nil {
+		return fmt.Errorf("snapshot: %w", err)
+	}
+	return nil
+}
+
 // Close closes the database.
 func (s *Store) Close() error {
 	s.mu.Lock()
