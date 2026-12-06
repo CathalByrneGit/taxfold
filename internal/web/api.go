@@ -91,6 +91,8 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/documents", s.apiDocuments)
 	mux.HandleFunc("GET /api/sheet", s.apiSheet)
 	mux.HandleFunc("POST /api/whatif", s.apiWhatIf)
+	mux.HandleFunc("GET /api/reliefs", s.apiReliefs)
+	mux.HandleFunc("POST /api/reliefs", s.apiReliefsAdd)
 	mux.HandleFunc("GET /api/import", s.apiImportInfo)
 	mux.HandleFunc("POST /api/import", s.apiImport)
 	mux.HandleFunc("POST /api/import/scan", s.apiScan)
@@ -201,6 +203,53 @@ func (s *Server) apiDocuments(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiSheet(w http.ResponseWriter, r *http.Request) {
 	sh, err := s.a.FilingSheet(s.year(r))
 	writeAPI(w, sh, err)
+}
+
+func (s *Server) apiReliefs(w http.ResponseWriter, r *http.Request) {
+	rv, err := s.a.Reliefs(s.year(r))
+	writeAPI(w, rv, err)
+}
+
+// apiReliefsAdd stores a claim: the form as JSON in the "claim" field and
+// any receipts as "receipts" files.
+func (s *Server) apiReliefsAdd(w http.ResponseWriter, r *http.Request) {
+	if err := parseMultipart(w, r); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	var f app.ReliefForm
+	dec := json.NewDecoder(strings.NewReader(r.FormValue("claim")))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&f); err != nil {
+		writeAPI(w, nil, fmt.Errorf("claim: %w", err))
+		return
+	}
+	receipts := map[string][]byte{}
+	for _, fh := range r.MultipartForm.File["receipts"] {
+		name := filepath.Base(fh.Filename)
+		if fh.Size > maxFileSize {
+			writeAPI(w, nil, fmt.Errorf("%s: file too large (the limit is %d MB)", name, maxFileSize>>20))
+			return
+		}
+		fr, err := fh.Open()
+		if err != nil {
+			writeAPI(w, nil, err)
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(fr, maxFileSize+1))
+		fr.Close()
+		if err != nil {
+			writeAPI(w, nil, err)
+			return
+		}
+		if _, dup := receipts[name]; dup {
+			writeAPI(w, nil, fmt.Errorf("two receipts are named %s", name))
+			return
+		}
+		receipts[name] = raw
+	}
+	v, err := s.a.AddRelief(f, receipts)
+	writeAPI(w, v, err)
 }
 
 func (s *Server) apiChecks(w http.ResponseWriter, r *http.Request) {

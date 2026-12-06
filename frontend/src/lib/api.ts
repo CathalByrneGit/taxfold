@@ -539,3 +539,40 @@ export interface Value {
   removed_at?: string;
   summary: string;
 }
+
+export interface ReliefLine {
+  kind: string;
+  label: string;
+  claimed: Amount;
+  allowed: Amount;
+  rate_bps: number;
+  saving: Amount;
+  form12: string;
+  form11: string;
+  detail: string[];
+  entries: string[];
+  rules: string[];
+}
+
+export interface ReliefClaim {
+  id: string;
+  year: number;
+  kind: string;
+  description: string;
+  amount: string;
+  receipts: { name: string; sha256: string; bytes: number }[];
+}
+
+export interface Reliefs {
+  year: number;
+  claim_by: string;
+  expired: boolean;
+  lines: ReliefLine[];
+  total: Amount;
+  flags: Flag[];
+  rules: RuleValue[];
+  notice: string;
+  claims: ReliefClaim[];
+  kinds: string[];
+  years: number[];
+}

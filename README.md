@@ -28,6 +28,13 @@ by when. It runs on your own computer. Ireland is the first country supported.
    on Form 12, Form 11 or CG1, in the order the form asks for it, with line
    numbers from Revenue's forms. Where the line depends on something taxfold
    cannot know (which country a bank or company is in), it shows the choices.
+   `taxfold reliefs` (the Credits and reliefs page) works out the PAYE
+   credits and reliefs you enter for 2026: health expenses, the rent credit,
+   remote working, tuition fees, flat-rate expenses and pension
+   contributions, with the Form 12 panel and Form 11 line for each, the tax
+   each saves and the last day to claim (four years). Receipts you add are
+   kept unchanged and go in the evidence pack:
+   `taxfold reliefs add health --year 2026 --amount 850 --receipt gp.pdf`.
 5. **Check** that nothing is missing: statements that start late or stop early,
    months with no records, and transfers between your own accounts where only
    one side was imported. Accounts with too few records to judge are shown as
@@ -102,7 +109,8 @@ Every command accepts `--json` for scripts and agents.
 writes one zip with everything behind the year's figures: the report, every
 figure with the rows and rules that produced it, your imported files unchanged
 (named by SHA-256), the changes you applied or queued, the values you entered,
-the checks, any model calls, and a `SHA256SUMS` file. Give it to an accountant
+the checks, any model calls, the credits and reliefs you claimed with their
+receipts, and a `SHA256SUMS` file. Give it to an accountant
 or keep it for a Revenue query; taxfold sends it nowhere, and the same data
 always gives the same zip.
 

@@ -87,7 +87,9 @@ sent anywhere by taxfold.
                            files.json, and its SHA-256 is its file name
   history.json             classification changes the person applied
   queue.json               changes queued but not applied (not in the figures)
-  values.json              values entered by hand (prices, mergers, savings, rates)
+  values.json              values entered by hand (prices, mergers, savings, rates, reliefs)
+  reliefs.json             credits and reliefs claimed for the year
+  receipts/<sha256>        each receipt kept for those claims; names in reliefs.json
   checks.json              completeness checks for the year
   model-calls.json         any calls to a model: when, where, prompt SHA-256
   SHA256SUMS               a checksum for every file above
@@ -116,7 +118,33 @@ sent anywhere by taxfold.
 		func() error { return addJSON("values.json", a.Values()) },
 		func() error { return addJSON("checks.json", a.Checks(year)) },
 		func() error { return addJSON("model-calls.json", nonNil(a.S.ModelCalls())) },
+		func() error {
+			rv, err := a.Reliefs(year)
+			if err != nil {
+				return err
+			}
+			return addJSON("reliefs.json", rv)
+		},
 	)
+	receipts := a.receiptFiles(year)
+	hashes := make([]string, 0, len(receipts))
+	for h := range receipts {
+		hashes = append(hashes, h)
+	}
+	sort.Strings(hashes)
+	for _, h := range hashes {
+		steps = append(steps, func() error {
+			raw, err := a.readReceipt(h)
+			if os.IsNotExist(err) {
+				pack.Missing = append(pack.Missing, receipts[h])
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("evidence: read receipt %s: %w", receipts[h], err)
+			}
+			return add("receipts/"+h, raw)
+		})
+	}
 	for _, f := range files {
 		steps = append(steps, func() error {
 			raw, err := os.ReadFile(filepath.Join(store.BlobDir(a.Dir), f.Hash))

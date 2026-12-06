@@ -147,6 +147,16 @@ well, a TUI view (AGENTS.md #10).
 17. **PAYE credits and reliefs**: medical expenses, rent tax credit, remote
     working relief, tuition fees, flat-rate expenses, pension and AVC limits,
     as entered values with receipts as evidence; the 4-year claim window.
+    Done for 2026 (`taxfold reliefs`, Credits and reliefs page, MCP
+    `get_reliefs`): health expenses at 20% (less refunds), the rent credit
+    (€1,000, €2,000 jointly), remote working (30% of bills by days, at your
+    marginal rate), tuition fees (€7,000 cap, the 2026 disregard pending the
+    Finance Act 2026), flat-rate expenses (marginal rate) and pension
+    contributions by age band up to €115,000 of earnings. Each line names
+    its Form 12 panel and Form 11 line. Receipts are kept by SHA-256 and go
+    in the evidence pack. Not yet: nursing home fees, AVCs through payroll,
+    the flat-rate list itself (you enter your occupation's amount), lines on
+    the Filing sheet.
 18. **RSU and ESPP**: shares acquired through an employer, with cost at the
     market value taxed through payroll; sell-to-cover; the ESPP discount.
 19. **More brokers and exchanges** (unverified until a real export is seen):

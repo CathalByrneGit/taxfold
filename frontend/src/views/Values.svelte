@@ -64,7 +64,7 @@
         {#each values as v (v.id)}
           <tr class:muted={v.removed_at}>
             <td>{v.id}</td>
-            <td><Chip size="sm" tone="neutral">{({ price: "Price", savings: "Savings account", rates: "Tax rates", reorg: "Merger or spin-off" } as Record<string, string>)[v.kind] ?? v.kind}</Chip> {v.summary}</td>
+            <td><Chip size="sm" tone="neutral">{({ price: "Price", savings: "Savings account", rates: "Tax rates", reorg: "Merger or spin-off", relief: "Credit or relief" } as Record<string, string>)[v.kind] ?? v.kind}</Chip> {v.summary}</td>
             <td class="nowrap">{v.added_at}</td>
             <td>{#if v.removed_at}Removed {v.removed_at}{:else}<Button size="sm" label="Stop using" onclick={() => remove(v.id)} />{/if}</td>
           </tr>

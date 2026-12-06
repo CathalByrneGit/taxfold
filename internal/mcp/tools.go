@@ -327,6 +327,26 @@ func (s *Server) toolList() []tool {
 			},
 		},
 		{
+			Name:  "get_reliefs",
+			Title: "Credits and reliefs",
+			Description: "The PAYE credits and reliefs the person entered for a tax year (health expenses, rent, remote working, tuition fees, flat-rate expenses, pension contributions): " +
+				"what each allows, the estimated tax saved, the Form 12 panel and Form 11 line, and the four-year claim deadline. Read-only: claims are entered by the person.",
+			Input:    object(map[string]any{"year": yearProp}),
+			ReadOnly: true, Idempotent: true,
+			run: func(args json.RawMessage) (any, error) {
+				var in struct {
+					Year int `json:"year"`
+				}
+				if err := decode(args, &in); err != nil {
+					return nil, err
+				}
+				if in.Year == 0 {
+					in.Year = s.a.Years()[0]
+				}
+				return s.a.Reliefs(in.Year)
+			},
+		},
+		{
 			Name:  "get_filing_sheet",
 			Title: "Filing sheet",
 			Description: "Where each figure goes on the forms for a tax year (Form 12 or Form 11, and CG1), in form order, with line numbers from Revenue's paper forms. " +
