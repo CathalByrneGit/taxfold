@@ -83,6 +83,8 @@ Commands:
   settings              show or change facts taxfold cannot read from files
   report                checklist, figures and deadlines for a tax year
   explain FIGURE-ID     show the records and rules behind a figure
+  sheet [--year Y]      where each figure goes on Form 12 / Form 11 / CG1, in
+                        the order the form asks for it
   summary               year by year: interest, dividends, fees and realised gains,
                         per institution
   plan                  what you can still do this year: tax-free room for gains,
@@ -370,6 +372,8 @@ func run(args []string, out io.Writer) error {
 		return cmdEvidence(out, a, c, outFile)
 	case "documents":
 		return cmdDocuments(out, a, c)
+	case "sheet":
+		return cmdSheet(out, a, c)
 	case "whatif":
 		if len(pos) != 1 {
 			return errors.New("usage: taxfold whatif ASSET --price P [--qty N] [--total T] [--date YYYY-MM-DD]")
@@ -671,6 +675,52 @@ func cmdRestore(out io.Writer, c common, pos []string, passFile string) error {
 		return writeJSON(out, info)
 	}
 	fmt.Fprintf(out, "Restored into %s: %d files, %d records, %d trades, %d values (backup made %s by taxfold %s).\n", c.dir, info.Files, info.Records, info.Trades, info.Values, info.Created, info.Version)
+	return nil
+}
+
+// cmdSheet prints the filing sheet: each figure against its form line.
+func cmdSheet(out io.Writer, a *app.App, c common) error {
+	sh, err := a.FilingSheet(c.year)
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, sh)
+	}
+	fmt.Fprintf(out, "Filing sheet for %d: %s (line numbers from the %d forms)\n", sh.Year, strings.Join(sh.Forms, " and "), sh.FormYear)
+	form := ""
+	for _, l := range sh.Lines {
+		if l.Form != form {
+			form = l.Form
+			fmt.Fprintf(out, "\n%s  (%s)\n", form, sh.FormSources[form])
+		}
+		mark := "   "
+		if l.Status == "check" {
+			mark = "[?]"
+		}
+		amount := ""
+		if l.Amount != nil {
+			amount = l.Amount.String()
+		}
+		if l.Count > 0 {
+			amount = fmt.Sprintf("%d disposals, %s", l.Count, amount)
+		}
+		fmt.Fprintf(out, "%s %-24s %s\n    %s\n", mark, l.Line, l.Text, amount)
+		for _, o := range l.Options {
+			fmt.Fprintf(out, "      - %s\n", o)
+		}
+		if l.Note != "" {
+			fmt.Fprintf(out, "    %s\n", l.Note)
+		}
+	}
+	if len(sh.Lines) == 0 {
+		fmt.Fprintln(out, "\nNothing to enter for this year from the records imported.")
+	}
+	fmt.Fprintln(out)
+	for _, n := range sh.Notes {
+		fmt.Fprintf(out, "- %s\n", n)
+	}
+	fmt.Fprintf(out, "\n[?] taxfold cannot tell which line: choose from the options.  `taxfold explain FIGURE-ID` shows the rows behind an amount.\n\n%s\n", sh.Notice)
 	return nil
 }
 

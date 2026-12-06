@@ -327,6 +327,30 @@ func (s *Server) toolList() []tool {
 			},
 		},
 		{
+			Name:  "get_filing_sheet",
+			Title: "Filing sheet",
+			Description: "Where each figure goes on the forms for a tax year (Form 12 or Form 11, and CG1), in form order, with line numbers from Revenue's paper forms. " +
+				"Lines with status \"check\" depend on something taxfold cannot tell (for example the bank's country); options lists the candidates. taxfold never files anything.",
+			Input:    object(map[string]any{"year": yearProp}),
+			ReadOnly: true, Idempotent: true,
+			run: func(args json.RawMessage) (any, error) {
+				var in struct {
+					Year int `json:"year"`
+				}
+				if err := decode(args, &in); err != nil {
+					return nil, err
+				}
+				if in.Year == 0 {
+					ys := s.a.Years()
+					if len(ys) == 0 {
+						return nil, errors.New("no tax year has data yet: import a file first")
+					}
+					in.Year = ys[0]
+				}
+				return s.a.FilingSheet(in.Year)
+			},
+		},
+		{
 			Name:  "list_values",
 			Title: "Values the person entered",
 			Description: "Values no file holds that the person typed in: coin prices (valuing crypto rewards) and the market values that settle a merger or spin-off. " +

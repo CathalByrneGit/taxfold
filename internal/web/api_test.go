@@ -493,3 +493,25 @@ func TestAPIWhatIf(t *testing.T) {
 		t.Fatalf("whatif stored a trade: %d trades", n)
 	}
 }
+
+func TestAPISheet(t *testing.T) {
+	s, h := setup(t)
+	if _, err := s.a.Import("trades.csv", []byte("date,asset,side,quantity,total_eur\n2025-01-10,GAIN,buy,10,1000.00\n2026-05-01,GAIN,sell,10,3000.00\n"), ""); err != nil {
+		t.Fatal(err)
+	}
+	var sh struct {
+		Forms []string `json:"forms"`
+		Lines []struct {
+			Form, Line, Status string
+			Options            []string `json:"options"`
+		} `json:"lines"`
+	}
+	if code := getAPI(t, s, h, "/api/sheet?year=2026", &sh); code != http.StatusOK || len(sh.Forms) == 0 || len(sh.Lines) == 0 {
+		t.Fatalf("sheet: %d %+v", code, sh)
+	}
+	for _, l := range sh.Lines {
+		if l.Options == nil {
+			t.Fatalf("options must be [] not null: %+v", l)
+		}
+	}
+}

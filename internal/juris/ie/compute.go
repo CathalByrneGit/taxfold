@@ -891,6 +891,14 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		Figure{ID: "cgt.net", Label: "Net gains after losses", Form: "CG1", Amount: eur(netYear), Sources: ids, Rules: cgtRules},
 		Figure{ID: "cgt.tax", Label: "CGT due for the year", Form: "CG1", Amount: taxYear, Sources: ids, Rules: cgtRules},
 	)
+	// The net gain charged, split by when it arose (CG1 lines 24 and 25):
+	// gains to 30 November first, as the payment rule counts them.
+	if charged := max(0, netYear-exempt); charged > 0 {
+		chargedInit := min(charged, max(0, gainsInit-lossesInit-carried-exempt))
+		res.Figures = append(res.Figures,
+			Figure{ID: "cgt.charged.initial", Label: "Net gain charged that arose 1 January to 30 November", Form: "CG1", Amount: eur(chargedInit), Sources: ids, Rules: cgtRules},
+			Figure{ID: "cgt.charged.later", Label: "Net gain charged that arose in December", Form: "CG1", Amount: eur(charged - chargedInit), Sources: ids, Rules: cgtRules})
+	}
 	if released > 0 {
 		res.Figures = append(res.Figures, Figure{ID: "cgt.losses.released", Label: "Earlier 4-week-restricted losses set against gains on the shares bought back (included in allowable losses)",
 			Form: "CG1", Amount: eur(released), Sources: releasedIDs, Rules: []string{rules.ShareWindowDays.ID}})

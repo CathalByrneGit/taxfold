@@ -24,6 +24,10 @@ by when. It runs on your own computer. Ireland is the first country supported.
 4. **Report** a checklist with deadlines, the figures for each form, and a list
    of anything that needs your decision. `explain` traces any figure back to the
    exact rows and the sourced rule behind it.
+   `taxfold sheet` (the Filing sheet page) puts each figure against its line
+   on Form 12, Form 11 or CG1, in the order the form asks for it, with line
+   numbers from Revenue's forms. Where the line depends on something taxfold
+   cannot know (which country a bank or company is in), it shows the choices.
 5. **Check** that nothing is missing: statements that start late or stop early,
    months with no records, and transfers between your own accounts where only
    one side was imported. Accounts with too few records to judge are shown as
