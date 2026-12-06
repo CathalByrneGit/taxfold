@@ -82,7 +82,10 @@ add a rule here in the same change that fixes it.
   import them all by glob. A fixture that needs a mapping lives beside it in
   `testdata/mappings/`.
 - Golden files: `go test ./... -update` rewrites `testdata/*.golden`. Review
-  every golden diff by hand before committing it.
+  every golden diff by hand before committing it. `.gitattributes` marks
+  `testdata/**` `-text` so Windows checkouts keep LF (a CRLF golden failed
+  CI on Windows, 2026-12-06). Paths passed to SQLite or into URIs must work
+  with Windows drive letters (`C:/...`); `TestFileURI` covers the database.
 - CI and releases: `.github/workflows/ci.yml` runs `make check` on Linux and
   `go test` on macOS and Windows; `release.yml` runs on a `v*` tag, builds
   every platform with `make dist` (version, commit, source time and
