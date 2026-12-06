@@ -61,6 +61,7 @@
         {/each}
       </Table>
       <ul>
+        {#if res.tax_free_qty !== undefined}<li>At this price, selling up to {qty(res.tax_free_qty)} {res.asset} on {res.date} adds no CGT.</li>{/if}
         {#each res.notes as n (n)}<li>{n}</li>{/each}
       </ul>
     </div>

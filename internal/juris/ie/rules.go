@@ -70,6 +70,7 @@ const (
 	srcDebtsS541     = "https://www.irishstatutebook.ie/1997/en/act/pub/0039/sec0541.html"
 	srcShareExchange = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-19/19-04-10.pdf"
 	srcS584          = "https://www.irishstatutebook.ie/1997/en/act/pub/0039/sec0584.html"
+	srcCGTLoss       = "https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/if-you-make-a-loss.aspx"
 	srcS581          = "https://www.revenue.ie/en/tax-professionals/tdm-wm/income-tax-capital-gains-tax-corporation-tax/part-19/19-04-03.pdf"
 	srcUSC           = "https://www.revenue.ie/en/jobs-and-pensions/usc/standard-rates-thresholds.aspx"
 	srcUSCDeposit    = "https://www.revenue.ie/en/additional-incomes/dirt/index.aspx"

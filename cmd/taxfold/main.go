@@ -701,6 +701,9 @@ func cmdWhatIf(out io.Writer, a *app.App, c common, f app.SaleForm) error {
 		fmt.Fprintf(out, ", due %s", w.Due)
 	}
 	fmt.Fprintln(out)
+	if w.TaxFreeQty != nil {
+		fmt.Fprintf(out, "  - At this price, selling up to %s %s on %s adds no CGT.\n", report.Qty(*w.TaxFreeQty), w.Asset, w.Date)
+	}
 	for _, n := range w.Notes {
 		fmt.Fprintf(out, "  - %s\n", n)
 	}
@@ -1165,12 +1168,23 @@ func cmdPlan(out io.Writer, a *app.App, c common) error {
 		}
 		tw.Flush()
 		fmt.Fprintln(out, "Break-even and tax-free prices are per unit, in euro, for selling the whole holding.")
+		for _, h := range p.Holdings {
+			if h.TaxFreeQty != nil {
+				fmt.Fprintf(out, "At your price of €%s you can sell up to %s %s now tax-free (a gain of %s).\n", h.Price, report.Qty(*h.TaxFreeQty), h.Asset, h.TaxFreeGain)
+			}
+		}
 	}
 	for _, w := range p.Warnings {
 		fmt.Fprintf(out, "\n! %s", w)
 	}
 	if len(p.Warnings) > 0 {
 		fmt.Fprintln(out)
+	}
+	if p.Open && len(p.ExemptionNotes) > 0 {
+		fmt.Fprintln(out, "\nBefore selling to use the exemption:")
+		for _, n := range p.ExemptionNotes {
+			fmt.Fprintf(out, "  - %s\n    Source: %s\n", n.Text, n.Source)
+		}
 	}
 	fmt.Fprintf(out, "\n%s\n", p.Notice)
 	return nil

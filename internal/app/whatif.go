@@ -46,9 +46,12 @@ type WhatIf struct {
 	Extra          money.Amount `json:"extra"` // what the sale adds
 	Due            string       `json:"due"`
 	DueSource      string       `json:"due_source"`
-	Notes          []string     `json:"notes"`
-	Rules          []string     `json:"rules"`
-	Notice         string       `json:"notice"`
+	// TaxFreeQty is, for shares and crypto, the most units that could be
+	// sold at the same price and date with no extra CGT.
+	TaxFreeQty *int64   `json:"tax_free_qty,omitempty"`
+	Notes      []string `json:"notes"`
+	Rules      []string `json:"rules"`
+	Notice     string   `json:"notice"`
 }
 
 // WhatIfLot is the part of one purchase a considered sale uses: units and
@@ -225,6 +228,18 @@ func (a *App) WhatIf(f SaleForm) (*WhatIf, error) {
 	}
 	if w.Regime == "cgt" {
 		w.Notes = append(w.Notes, a.whatIfNotes(w, rules)...)
+		for _, h := range before.Holdings {
+			if h.Asset != asset {
+				continue
+			}
+			g, _ := before.Figure("cgt.gains")
+			l, _ := before.Figure("cgt.losses")
+			room := max(0, rules.CGTExemption.Value-(g.Amount.Minor-l.Amount.Minor-before.LossesCarried.Minor))
+			price := fmt.Sprintf("%d/%d", total.Minor*(model.QtyScale/100), qty)
+			if q, _, ok := a.taxFreeQty(year, h, price, date, room, w.TaxBefore.Minor); ok {
+				w.TaxFreeQty = &q
+			}
+		}
 	}
 	if w.Extra.Minor == 0 {
 		w.Due = "" // nothing to pay; the sale still goes on the return
