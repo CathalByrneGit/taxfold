@@ -75,6 +75,7 @@ make build
 ./bin/taxfold check --year 2026         # anything missing?
 ./bin/taxfold deadlines --ics > taxfold.ics
 ./bin/taxfold serve            # local web app on 127.0.0.1 (open the printed link)
+./bin/taxfold tui              # or the keyboard interface in the terminal
 ```
 
 Data lives in `~/.taxfold/default` (override with `--dir` or `TAXFOLD_DIR`):
@@ -82,6 +83,21 @@ a SQLite database, `taxfold.db`, plus a `blobs/` folder holding each imported
 file unchanged, named by its SHA-256.
 
 Every command accepts `--json` for scripts and agents.
+
+## Keyboard interface (TUI)
+
+`taxfold tui` opens the same data in the terminal, for fast review:
+
+- `1`–`6` switch between Checklist, Records, Review, Plan, Year by year and
+  Checks; `[` and `]` change the tax year; `?` lists every key.
+- On Records, move with `j`/`k` and press one key to queue a kind for the
+  selected record (`t` transfer, `i` interest, `d` foreign dividend, `e` Irish
+  dividend, `f` fee, `o` other income, ...); the cursor moves on. `a` shows only
+  unclassified records, `/` searches, `x` drops a queued change.
+- `A` applies the queue, and only after you press `y`. On the Checklist,
+  selecting a figure shows the records and rules behind it.
+
+Settings, values and imports stay in the CLI and the web app.
 
 ## Use it from an AI assistant (MCP)
 

@@ -86,7 +86,7 @@ func TestVersion(t *testing.T) {
 		t.Fatalf("version: %q, %v", out.String(), err)
 	}
 	out.Reset()
-	if err := run([]string{"version", "--json"}, &out); err != nil || out.String() != "{\"version\":\"v9.9.9\"}\n" {
+	if err := run([]string{"version", "--json"}, &out); err != nil || out.String() != "{\"schema_version\":1,\"version\":\"v9.9.9\",\"distribution\":\"source\"}\n" {
 		t.Fatalf("version --json: %q, %v", out.String(), err)
 	}
 }

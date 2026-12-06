@@ -23,6 +23,18 @@ golang.org/x/exp, github.com/google/uuid, github.com/dustin/go-humanize,
 github.com/mattn/go-isatty, github.com/ncruces/go-strftime and
 github.com/remyoudompheng/bigfft. Their licence texts ship with each module.
 
+The terminal interface (`taxfold tui`) uses Kenn Software's kit
+(go.kenn.io/kit, Copyright 2026 Kenn Software LLC, Apache License 2.0) for its
+layout, help and version record (tui/splitlayout, tui/helplayout,
+tui/helprender, tui/screen, tui/termtext, provenance), and Charm's Bubble Tea
+(charm.land/bubbletea/v2) and Lip Gloss (charm.land/lipgloss/v2) (MIT). They
+bring in, under the MIT licence: github.com/charmbracelet/colorprofile,
+ultraviolet, x/ansi, x/term, x/termios and x/windows,
+github.com/clipperhouse/displaywidth and uax29, github.com/lucasb-eyer/go-colorful,
+github.com/mattn/go-runewidth, github.com/muesli/cancelreader,
+github.com/rivo/uniseg and github.com/xo/terminfo; and golang.org/x/sync
+(BSD 3-Clause). Only the kit packages named above are compiled in.
+
 The web app (frontend/) is built with Svelte (MIT) and Kenn Software's kit-ui
 component library (github.com/kenn-io/kit-ui, Copyright 2026 Kenn Software
 LLC, Apache License 2.0), included as a git submodule and compiled into the
