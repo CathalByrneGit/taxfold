@@ -40,6 +40,11 @@ type Rules struct {
 	// matched with shares bought in that many days before, and a loss is
 	// restricted if they are bought back within that many days after.
 	ShareWindowDays Value
+	// SchemeCost is the share of market value that is the CGT cost of
+	// shares from an employer scheme: the price paid plus the amount taxed
+	// as income (TCA 1997 s552), or the market value for shares already in
+	// issue; for RSUs and ESPP shares both come to the market value on the day.
+	SchemeCost Value
 	// USC: total income at or below USCExempt pays none; above it, every
 	// euro is charged band by band. The last band has no limit (Upto zero).
 	// Empty for a year whose rates taxfold does not have yet.
@@ -79,6 +84,10 @@ const (
 	srcTuition       = "https://www.revenue.ie/en/personal-tax-credits-reliefs-and-exemptions/education/tuition-fees-paid-for-third-level-education/how-do-you-calculate-the-relief.aspx"
 	srcPensionLimits = "https://www.revenue.ie/en/jobs-and-pensions/pension/relief/tax-relief-limits.aspx"
 	srcFlatRate      = "https://www.revenue.ie/en/personal-tax-credits-reliefs-and-exemptions/documents/flat-rate-expenses.pdf"
+	srcRSU           = "https://www.revenue.ie/en/additional-incomes/employment-related-shares/taxation-of-employment-related-shares/restricted-stock-units.aspx"
+	srcRSUManual     = "https://www.revenue.ie/en/tax-professionals/tdm/share-schemes/chapter-02.pdf"
+	srcESPP          = "https://www.revenue.ie/en/additional-incomes/employment-related-shares/taxation-of-employment-related-shares/employee-share-purchase-plans.aspx"
+	srcSchemeCost    = "https://www.revenue.ie/en/tax-professionals/tdm/share-schemes/Chapter-08.pdf"
 	srcFourYear      = "https://www.revenue.ie/en/personal-tax-credits-reliefs-and-exemptions/four-year-rule/index.aspx"
 	srcCGTLoss       = "https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/if-you-make-a-loss.aspx"
 	srcS581          = "https://www.revenue.ie/en/tax-professionals/tdm-wm/income-tax-capital-gains-tax-corporation-tax/part-19/19-04-03.pdf"
@@ -101,6 +110,7 @@ func base(year int) Rules {
 		DWTRate:           Value{"ie.dwt.rate", "Dividend withholding tax on Irish dividends", 2500, "bps", srcDividends},
 		NonPAYENetLimit:   Value{"ie.nonpaye.net", "Net non-PAYE income limit for Form 12", 500000, "EUR cents", srcWhichReturn},
 		NonPAYEGrossLimit: Value{"ie.nonpaye.gross", "Gross non-PAYE income limit for Form 12", 3000000, "EUR cents", srcWhichReturn},
+		SchemeCost:        Value{"ie.cgt.scheme.cost", "Shares from an employer (RSUs, ESPP): CGT cost is the price paid plus the amount taxed as income, i.e. the market value on the vesting or purchase day (TCA 1997 s552)", 10000, "bps", srcSchemeCost},
 		ShareWindowDays:   Value{"ie.cgt.s581.window", "Shares bought and sold within 4 weeks: identification and loss restriction (TCA 1997 s581)", 28, "days", srcS581},
 		DividendTreatyRate: map[string]Value{
 			// Ireland-US convention 1997, Article 10(2)(b): 15% on portfolio dividends.

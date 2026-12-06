@@ -490,6 +490,23 @@ func Run(t *testing.T, open Opener) {
 		}
 	})
 
+	t.Run("SchemeTradesPersist", func(t *testing.T) {
+		s, dir := fresh(t)
+		if _, err := s.Import("scheme.csv", Fixture(t, "trades_scheme_2026.csv"), ""); err != nil {
+			t.Fatal(err)
+		}
+		tr := reopen(t, s, dir).Trades()
+		if len(tr) != 4 || tr[0].Scheme != model.SchemeRSU || tr[0].Paid == nil || tr[0].Paid.Minor != 0 || tr[0].Total.Minor != 4200000 ||
+			tr[2].Scheme != model.SchemeESPP || tr[2].Paid.Minor != 460000 || tr[2].Paid.Currency != "EUR" {
+			t.Fatalf("trades = %+v", tr)
+		}
+		for _, i := range []int{1, 3} {
+			if tr[i].Scheme != "" || tr[i].Paid != nil {
+				t.Fatalf("sell %d = %+v", i, tr[i])
+			}
+		}
+	})
+
 	t.Run("OverlappingExports", func(t *testing.T) {
 		s, dir := fresh(t)
 		full := Fixture(t, "revolut_trading_2026.csv")

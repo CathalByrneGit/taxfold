@@ -267,6 +267,8 @@ export interface Trade {
   class?: string;
   isin?: string;
   from?: string;
+  scheme?: string;
+  paid?: Amount;
 }
 
 export interface RecordsView {

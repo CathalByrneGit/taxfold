@@ -17,7 +17,8 @@ by when. It runs on your own computer. Ireland is the first country supported.
 3. **Compute** the Irish figures for a tax year: untaxed deposit interest, DIRT,
    Irish and foreign dividends with the DWT credit, and capital gains (first in,
    first out, the €1,270 exemption, losses carried forward, both payment periods),
-   and funds and ETFs under exit tax (38% for 2026, 35% from 2027, or your own
+   shares from your employer (RSUs and ESPP: the cost is the market value taxed
+   through payroll, sell-to-cover included), and funds and ETFs under exit tax (38% for 2026, 35% from 2027, or your own
    rate in settings), with distributions, no loss relief and 8-year deemed
    disposal reminders. USC and PRSI on dividends and interest are estimated
    for 2026 (enter your gross pay in settings for USC).

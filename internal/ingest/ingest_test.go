@@ -80,6 +80,43 @@ func TestTrades(t *testing.T) {
 	}
 }
 
+func TestSchemeTrades(t *testing.T) {
+	res, err := Parse(load(t, "trades_scheme_2026.csv"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Trades) != 4 {
+		t.Fatalf("trades = %d", len(res.Trades))
+	}
+	rsu, espp := res.Trades[0], res.Trades[2]
+	if rsu.Scheme != model.SchemeRSU || rsu.Total.Minor != 4200000 || rsu.Paid == nil || rsu.Paid.Minor != 0 || rsu.Class != model.ClassShare {
+		t.Errorf("rsu = %+v", rsu)
+	}
+	if espp.Scheme != model.SchemeESPP || espp.Total.Minor != 600000 || espp.Paid.Minor != 460000 {
+		t.Errorf("espp = %+v", espp)
+	}
+	if res.Trades[1].Scheme != "" || res.Trades[1].Paid != nil {
+		t.Errorf("an ordinary sell got a scheme: %+v", res.Trades[1])
+	}
+	head := "date,asset,side,quantity,total_eur,scheme,market_value_eur,class\n"
+	for row, ok := range map[string]bool{
+		"2026-03-16,EXCO,buy,10,700.00,espp,700.00,": true,  // paid the full value: nothing taxed
+		"2026-03-16,EXCO,buy,10,700.01,espp,700.00,": false, // paid more than it was worth
+		"2026-03-16,EXCO,buy,10,,rsu,,":              false, // no market value
+		"2026-03-16,EXCO,buy,10,,rsu,0,":             false,
+		"2026-03-16,EXCO,sell,10,700.00,rsu,700.00,": false, // a sale is an ordinary row
+		"2026-03-16,EXCO,buy,10,,rsu,700.00,crypto":  false,
+		"2026-03-16,EXCO,buy,10,,options,700.00,":    false,
+		"2026-03-16,EXCO,buy,10,100.00,,700.00,":     false, // market value without a scheme
+		"2026-03-16,EXCO,buy,10,,RSU,700.00,share":   true,
+	} {
+		_, err := Parse([]byte(head+row+"\n"), "trades")
+		if (err == nil) != ok {
+			t.Errorf("%s: err = %v, want ok=%v", row, err, ok)
+		}
+	}
+}
+
 func TestRedactsAccounts(t *testing.T) {
 	res, err := Parse(load(t, "aib_2026.csv"), "")
 	if err != nil {

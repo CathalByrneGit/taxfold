@@ -159,6 +159,15 @@ well, a TUI view (AGENTS.md #10).
     the Filing sheet.
 18. **RSU and ESPP**: shares acquired through an employer, with cost at the
     market value taxed through payroll; sell-to-cover; the ESPP discount.
+    Done: the trades template's `scheme` and `market_value_eur` columns; the
+    cost is the market value on the day (s552, Revenue's Share Schemes
+    manual ch. 8; Revenue's RSU and ESPP examples as tests), the amount
+    taxed through payroll is a figure not to declare again, sell-to-cover
+    sales are matched with the day's shares by the 4-week rule, and shares
+    received at no cost are flagged. Not yet: broker exports (Morgan
+    Stanley at Work, Schwab, E*Trade, Fidelity) read directly, share
+    options, and ESPPs drafted as options before 2024 (taxed by the
+    employee, not through payroll).
 19. **More brokers and exchanges** (unverified until a real export is seen):
     Trading 212, Interactive Brokers, Trade Republic, eToro, Coinbase,
     Kraken; coins moved between your own exchanges matched.
