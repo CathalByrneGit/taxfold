@@ -135,6 +135,19 @@ func (s *Server) deadlinesICS(w http.ResponseWriter, r *http.Request) {
 	w.Write(buf.Bytes())
 }
 
+// evidenceZip downloads the year's evidence pack (app.EvidencePack).
+func (s *Server) evidenceZip(w http.ResponseWriter, r *http.Request) {
+	year := s.year(r)
+	var buf bytes.Buffer
+	if _, err := s.a.EvidencePack(year, &buf); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="taxfold-evidence-%d.zip"`, year))
+	w.Write(buf.Bytes())
+}
+
 func (s *Server) year(r *http.Request) int {
 	if y, err := strconv.Atoi(r.URL.Query().Get("year")); err == nil && y > 0 {
 		return y

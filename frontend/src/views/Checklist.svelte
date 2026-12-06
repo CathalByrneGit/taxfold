@@ -71,7 +71,10 @@
       {/if}
 
       <section>
-        <h2>Figures</h2>
+        <h2>
+          Figures
+          <a class="small" href={`/api/evidence.zip?year=${report.year}`} download>Download evidence pack (.zip)</a>
+        </h2>
         {#if report.figures.length}
           <Table unsorted ariaLabel="Figures for the tax year">
             {#snippet header()}

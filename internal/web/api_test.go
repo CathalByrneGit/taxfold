@@ -1,6 +1,7 @@
 package web
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"io"
@@ -271,6 +272,17 @@ func TestAPIValuesDeadlinesChecks(t *testing.T) {
 	w := do(h, authed(s, httptest.NewRequest("GET", "/api/deadlines.ics", nil)))
 	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/calendar") {
 		t.Fatalf("ics: %d %s", w.Code, w.Header().Get("Content-Type"))
+	}
+	w = do(h, authed(s, httptest.NewRequest("GET", "/api/evidence.zip?year=2026", nil)))
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/zip" ||
+		!strings.Contains(w.Header().Get("Content-Disposition"), "taxfold-evidence-2026.zip") {
+		t.Fatalf("evidence: %d %s %s", w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	if zr, err := zip.NewReader(bytes.NewReader(w.Body.Bytes()), int64(w.Body.Len())); err != nil || len(zr.File) < 5 {
+		t.Fatalf("evidence zip: %v", err)
+	}
+	if w := do(h, httptest.NewRequest("GET", "/api/evidence.zip", nil)); w.Code == http.StatusOK {
+		t.Fatal("the evidence pack must need the session token")
 	}
 	var checks struct {
 		Year     int `json:"year"`

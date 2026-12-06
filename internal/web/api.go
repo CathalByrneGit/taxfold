@@ -85,6 +85,7 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/review/suggest", s.apiReviewSuggest)
 	mux.HandleFunc("GET /api/deadlines", s.apiDeadlines)
 	mux.HandleFunc("GET /api/deadlines.ics", s.deadlinesICS)
+	mux.HandleFunc("GET /api/evidence.zip", s.evidenceZip)
 	mux.HandleFunc("GET /api/checks", s.apiChecks)
 	mux.HandleFunc("GET /api/import", s.apiImportInfo)
 	mux.HandleFunc("POST /api/import", s.apiImport)

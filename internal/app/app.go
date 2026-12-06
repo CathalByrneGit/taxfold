@@ -21,6 +21,8 @@ type App struct {
 	S store.Store
 	// Dir is the profile directory (blobs are kept under it).
 	Dir string
+	// Version is the taxfold version, recorded in what the app writes out.
+	Version string
 	// Now is the clock, for "today" in deadlines and checks. Tests set it.
 	Now func() time.Time
 	// HTTP and FXSource are for fetching exchange rates; tests set them.

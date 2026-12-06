@@ -89,6 +89,9 @@ Commands:
   deadlines [--ics]     every filing, payment and deemed-disposal date;
                         --ics writes a calendar file to stdout
   serve                 start the local web app
+  evidence [--year Y] [--out F.zip]
+                        a zip of the year's report, the rows and rules behind
+                        every figure and your imported files, for an accountant
   tui [--year Y]        keyboard interface in the terminal: review and queue
                         kinds fast, read the checklist, plan and checks
   mcp                   serve AI agents over MCP (stdio); they can read and
@@ -233,6 +236,8 @@ func run(args []string, out io.Writer) error {
 	case "extract":
 		fs.BoolVar(&send, "send", false, "send the page images to your local model")
 		fs.StringVar(&outFile, "out", "", "write the checked rows to this CSV file")
+	case "evidence":
+		fs.StringVar(&outFile, "out", "", "zip file to write (default taxfold-evidence-YEAR.zip)")
 	case "review":
 		fs.BoolVar(&send, "send", false, "suggest: send the shown prompt to your model")
 	case "mapping":
@@ -248,6 +253,7 @@ func run(args []string, out io.Writer) error {
 		return err
 	}
 	defer a.Close()
+	a.Version = version
 	if c.year == 0 {
 		c.year = a.Years()[0]
 	}
@@ -334,6 +340,8 @@ func run(args []string, out io.Writer) error {
 		return cmdCheck(out, a, c)
 	case "serve":
 		return web.Serve(a, addr, out)
+	case "evidence":
+		return cmdEvidence(out, a, c, outFile)
 	case "tui":
 		if c.json {
 			return fmt.Errorf("tui is interactive; every other command takes --json")
@@ -541,6 +549,34 @@ func cmdRecords(out io.Writer, a *app.App, c common) error {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Date, r.Institution, r.Amount, r.Kind, r.KindBy, r.Description)
 	}
 	return tw.Flush()
+}
+
+// cmdEvidence writes the year's evidence pack to a zip file.
+func cmdEvidence(out io.Writer, a *app.App, c common, path string) error {
+	if path == "" {
+		path = fmt.Sprintf("taxfold-evidence-%d.zip", c.year)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("evidence: %w (choose another --out; an existing file is never overwritten)", err)
+	}
+	pack, err := a.EvidencePack(c.year, f)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(path)
+		return err
+	}
+	if c.json {
+		return writeJSON(out, pack)
+	}
+	fmt.Fprintf(out, "Wrote %s: %d files for tax year %d.\n", path, len(pack.Entries), pack.Year)
+	for _, m := range pack.Missing {
+		fmt.Fprintf(out, "  missing: %s (its stored copy is gone; re-import it)\n", m)
+	}
+	fmt.Fprintf(out, "Check it with: unzip -p %s SHA256SUMS\n\n%s\n", path, pack.Notice)
+	return nil
 }
 
 func cmdReview(out io.Writer, a *app.App, c common, pos []string) error {
