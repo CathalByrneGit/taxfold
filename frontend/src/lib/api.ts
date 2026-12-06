@@ -352,6 +352,13 @@ export interface ChecksResult {
   findings: { id: string; check: string; account: string; message: string; refs: string[] }[];
 }
 
+export interface DocumentsResult {
+  year: number;
+  as_of: string;
+  items: { institution: string; document: string; why: string; status: "covered" | "gaps" | "unchecked" | "get"; detail?: string }[];
+  notice: string;
+}
+
 export interface ProfileInfo {
   name: string;
   institution: string;

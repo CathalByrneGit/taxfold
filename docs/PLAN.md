@@ -115,11 +115,13 @@ well, a TUI view (AGENTS.md #10).
 
 9. **Evidence pack**: one zip per year with the report, every figure's
    explanation, the source files by SHA-256, applied history and entered
-   values; for an accountant or a Revenue query.
+   values; for an accountant or a Revenue query. Done (`taxfold evidence`).
 10. **Encrypted backup and restore** of a profile (database snapshot plus
-    blobs), passphrase-protected, nothing sent anywhere.
+    blobs), passphrase-protected, nothing sent anywhere. Done (`taxfold backup`, `restore`).
 11. **Year-end document checklist**: for each institution imported, which
-    annual documents to download and whether the year is covered.
+    annual documents to download and whether the year is covered. Done
+    (`taxfold documents`, the Checks page and the TUI), per account as the
+    checks name it.
 12. **What if I sell**: holding, quantity, price and date give the lots
     matched (first in, first out and the 4-week rule), the gain, the CGT
     after exemption and losses, and when it is due.

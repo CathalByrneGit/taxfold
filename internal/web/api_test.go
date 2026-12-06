@@ -300,6 +300,14 @@ func TestAPIValuesDeadlinesChecks(t *testing.T) {
 	if code := getAPI(t, s, h, "/api/checks?year=2026", &checks); code != http.StatusOK || checks.Year != 2026 || checks.Accounts == nil {
 		t.Fatalf("checks: %d %+v", code, checks)
 	}
+	var docs struct {
+		Items []struct {
+			Institution, Document, Status string
+		} `json:"items"`
+	}
+	if code := getAPI(t, s, h, "/api/documents?year=2026", &docs); code != http.StatusOK || len(docs.Items) == 0 {
+		t.Fatalf("documents: %d %+v", code, docs)
+	}
 	// A scan with the model off: the preview says why it cannot be sent.
 	var scan struct {
 		Error string `json:"error"`

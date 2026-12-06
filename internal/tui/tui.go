@@ -40,6 +40,7 @@ type Model struct {
 	summary    *app.Summary
 	summaryErr error
 	checks     checks.Result
+	docs       *app.Documents
 	files      map[string]string // file hash -> name
 	explained  map[string]*app.Explanation
 
@@ -80,6 +81,7 @@ func (m *Model) load() {
 	m.plan, m.planErr = m.a.Plan(m.year)
 	m.summary, m.summaryErr = m.a.Summary()
 	m.checks = m.a.Checks(m.year)
+	m.docs = m.a.Documents(m.year)
 	m.files = map[string]string{}
 	for _, f := range m.a.S.Files() {
 		m.files[f.Hash] = f.Name

@@ -424,7 +424,39 @@ func (m *Model) checksTable() table {
 		}
 		t.rows = append(t.rows, row{id: "acct:" + a.Name, cells: []string{mark, "", clean(a.Name), msg}, tones: []tone{mt}, detail: []string{"# " + clean(a.Name), msg}})
 	}
+	if m.docs != nil && len(m.docs.Items) > 0 {
+		t.rows = append(t.rows, row{header: true, cells: []string{"", "Documents to keep"}})
+	}
+	if m.docs != nil {
+		for _, d := range m.docs.Items {
+			mark, mt := docMark(d.Status)
+			detail := []string{"# " + clean(d.Institution), clean(d.Document), "", "Why: " + d.Why, "Status: " + docStatus[d.Status]}
+			if d.Detail != "" {
+				detail = append(detail, "", clean(d.Detail))
+			}
+			t.rows = append(t.rows, row{id: "doc:" + d.Institution + "\x00" + d.Document, cells: []string{mark, "keep", clean(d.Institution), clean(d.Document)}, tones: []tone{mt, muted}, detail: detail})
+		}
+	}
 	return t
+}
+
+var docStatus = map[string]string{
+	"covered":   "your imported files cover the year",
+	"gaps":      "your files start late or stop early",
+	"unchecked": "too few records to tell",
+	"get":       "download it and keep it",
+}
+
+func docMark(status string) (string, tone) {
+	switch status {
+	case "covered":
+		return "✓", good
+	case "gaps":
+		return "!", warn
+	case "unchecked":
+		return "·", muted
+	}
+	return "□", muted
 }
 
 // describeRef turns a record or trade ID into one readable line.

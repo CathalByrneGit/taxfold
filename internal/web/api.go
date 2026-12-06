@@ -88,6 +88,7 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/evidence.zip", s.evidenceZip)
 	mux.HandleFunc("POST /api/backup", s.apiBackup)
 	mux.HandleFunc("GET /api/checks", s.apiChecks)
+	mux.HandleFunc("GET /api/documents", s.apiDocuments)
 	mux.HandleFunc("GET /api/import", s.apiImportInfo)
 	mux.HandleFunc("POST /api/import", s.apiImport)
 	mux.HandleFunc("POST /api/import/scan", s.apiScan)
@@ -177,6 +178,10 @@ func (s *Server) apiReviewSuggest(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiDeadlines(w http.ResponseWriter, r *http.Request) {
 	cal, err := s.a.Deadlines()
 	writeAPI(w, cal, err)
+}
+
+func (s *Server) apiDocuments(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, s.a.Documents(s.year(r)), nil)
 }
 
 func (s *Server) apiChecks(w http.ResponseWriter, r *http.Request) {
