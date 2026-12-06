@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Glossed from "../components/Glossed.svelte";
   import { Chip, Notice, Spinner, Table, TableHeaderCell } from "@kenn-io/kit-ui";
   import { get, money, type FilingSheet } from "../lib/api";
 
@@ -43,13 +44,13 @@
           <tr>
             <td class="nowrap">{l.line}</td>
             <td>
-              <div>{l.text}</div>
+              <div><Glossed text={l.text} /></div>
               {#if l.options.length}
                 <ul class="small">
                   {#each l.options as o (o)}<li>{o}</li>{/each}
                 </ul>
               {/if}
-              {#if l.note}<div class="muted small">{l.note}</div>{/if}
+              {#if l.note}<div class="muted small"><Glossed text={l.note} /></div>{/if}
             </td>
             <td class="num nowrap">
               {#if l.count}<span class="muted small">{l.count} disposals,</span>{/if}
@@ -64,7 +65,7 @@
     <p class="muted">Nothing to enter for {year} from the records imported.</p>
   {/each}
   <section>
-    {#each sheet.notes as n (n)}<p class="muted small">{n}</p>{/each}
+    {#each sheet.notes as n (n)}<p class="muted small"><Glossed text={n} /></p>{/each}
   </section>
 {/if}
 

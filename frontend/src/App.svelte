@@ -1,6 +1,7 @@
 <script lang="ts">
   import { AppSidebar, Notice, SelectDropdown, ThemeToggle, TopBar, type SidebarGroup } from "@kenn-io/kit-ui";
   import {
+    BookOpen,
     Calendar,
     ChartColumn,
     ChartLine,
@@ -24,6 +25,7 @@
   import Reliefs from "./views/Reliefs.svelte";
   import Deadlines from "./views/Deadlines.svelte";
   import Formats from "./views/Formats.svelte";
+  import Glossary from "./views/Glossary.svelte";
   import Import from "./views/Import.svelte";
   import Plan from "./views/Plan.svelte";
   import Records from "./views/Records.svelte";
@@ -71,6 +73,7 @@
     { id: "settings", label: "Settings", path: "/settings", icon: SettingsIcon },
     { id: "values", label: "Values", path: "/values", icon: Tag },
     { id: "formats", label: "Formats", path: "/formats", icon: FileText },
+    { id: "glossary", label: "Glossary", path: "/glossary", icon: BookOpen },
   ]);
   const section = (id: string) => {
     const p = pages.find((x) => x.id === id)!;
@@ -79,6 +82,7 @@
   const groups: SidebarGroup[] = $derived([
     { label: year ? `Tax year ${year}` : "Tax year", sections: ["checklist", "sheet", "reliefs", "records", "review", "deadlines", "plan", "summary", "checks"].map(section) },
     { label: "Data", sections: ["import", "settings", "values", "formats"].map(section) },
+    { label: "Help", sections: ["glossary"].map(section) },
   ]);
   const current = $derived(pages.find((p) => p.path === route.path) ?? pages[0]!);
   const location = $derived({ section: current.id, view: null });
@@ -123,6 +127,8 @@
       {:else if meta}
         {#if route.path === "/sheet"}
           <Sheet {year} />
+        {:else if route.path === "/glossary"}
+          <Glossary />
         {:else if route.path === "/reliefs"}
           <Reliefs {year} />
         {:else if route.path === "/plan"}

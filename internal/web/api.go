@@ -91,6 +91,7 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/documents", s.apiDocuments)
 	mux.HandleFunc("GET /api/sheet", s.apiSheet)
 	mux.HandleFunc("POST /api/whatif", s.apiWhatIf)
+	mux.HandleFunc("GET /api/glossary", s.apiGlossary)
 	mux.HandleFunc("GET /api/reliefs", s.apiReliefs)
 	mux.HandleFunc("POST /api/reliefs", s.apiReliefsAdd)
 	mux.HandleFunc("GET /api/import", s.apiImportInfo)
@@ -203,6 +204,10 @@ func (s *Server) apiDocuments(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiSheet(w http.ResponseWriter, r *http.Request) {
 	sh, err := s.a.FilingSheet(s.year(r))
 	writeAPI(w, sh, err)
+}
+
+func (s *Server) apiGlossary(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, map[string]any{"terms": s.a.Glossary(r.URL.Query().Get("q"))}, nil)
 }
 
 func (s *Server) apiReliefs(w http.ResponseWriter, r *http.Request) {

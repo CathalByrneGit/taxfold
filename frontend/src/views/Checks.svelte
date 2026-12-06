@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Glossed from "../components/Glossed.svelte";
   import { Chip, Notice, Spinner, Table, TableHeaderCell } from "@kenn-io/kit-ui";
   import { get, type ChecksResult, type DocumentsResult } from "../lib/api";
 
@@ -29,7 +30,7 @@
     {#if res.findings.length}
       {#each res.findings as f (f.id)}
         <Notice tone="warning" variant="inline" title={f.check}>
-          <div>{f.message}</div>
+          <div><Glossed text={f.message} /></div>
           {#if f.refs.length}<a href={`/records?year=${year}`}>Show records</a>{/if}
         </Notice>
       {/each}

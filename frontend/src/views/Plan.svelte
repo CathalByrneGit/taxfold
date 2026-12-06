@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Glossed from "../components/Glossed.svelte";
   import { Chip, MetricCard, Notice, Spinner, Table, TableHeaderCell, TableSort } from "@kenn-io/kit-ui";
   import { get, money, qty, type Plan, type PlanHolding } from "../lib/api";
   import WhatIf from "../components/WhatIf.svelte";
@@ -123,7 +124,7 @@
       <h2>Before selling to use the exemption</h2>
       {#each plan.exemption_notes as n (n.text)}
         <Notice tone="info" variant="inline">
-          <div>{n.text}</div>
+          <div><Glossed text={n.text} /></div>
           <a href={n.source} target="_blank" rel="noreferrer">Source</a>
         </Notice>
       {/each}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Glossed from "../components/Glossed.svelte";
   import { Button, Chip, EmptyState, MetricCard, Notice, SelectDropdown, SettingsSection, Spinner, Table, TableHeaderCell, TextInput, Toggle } from "@kenn-io/kit-ui";
   import { get, money, post, ruleValue, upload, type Reliefs } from "../lib/api";
 
@@ -79,7 +80,7 @@
       Claims for {rv.year} can be made until {rv.claim_by}. Receipts you add are kept with the claim and go in the evidence pack.
     </p>
     {#if rv.expired}<Notice tone="warning" variant="inline" message={`The four-year time limit for ${rv.year} has passed: Revenue will not refund tax for it.`} />{/if}
-    {#each rv.flags as f (f.id)}<Notice tone="warning" variant="inline" message={f.message} />{/each}
+    {#each rv.flags as f (f.id)}<Notice tone="warning" variant="inline"><div><Glossed text={f.message} /></div></Notice>{/each}
     {#if msg}<Notice tone={msg.ok ? "success" : "error"} variant="inline" message={msg.text} />{/if}
   </section>
 
@@ -100,8 +101,8 @@
         {#each rv.lines as l (l.kind)}
           <tr>
             <td>
-              <div><strong>{l.label}</strong></div>
-              {#each l.detail as d (d)}<div class="muted small">{d}</div>{/each}
+              <div><strong><Glossed text={l.label} /></strong></div>
+              {#each l.detail as d (d)}<div class="muted small"><Glossed text={d} /></div>{/each}
             </td>
             <td class="num nowrap">{money(l.claimed)}</td>
             <td class="num nowrap">{money(l.allowed)}</td>

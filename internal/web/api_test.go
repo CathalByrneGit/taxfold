@@ -548,3 +548,22 @@ func TestAPIReliefs(t *testing.T) {
 		t.Fatalf("reliefs: %+v", rv)
 	}
 }
+
+func TestAPIGlossary(t *testing.T) {
+	s, h := setup(t)
+	var g struct {
+		Terms []struct {
+			ID, Term, Text, Source string
+			Match                  []string
+		} `json:"terms"`
+	}
+	if code := getAPI(t, s, h, "/api/glossary", &g); code != http.StatusOK || len(g.Terms) < 20 {
+		t.Fatalf("glossary: %d %d terms", code, len(g.Terms))
+	}
+	if code := getAPI(t, s, h, "/api/glossary?q=dirt", &g); code != http.StatusOK || len(g.Terms) != 1 || g.Terms[0].ID != "dirt" {
+		t.Fatalf("q=dirt: %+v", g.Terms)
+	}
+	if code := getAPI(t, s, h, "/api/glossary?q=nothing-like-this", &g); code != http.StatusOK || g.Terms == nil || len(g.Terms) != 0 {
+		t.Fatalf("no match must be []: %+v", g.Terms)
+	}
+}

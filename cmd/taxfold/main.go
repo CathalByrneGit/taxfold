@@ -85,6 +85,7 @@ Commands:
   explain FIGURE-ID     show the records and rules behind a figure
   sheet [--year Y]      where each figure goes on Form 12 / Form 11 / CG1, in
                         the order the form asks for it
+  glossary [TERM]       what a term means (CGT, DIRT, deemed disposal...), with its source
   reliefs [--year Y]    PAYE credits and reliefs you entered: health, rent, remote
                         working, tuition, flat-rate expenses, pension; the panel
                         or line for each and the tax they save
@@ -398,6 +399,18 @@ func run(args []string, out io.Writer) error {
 		return cmdSheet(out, a, c)
 	case "reliefs":
 		return cmdReliefs(out, a, c, pos, rf, receipts)
+	case "glossary":
+		terms := a.Glossary(strings.Join(pos, " "))
+		if c.json {
+			return writeJSON(out, terms)
+		}
+		if len(terms) == 0 {
+			fmt.Fprintln(out, "No term matches. `taxfold glossary` lists them all.")
+		}
+		for _, t := range terms {
+			fmt.Fprintf(out, "%s\n  %s\n  Source: %s\n\n", t.Term, t.Text, t.Source)
+		}
+		return nil
 	case "whatif":
 		if len(pos) != 1 {
 			return errors.New("usage: taxfold whatif ASSET --price P [--qty N] [--total T] [--date YYYY-MM-DD]")
