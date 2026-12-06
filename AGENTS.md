@@ -23,18 +23,18 @@ add a rule here in the same change that fixes it.
 
 ## Build and test
 
-- Go version: `go.mod` is the authority (currently Go 1.24). Check unfamiliar
-  syntax against the installed toolchain before calling it an error.
+- Go version: `go.mod` is the authority (Go 1.27.4 since 2026-12-06, the
+  floor kenn-io's kit sets; the user approved the move). An older installed
+  Go downloads 1.27.4 itself (`GOTOOLCHAIN=auto`, through the module proxy).
+  Check unfamiliar syntax against that toolchain before calling it an error.
 - Pure Go, standard library plus **three approved modules** (the user asked on
   2026-12-02 to use existing modules where they clearly beat hand-written code,
   without redoing finished work):
-  - `modernc.org/sqlite` (approved 2026-12-01, pinned to v1.45.0, the newest
-    release whose `go.mod` still says Go 1.24; v1.46+ needs Go 1.25+).
+  - `modernc.org/sqlite` (approved 2026-12-01; v1.64.0 since the Go 1.27 move).
   - `github.com/ledongthuc/pdf` (BSD-3, no dependencies, Go 1.24; approved
     2026-12-02) for text PDFs, used only through `internal/pdf/text.go`, which
     turns its panics into errors and reads each page in isolation.
-  - `github.com/xuri/excelize/v2` (BSD-3; pinned to v2.10.1, the newest whose
-    `go.mod` says Go 1.24; v2.11+ needs Go 1.25+) for .xlsx, used only in
+  - `github.com/xuri/excelize/v2` (BSD-3; v2.11.1) for .xlsx, used only in
     `internal/ingest/table.go`. It brings `golang.org/x/text` (used for
     Windows-1252 CSVs), `x/crypto`, `x/net`, `richardlehane/mscfb` and
     `msoleps` (Apache-2.0), `tiendc/go-deepcopy` (MIT), `xuri/efp`, `xuri/nfp`.

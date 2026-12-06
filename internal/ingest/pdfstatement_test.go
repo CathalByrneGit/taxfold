@@ -1,10 +1,10 @@
 package ingest
 
 import (
-	"bytes"
 	"flag"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -140,7 +140,9 @@ func TestBOIStatementRefusals(t *testing.T) {
 }
 
 // TestBOIFixture keeps testdata/boi_statement_2026.pdf (for trying the CLI)
-// identical to the synthetic statement above. Run with -update-pdf to rewrite.
+// reading the same as the synthetic statement above. It compares what taxfold
+// reads, not bytes: compressed streams differ between Go versions. Run with
+// -update-pdf to rewrite.
 func TestBOIFixture(t *testing.T) {
 	path := filepath.Join("..", "..", "testdata", "boi_statement_2026.pdf")
 	want := syntheticBOI(boiP1, boiP2, "3,476.41")
@@ -150,7 +152,23 @@ func TestBOIFixture(t *testing.T) {
 		}
 	}
 	got, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(got, want) {
-		t.Fatalf("%s is missing or stale; run go test ./internal/ingest -run TestBOIFixture -update-pdf (%v)", path, err)
+	if err != nil {
+		t.Fatalf("%s is missing; run go test ./internal/ingest -run TestBOIFixture -update-pdf (%v)", path, err)
+	}
+	read := func(data []byte) *Result {
+		t.Helper()
+		res, err := Parse(data, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.FileHash = ""
+		for i := range res.Records {
+			r := &res.Records[i]
+			r.FileHash, r.ID = "", r.ID[strings.Index(r.ID, "-"):]
+		}
+		return res
+	}
+	if g, w := read(got), read(want); !reflect.DeepEqual(g, w) {
+		t.Fatalf("%s is stale; run go test ./internal/ingest -run TestBOIFixture -update-pdf\ngot  %+v\nwant %+v", path, g, w)
 	}
 }

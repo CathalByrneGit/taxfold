@@ -58,7 +58,7 @@ against. No version has been tagged yet; until then, build from source.
   *More info*, then *Run anyway*. taxfold runs in a terminal (PowerShell):
   `.\taxfold.exe serve` starts the web app.
 
-**Build from source.** Needs Go 1.24, [Bun](https://bun.sh) (for the web app,
+**Build from source.** Needs Go 1.27.4 (an older Go downloads it automatically), [Bun](https://bun.sh) (for the web app,
 which is compiled into the binary) and `make`. Clone with
 `--recurse-submodules`, or let `make build` fetch the kit-ui submodule.
 `make build` takes under a minute and writes `bin/taxfold`; `make dist`
