@@ -67,7 +67,7 @@ Commands:
                         or a CSV from the ECB Data Portal (data.ecb.europa.eu)
   records               list imported records
   set-kind ID KIND      queue a change to a record's classification
-  review [apply|discard] show, apply or discard queued changes
+  review [apply|discard|drop ID]  show, apply or discard queued changes, or drop one
   review suggest [--send] ask your model to suggest kinds for unclassified records;
                         shows what would be sent; --send queues its suggestions
   settings              show or change facts taxfold cannot read from files
@@ -532,6 +532,15 @@ func cmdReview(out io.Writer, a *app.App, c common, pos []string) error {
 		}
 		fmt.Fprintf(out, "Applied %d change(s).\n", n)
 		return nil
+	case "drop":
+		if len(pos) != 2 {
+			return fmt.Errorf("usage: taxfold review drop RECORD-ID")
+		}
+		if err := a.Unqueue(pos[1]); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Dropped the queued change for %s.\n", pos[1])
+		return nil
 	case "discard":
 		if err := a.S.DiscardQueue(); err != nil {
 			return err
@@ -557,7 +566,7 @@ func cmdReview(out io.Writer, a *app.App, c common, pos []string) error {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", e.RecordID, e.From, e.To, by)
 		}
 		tw.Flush()
-		fmt.Fprintln(out, "\nRun `taxfold review apply` to commit or `taxfold review discard` to drop.")
+		fmt.Fprintln(out, "\nRun `taxfold review apply` to commit, `taxfold review drop ID` to drop one, or `taxfold review discard` to drop all.")
 		return nil
 	}
 	return fmt.Errorf("unknown review action %q", action)
