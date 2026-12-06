@@ -109,6 +109,43 @@ Open items first, then what is done (for the record).
 8. **Form 11 scope**: rental income, self-employment, preliminary tax, the 3%
    USC surcharge on non-PAYE income over €100,000, medical-card USC, Class S PRSI.
 
+Agreed 2026-12-06 (user: "do 2, 3 and 4"), in build order. Each one gets an
+`internal/app` function, a CLI command, a web route and, where it reads
+well, a TUI view (AGENTS.md #10).
+
+9. **Evidence pack**: one zip per year with the report, every figure's
+   explanation, the source files by SHA-256, applied history and entered
+   values; for an accountant or a Revenue query.
+10. **Encrypted backup and restore** of a profile (database snapshot plus
+    blobs), passphrase-protected, nothing sent anywhere.
+11. **Year-end document checklist**: for each institution imported, which
+    annual documents to download and whether the year is covered.
+12. **What if I sell**: holding, quantity, price and date give the lots
+    matched (first in, first out and the 4-week rule), the gain, the CGT
+    after exemption and losses, and when it is due.
+13. **Using the annual exemption**: how much gain can still be realised tax
+    free before 31 December, per holding at a price you enter, with the
+    4-week buy-back rule and the spouse rule spelled out.
+14. **Couples**: a profile each and a joint view; the exemption is per
+    person, losses can be set against a spouse's gains when jointly assessed.
+15. **Excess foreign withholding**: tax withheld above the treaty rate (not
+    creditable), per institution, with the W-8BEN fix.
+16. **Filing sheet**: each figure against the form section where it is
+    entered (Form 12, Form 11, CG1), in entry order.
+17. **PAYE credits and reliefs**: medical expenses, rent tax credit, remote
+    working relief, tuition fees, flat-rate expenses, pension and AVC limits,
+    as entered values with receipts as evidence; the 4-year claim window.
+18. **RSU and ESPP**: shares acquired through an employer, with cost at the
+    market value taxed through payroll; sell-to-cover; the ESPP discount.
+19. **More brokers and exchanges** (unverified until a real export is seen):
+    Trading 212, Interactive Brokers, Trade Republic, eToro, Coinbase,
+    Kraken; coins moved between your own exchanges matched.
+
+Also open, from the same review (group 1): the deemed-disposal credit (enter
+the value on the 8-year date, compute the exit tax and credit it on the
+eventual sale), a flag for gains on foreign currency, and suggestions learned
+from your own corrections.
+
 Done:
 
 - 4-week rule (s581) for shares: identification, loss restriction, and release
