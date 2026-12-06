@@ -10,6 +10,7 @@
     List,
     ListChecks,
     PenLine,
+    Receipt,
     Search,
     Settings as SettingsIcon,
     Tag,
@@ -20,6 +21,7 @@
   import Checklist from "./views/Checklist.svelte";
   import Checks from "./views/Checks.svelte";
   import Sheet from "./views/Sheet.svelte";
+  import Reliefs from "./views/Reliefs.svelte";
   import Deadlines from "./views/Deadlines.svelte";
   import Formats from "./views/Formats.svelte";
   import Import from "./views/Import.svelte";
@@ -58,6 +60,7 @@
   const pages: PageDef[] = $derived([
     { id: "checklist", label: "Checklist", path: "/", icon: ListChecks },
     { id: "sheet", label: "Filing sheet", path: "/sheet", icon: ClipboardList },
+    { id: "reliefs", label: "Credits and reliefs", path: "/reliefs", icon: Receipt },
     { id: "records", label: "Records", path: "/records", icon: List },
     { id: "review", label: meta?.queued ? `Review (${meta.queued})` : "Review", path: "/review", icon: PenLine },
     { id: "deadlines", label: "Deadlines", path: "/deadlines", icon: Calendar },
@@ -74,7 +77,7 @@
     return { id: p.id, label: p.label, href: p.path + q, icon: p.icon, viewRuns: [] };
   };
   const groups: SidebarGroup[] = $derived([
-    { label: year ? `Tax year ${year}` : "Tax year", sections: ["checklist", "sheet", "records", "review", "deadlines", "plan", "summary", "checks"].map(section) },
+    { label: year ? `Tax year ${year}` : "Tax year", sections: ["checklist", "sheet", "reliefs", "records", "review", "deadlines", "plan", "summary", "checks"].map(section) },
     { label: "Data", sections: ["import", "settings", "values", "formats"].map(section) },
   ]);
   const current = $derived(pages.find((p) => p.path === route.path) ?? pages[0]!);
@@ -101,7 +104,7 @@
   <div class="column">
     <TopBar>
       {#snippet left()}
-        <strong class="title">{current.label + (year && ["checklist", "sheet", "records", "plan", "checks"].includes(current.id) ? ` ${year}` : "")}</strong>
+        <strong class="title">{current.label + (year && ["checklist", "sheet", "reliefs", "records", "plan", "checks"].includes(current.id) ? ` ${year}` : "")}</strong>
       {/snippet}
       {#snippet right()}
         {#if yearOptions.length > 1}
@@ -120,6 +123,8 @@
       {:else if meta}
         {#if route.path === "/sheet"}
           <Sheet {year} />
+        {:else if route.path === "/reliefs"}
+          <Reliefs {year} />
         {:else if route.path === "/plan"}
           <Plan {year} />
         {:else if route.path === "/summary"}

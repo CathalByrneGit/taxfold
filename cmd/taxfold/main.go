@@ -85,6 +85,12 @@ Commands:
   explain FIGURE-ID     show the records and rules behind a figure
   sheet [--year Y]      where each figure goes on Form 12 / Form 11 / CG1, in
                         the order the form asks for it
+  reliefs [--year Y]    PAYE credits and reliefs you entered: health, rent, remote
+                        working, tuition, flat-rate expenses, pension; the panel
+                        or line for each and the tax they save
+  reliefs add KIND --year Y --amount EUR [--receipt FILE]...
+                        enter a claim (KIND: health, rent, remote, tuition,
+                        flat_rate, pension; "reliefs add" alone lists the flags)
   summary               year by year: interest, dividends, fees and realised gains,
                         per institution
   plan                  what you can still do this year: tax-free room for gains,
@@ -204,8 +210,24 @@ func run(args []string, out io.Writer) error {
 	var vf valueFlags
 	var rewards string
 	var sale app.SaleForm
+	var rf app.ReliefForm
+	var receipts multiFlag
 	payeIncome := "unset"
 	switch cmd {
+	case "reliefs":
+		fs.StringVar(&rf.Amount, "amount", "", "euro paid in the year (health, rent, tuition, pension) or the flat-rate expense")
+		fs.StringVar(&rf.Description, "description", "", "what it was for, e.g. \"GP visits\" or \"MSc fees 2026/27\"")
+		fs.StringVar(&rf.Refund, "refund", "", "health: euro paid back by insurance or the HSE")
+		fs.BoolVar(&rf.Dental, "dental", false, "health: non-routine dental treatment (Med 2)")
+		fs.BoolVar(&rf.Joint, "joint", false, "rent: you are jointly assessed with a spouse or civil partner")
+		fs.StringVar(&rf.HeatElec, "heat", "", "remote: the year's heat and electricity bills in euro")
+		fs.StringVar(&rf.Broadband, "broadband", "", "remote: the year's broadband bills in euro")
+		fs.IntVar(&rf.Days, "days", 0, "remote: days worked from home")
+		fs.StringVar(&rf.Allowance, "allowance", "", "remote: euro your employer paid you tax-free for working from home")
+		fs.BoolVar(&rf.PartTime, "part-time", false, "tuition: a part-time course")
+		fs.IntVar(&rf.Age, "age", 0, "pension: your age on 31 December")
+		fs.StringVar(&rf.Earnings, "earnings", "", "pension: net relevant earnings in euro")
+		fs.Var(&receipts, "receipt", "a receipt to keep with the claim (repeat for more)")
 	case "value":
 		fs.StringVar(&vf.from, "from", "", "price: first date; reorg: the old shares")
 		fs.StringVar(&vf.to, "to", "", "price: last date (default: --from); reorg: the new shares")
@@ -374,6 +396,8 @@ func run(args []string, out io.Writer) error {
 		return cmdDocuments(out, a, c)
 	case "sheet":
 		return cmdSheet(out, a, c)
+	case "reliefs":
+		return cmdReliefs(out, a, c, pos, rf, receipts)
 	case "whatif":
 		if len(pos) != 1 {
 			return errors.New("usage: taxfold whatif ASSET --price P [--qty N] [--total T] [--date YYYY-MM-DD]")
@@ -721,6 +745,66 @@ func cmdSheet(out io.Writer, a *app.App, c common) error {
 		fmt.Fprintf(out, "- %s\n", n)
 	}
 	fmt.Fprintf(out, "\n[?] taxfold cannot tell which line: choose from the options.  `taxfold explain FIGURE-ID` shows the rows behind an amount.\n\n%s\n", sh.Notice)
+	return nil
+}
+
+// multiFlag is a flag that may be given more than once.
+type multiFlag []string
+
+func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
+func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
+
+// cmdReliefs lists a year's credits and reliefs, or adds a claim.
+func cmdReliefs(out io.Writer, a *app.App, c common, pos []string, f app.ReliefForm, receipts []string) error {
+	switch {
+	case len(pos) == 0:
+	case pos[0] == "add" && len(pos) == 2:
+		f.Year, f.Kind = c.year, pos[1]
+		files := map[string][]byte{}
+		for _, p := range receipts {
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				return fmt.Errorf("receipt: %w", err)
+			}
+			files[filepath.Base(p)] = raw
+		}
+		v, err := a.AddRelief(f, files)
+		if err != nil {
+			return err
+		}
+		if c.json {
+			return writeJSON(out, v)
+		}
+		fmt.Fprintf(out, "Added %s: %s\n(`taxfold value remove %s` takes it out; it stays listed.)\n\n", v.ID, v.Summary, v.ID)
+	default:
+		return fmt.Errorf("usage: taxfold reliefs [--year Y] | taxfold reliefs add KIND --year Y [--amount EUR] [--receipt FILE]...\n  KIND is one of: %s", strings.Join(app.ReliefKinds(), ", "))
+	}
+	rv, err := a.Reliefs(c.year)
+	if err != nil {
+		return err
+	}
+	if c.json && len(pos) == 0 {
+		return writeJSON(out, rv)
+	}
+	fmt.Fprintf(out, "Credits and reliefs for %d (claim by %s)\n", rv.Year, rv.ClaimBy)
+	if rv.Expired {
+		fmt.Fprintln(out, "The four-year time limit for this year has passed.")
+	}
+	for _, l := range rv.Lines {
+		fmt.Fprintf(out, "\n%s\n  claimed %s, allowed %s, saves about %s\n  Form 12: %s.  Form 11: line %s\n", l.Label, l.Claimed, l.Allowed, l.Saving, l.Form12, l.Form11)
+		for _, d := range l.Detail {
+			fmt.Fprintf(out, "  - %s\n", d)
+		}
+	}
+	if len(rv.Lines) == 0 {
+		fmt.Fprintf(out, "\nNo claims entered for %d. Add one with `taxfold reliefs add KIND --year %d --amount EUR`.\n", rv.Year, rv.Year)
+	} else {
+		fmt.Fprintf(out, "\nEstimated tax saved: %s\n", rv.Total)
+	}
+	for _, fl := range rv.Flags {
+		fmt.Fprintf(out, "[!] %s\n", fl.Message)
+	}
+	fmt.Fprintf(out, "\n%s\n", rv.Notice)
 	return nil
 }
 

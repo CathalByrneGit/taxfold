@@ -515,3 +515,36 @@ func TestAPISheet(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIReliefs(t *testing.T) {
+	s, h := setup(t)
+	claim := `{"year":2026,"kind":"health","description":"GP visits","amount":"1500","refund":"200"}`
+	var v struct {
+		ID     string `json:"id"`
+		Relief struct {
+			Receipts []struct{ Name, SHA256 string }
+		} `json:"relief"`
+	}
+	decode(t, do(h, multipartPost(t, s, "/api/reliefs", map[string]string{"claim": claim},
+		map[string][]byte{"receipts:gp.txt": []byte("synthetic receipt")})), &v)
+	if v.ID == "" || len(v.Relief.Receipts) != 1 || v.Relief.Receipts[0].Name != "gp.txt" {
+		t.Fatalf("add: %+v", v)
+	}
+	w := do(h, multipartPost(t, s, "/api/reliefs", map[string]string{"claim": `{"year":2026,"kind":"gym","amount":"10"}`}, nil))
+	if w.Code == http.StatusOK || !strings.Contains(w.Body.String(), "error") {
+		t.Fatalf("bad kind: %d %s", w.Code, w.Body)
+	}
+	var rv struct {
+		Total  struct{ Minor int64 } `json:"total"`
+		Lines  []struct{ Form12 string }
+		Claims []json.RawMessage `json:"claims"`
+		Flags  []json.RawMessage `json:"flags"`
+	}
+	if code := getAPI(t, s, h, "/api/reliefs?year=2026", &rv); code != http.StatusOK || len(rv.Claims) != 1 || len(rv.Lines) != 1 || rv.Flags == nil {
+		t.Fatalf("reliefs: %d %+v", code, rv)
+	}
+	// Marginal rate unknown does not matter for health: 20% of €1,300.
+	if rv.Total.Minor != 26000 || rv.Lines[0].Form12 != "Panel 78" {
+		t.Fatalf("reliefs: %+v", rv)
+	}
+}
