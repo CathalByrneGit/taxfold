@@ -87,12 +87,15 @@ Commands:
                         per institution
   plan                  what you can still do this year: tax-free room for gains,
                         when tax on a sale is due, the 4-week rule, your holdings
+  whatif ASSET --price P [--qty N] [--date D]
+                        the tax on a sale you are considering (price per unit
+                        after fees, or --total); nothing is stored
   check                 look for missing statements and one-sided transfers
   deadlines [--ics]     every filing, payment and deemed-disposal date;
                         --ics writes a calendar file to stdout
   serve                 start the local web app
   documents [--year Y]  the statements and certificates to download and keep,
-                        per institution, and whether your files cover the year
+                        per account, and whether your files cover the year
   evidence [--year Y] [--out F.zip]
                         a zip of the year's report, the rows and rules behind
                         every figure and your imported files, for an accountant
@@ -198,6 +201,7 @@ func run(args []string, out io.Writer) error {
 	var mf modelFlags
 	var vf valueFlags
 	var rewards string
+	var sale app.SaleForm
 	payeIncome := "unset"
 	switch cmd {
 	case "value":
@@ -222,6 +226,11 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&vf.prsi, "prsi", "", "rates: PRSI on unearned income for the year, in percent, e.g. 4.35")
 		fs.StringVar(&vf.source, "source", "", "rates: the Revenue or gov.ie page the rates came from")
 		fs.StringVar(&vf.pays, "pays", "", "savings: when interest is paid: maturity (default), annually, quarterly or monthly")
+	case "whatif":
+		fs.StringVar(&sale.Qty, "qty", "", "units to sell (default: the whole holding)")
+		fs.StringVar(&sale.Price, "price", "", "price per unit in euro, after fees")
+		fs.StringVar(&sale.Total, "total", "", "or: the whole proceeds in euro, after fees")
+		fs.StringVar(&sale.Date, "date", "", "the day of the sale (default today)")
 	case "import":
 		fs.StringVar(&profile, "profile", "", "force a profile instead of detecting it")
 	case "deadlines":
@@ -361,6 +370,12 @@ func run(args []string, out io.Writer) error {
 		return cmdEvidence(out, a, c, outFile)
 	case "documents":
 		return cmdDocuments(out, a, c)
+	case "whatif":
+		if len(pos) != 1 {
+			return errors.New("usage: taxfold whatif ASSET --price P [--qty N] [--total T] [--date YYYY-MM-DD]")
+		}
+		sale.Asset = pos[0]
+		return cmdWhatIf(out, a, c, sale)
 	case "backup":
 		return cmdBackup(out, a, c, outFile, passFile)
 	case "tui":
@@ -656,6 +671,40 @@ func cmdRestore(out io.Writer, c common, pos []string, passFile string) error {
 		return writeJSON(out, info)
 	}
 	fmt.Fprintf(out, "Restored into %s: %d files, %d records, %d trades, %d values (backup made %s by taxfold %s).\n", c.dir, info.Files, info.Records, info.Trades, info.Values, info.Created, info.Version)
+	return nil
+}
+
+// cmdWhatIf shows the tax on a sale the person is considering.
+func cmdWhatIf(out io.Writer, a *app.App, c common, f app.SaleForm) error {
+	w, err := a.WhatIf(f)
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, w)
+	}
+	regime := "CGT"
+	if w.Regime == "exit_tax" {
+		regime = "exit tax"
+	}
+	fmt.Fprintf(out, "What if you sell %s %s on %s (nothing is stored)\n\n", report.Qty(w.Qty), w.Asset, w.Date)
+	fmt.Fprintf(out, "  Proceeds   %s\n  Cost       %s\n  Gain       %s\n", w.Proceeds, w.Cost, w.Gain)
+	if w.RestrictedLoss.Minor != 0 {
+		fmt.Fprintf(out, "  Restricted %s (4-week rule)\n", w.RestrictedLoss)
+	}
+	fmt.Fprintf(out, "\nMatched with (in order):\n")
+	for _, l := range w.Lots {
+		fmt.Fprintf(out, "  %s units bought %s, costing %s\n", report.Qty(l.Qty), l.Date, l.Cost)
+	}
+	fmt.Fprintf(out, "\n%d %s: %s now, %s with this sale: %s more", w.Year, regime, w.TaxBefore, w.TaxAfter, w.Extra)
+	if w.Due != "" {
+		fmt.Fprintf(out, ", due %s", w.Due)
+	}
+	fmt.Fprintln(out)
+	for _, n := range w.Notes {
+		fmt.Fprintf(out, "  - %s\n", n)
+	}
+	fmt.Fprintf(out, "\n%s\n", w.Notice)
 	return nil
 }
 

@@ -34,7 +34,11 @@ by when. It runs on your own computer. Ireland is the first country supported.
    shows how much more gain is tax-free this year, when tax on a sale would be
    due, where the 4-week rule bites, and for each holding the break-even price
    and the price up to which selling it all stays tax-free (with a value and
-   the gain if sold when you enter a price). `taxfold summary` (Year by year)
+   the gain if sold when you enter a price). `taxfold whatif BTC --qty 0.5
+   --price 60000` (or *What if I sell* on the Plan page) tries a sale before
+   you make it: the purchases it is matched with, the gain, how much more
+   CGT or exit tax it adds and when that is due. Nothing is stored.
+   `taxfold summary` (Year by year)
    sets every year side by side: interest, dividends, fees and realised gains,
    per institution.
 

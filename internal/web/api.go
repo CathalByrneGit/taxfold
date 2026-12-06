@@ -89,6 +89,7 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/backup", s.apiBackup)
 	mux.HandleFunc("GET /api/checks", s.apiChecks)
 	mux.HandleFunc("GET /api/documents", s.apiDocuments)
+	mux.HandleFunc("POST /api/whatif", s.apiWhatIf)
 	mux.HandleFunc("GET /api/import", s.apiImportInfo)
 	mux.HandleFunc("POST /api/import", s.apiImport)
 	mux.HandleFunc("POST /api/import/scan", s.apiScan)
@@ -149,6 +150,18 @@ func (s *Server) apiReviewDrop(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.a.Unqueue(in.ID)
 	writeAPI(w, map[string]bool{"dropped": err == nil}, err)
+}
+
+// apiWhatIf works out the tax on a sale the person is considering. It
+// changes nothing; it is a POST because it takes a form.
+func (s *Server) apiWhatIf(w http.ResponseWriter, r *http.Request) {
+	var in app.SaleForm
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	res, err := s.a.WhatIf(in)
+	writeAPI(w, res, err)
 }
 
 // apiReviewSuggest shows what would be sent to the model (send false), or

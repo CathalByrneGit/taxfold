@@ -359,6 +359,29 @@ export interface DocumentsResult {
   notice: string;
 }
 
+export interface WhatIfResult {
+  year: number;
+  date: string;
+  asset: string;
+  class: string;
+  regime: "cgt" | "exit_tax";
+  qty: number;
+  held: number;
+  proceeds: Amount;
+  cost: Amount;
+  gain: Amount;
+  lots: { trade_id: string; date: string; qty: number; cost: Amount }[];
+  restricted_loss: Amount;
+  tax_before: Amount;
+  tax_after: Amount;
+  extra: Amount;
+  due: string;
+  due_source: string;
+  notes: string[];
+  rules: string[];
+  notice: string;
+}
+
 export interface ProfileInfo {
   name: string;
   institution: string;
