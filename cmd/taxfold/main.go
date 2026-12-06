@@ -21,11 +21,19 @@ import (
 	"github.com/CathalByrneGit/taxfold/internal/mcp"
 	"github.com/CathalByrneGit/taxfold/internal/model"
 	"github.com/CathalByrneGit/taxfold/internal/report"
+	"github.com/CathalByrneGit/taxfold/internal/tui"
 	"github.com/CathalByrneGit/taxfold/internal/web"
+	"go.kenn.io/kit/provenance"
 )
 
-// version is set at release time: -ldflags "-X main.version=v0.1.0".
-var version = "0.1.0-dev"
+// Release builds stamp these with -ldflags -X (make dist); `version --json`
+// prints them as kit's provenance record, which the release workflow checks.
+var (
+	version      = "0.1.0-dev"
+	commit       = ""       // full commit hash
+	sourceTime   = ""       // commit time, RFC 3339
+	distribution = "source" // "github-release" for release downloads
+)
 
 const usage = `taxfold - organise your tax records (Ireland first)
 
@@ -81,6 +89,8 @@ Commands:
   deadlines [--ics]     every filing, payment and deemed-disposal date;
                         --ics writes a calendar file to stdout
   serve                 start the local web app
+  tui [--year Y]        keyboard interface in the terminal: review and queue
+                        kinds fast, read the checklist, plan and checks
   mcp                   serve AI agents over MCP (stdio); they can read and
                         queue changes, never apply them
   version               print version
@@ -94,6 +104,15 @@ func main() {
 		fmt.Fprintln(os.Stderr, "taxfold:", err)
 		os.Exit(1)
 	}
+}
+
+// versionInfo is the provenance record of this binary.
+func versionInfo() provenance.Info {
+	info := provenance.Info{SchemaVersion: provenance.SchemaVersion, Version: version, Commit: commit, Distribution: distribution}
+	if t, err := time.Parse(time.RFC3339, sourceTime); err == nil {
+		info.SourceTime = t
+	}
+	return info
 }
 
 func defaultDir() string {
@@ -152,7 +171,7 @@ func run(args []string, out io.Writer) error {
 		return nil
 	case "version":
 		if len(rest) > 0 && rest[0] == "--json" {
-			return json.NewEncoder(out).Encode(map[string]string{"version": version})
+			return json.NewEncoder(out).Encode(versionInfo())
 		}
 		fmt.Fprintln(out, "taxfold", version)
 		return nil
@@ -315,6 +334,11 @@ func run(args []string, out io.Writer) error {
 		return cmdCheck(out, a, c)
 	case "serve":
 		return web.Serve(a, addr, out)
+	case "tui":
+		if c.json {
+			return fmt.Errorf("tui is interactive; every other command takes --json")
+		}
+		return tui.Run(a, c.year)
 	case "mcp":
 		if len(pos) != 0 {
 			return errors.New("usage: taxfold mcp [--dir DIR]")

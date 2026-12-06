@@ -106,8 +106,6 @@ Open items first, then what is done (for the record).
    tag `v0.1.0`; check the CI's macOS and Windows test runs before that, and
    try the Windows binary once on a real PC (data directory, `serve`, file
    paths). Then drop "No version has been tagged yet" from the README.
-   Later: a TUI (Bubble Tea, as pintail) for keyboard review, once the
-   modules are approved.
 8. **Form 11 scope**: rental income, self-employment, preliminary tax, the 3%
    USC surcharge on non-PAYE income over €100,000, medical-card USC, Class S PRSI.
 
@@ -134,6 +132,12 @@ Done:
 - AI: A1 to A5 (see below).
 - Web app: every page in Svelte + kit-ui over the JSON API; html/template
   pages removed.
+- TUI (2026-12-06): `taxfold tui` on Bubble Tea v2 and kenn-io's kit
+  (tui/*), with Go 1.27.4; Checklist with figure explanations, Records with
+  one-key kind queueing, Review (drop one, apply or discard after y), Plan,
+  Year by year, Checks. `review drop ID` and the Review page's Drop button
+  came with it. `version --json` prints kit's provenance record, which the
+  release workflow checks against the built binary.
 - Distribution (2026-12-03): CI (`make check` on Linux, Go tests on macOS
   and Windows) and a release workflow: a `v*` tag builds Linux, macOS and
   Windows binaries (`make dist`) with SHA256SUMS on a GitHub release.

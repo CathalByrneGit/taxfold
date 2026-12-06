@@ -27,7 +27,7 @@ add a rule here in the same change that fixes it.
   floor kenn-io's kit sets; the user approved the move). An older installed
   Go downloads 1.27.4 itself (`GOTOOLCHAIN=auto`, through the module proxy).
   Check unfamiliar syntax against that toolchain before calling it an error.
-- Pure Go, standard library plus **three approved modules** (the user asked on
+- Pure Go, standard library plus **five approved modules** (the user asked on
   2026-12-02 to use existing modules where they clearly beat hand-written code,
   without redoing finished work):
   - `modernc.org/sqlite` (approved 2026-12-01; v1.64.0 since the Go 1.27 move).
@@ -38,6 +38,14 @@ add a rule here in the same change that fixes it.
     `internal/ingest/table.go`. It brings `golang.org/x/text` (used for
     Windows-1252 CSVs), `x/crypto`, `x/net`, `richardlehane/mscfb` and
     `msoleps` (Apache-2.0), `tiendc/go-deepcopy` (MIT), `xuri/efp`, `xuri/nfp`.
+  - `go.kenn.io/kit` (Kenn Software, Apache-2.0; v0.64.0; approved 2026-12-06
+    with the Go 1.27 move). Import only `tui/*` (in `internal/tui`) and
+    `provenance` (`version --json`). Never import `telemetry` or
+    `selfupdate` (#8), nor its storage, embedding or agent packages without
+    asking: taxfold has its own.
+  - Charm's `charm.land/bubbletea/v2` and `charm.land/lipgloss/v2` (MIT;
+    approved 2026-12-06) for `taxfold tui`, the versions kit's `tui/*` use.
+    Bubbles is not used: the TUI's tables are a few lines over kit.
   `CGO_ENABLED=0` must always
   build. Adding any other module needs the user's approval and a note here.
 - The web app's frontend (approved by the user 2026-12-02, Kishtin's stack):
@@ -71,8 +79,10 @@ add a rule here in the same change that fixes it.
   every golden diff by hand before committing it.
 - CI and releases: `.github/workflows/ci.yml` runs `make check` on Linux and
   `go test` on macOS and Windows; `release.yml` runs on a `v*` tag, builds
-  every platform with `make dist` (version from the tag via
-  `-X main.version`) and publishes a GitHub release. Only the user tags
+  every platform with `make dist` (version, commit, source time and
+  distribution stamped with `-X`), checks the Linux binary's
+  `version --json` with kit's `provenance.Check` (`TestReleaseBinary`,
+  skipped elsewhere) and publishes a GitHub release. Only the user tags
   releases; agents never push tags. Workflows use only `actions/*` and
   `oven-sh/setup-bun`; another action needs the user's approval. The binary
   never checks for updates (#8).
@@ -106,6 +116,7 @@ internal/checks/      Completeness checks (coverage, month gaps, one-sided trans
 internal/juris/ie/    Ireland: rules by tax year, CGT, DIRT, dividends, checklist.
 internal/report/      Markdown and JSON rendering of a computed result.
 internal/web/         Local web app: the JSON API (api.go) and serving the embedded Svelte app.
+internal/tui/         `taxfold tui`: Bubble Tea + kit/tui keyboard interface over internal/app.
 internal/mcp/         `taxfold mcp`: MCP server (JSON-RPC over stdio) for AI agents.
 internal/llm/         Opt-in model client (Ollama, OpenAI-compatible); enforces #8 before any request.
 internal/assist/      Builds the redacted prompt for a model; no calls, no tax logic.
@@ -189,6 +200,13 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
       what they do ("Queue change", "Apply all").
     - PRs that change a page include a screenshot of the real page with
       synthetic data (headless Chrome is fine).
+    - The TUI (`internal/tui`) is a fourth surface over the same functions,
+      for keyboard review (moneyflow style): one key queues a kind, `x`
+      drops one, `A` applies only after `y`. It reads and queues; settings,
+      values, imports and model calls stay in the CLI and web app. Text from
+      statements goes through `termtext.SanitizeLine` before it is printed
+      (statements are untrusted). Tests render every view at a split and a
+      stacked size and check no line is wider than the terminal.
     - MCP (`internal/mcp`) is a third surface over the same `internal/app`
       functions. Agents may read anything and may only import files and
       queue kind changes. Never add an MCP tool that applies or discards the
@@ -247,6 +265,7 @@ to every later storage change:
 | MCP (declined) | `github.com/modelcontextprotocol/go-sdk` | MIT | `internal/mcp`, already built and tested: not worth redoing |
 | PDF text (added) | `github.com/ledongthuc/pdf` | BSD-3 | nothing (text PDFs were refused) |
 | Web UI (added) | Svelte + kit-ui (as docbank/Kishtin) | MIT / Apache-2.0 | html/template pages (removed 2026-12-02) |
+| TUI (added) | `go.kenn.io/kit` (tui/*, provenance) + Bubble Tea v2 + Lip Gloss v2 | Apache-2.0 / MIT | nothing (new surface) |
 
 ## Ireland: first jurisdiction
 
