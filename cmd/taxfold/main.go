@@ -91,6 +91,8 @@ Commands:
   deadlines [--ics]     every filing, payment and deemed-disposal date;
                         --ics writes a calendar file to stdout
   serve                 start the local web app
+  documents [--year Y]  the statements and certificates to download and keep,
+                        per institution, and whether your files cover the year
   evidence [--year Y] [--out F.zip]
                         a zip of the year's report, the rows and rules behind
                         every figure and your imported files, for an accountant
@@ -357,6 +359,8 @@ func run(args []string, out io.Writer) error {
 		return web.Serve(a, addr, out)
 	case "evidence":
 		return cmdEvidence(out, a, c, outFile)
+	case "documents":
+		return cmdDocuments(out, a, c)
 	case "backup":
 		return cmdBackup(out, a, c, outFile, passFile)
 	case "tui":
@@ -652,6 +656,32 @@ func cmdRestore(out io.Writer, c common, pos []string, passFile string) error {
 		return writeJSON(out, info)
 	}
 	fmt.Fprintf(out, "Restored into %s: %d files, %d records, %d trades, %d values (backup made %s by taxfold %s).\n", c.dir, info.Files, info.Records, info.Trades, info.Values, info.Created, info.Version)
+	return nil
+}
+
+// cmdDocuments lists the year-end documents to download and keep.
+func cmdDocuments(out io.Writer, a *app.App, c common) error {
+	d := a.Documents(c.year)
+	if c.json {
+		return writeJSON(out, d)
+	}
+	fmt.Fprintf(out, "Documents to keep for %d (as of %s)\n", d.Year, d.AsOf)
+	if len(d.Items) == 0 {
+		fmt.Fprintln(out, "\nNothing imported yet.")
+	}
+	last := ""
+	for _, it := range d.Items {
+		if it.Institution != last {
+			fmt.Fprintf(out, "\n%s\n", it.Institution)
+			last = it.Institution
+		}
+		mark := map[string]string{"covered": "[x]", "gaps": "[!]", "unchecked": "[?]", "get": "[ ]"}[it.Status]
+		fmt.Fprintf(out, "  %s %s\n      %s\n", mark, it.Document, it.Why)
+		if it.Detail != "" {
+			fmt.Fprintf(out, "      %s\n", it.Detail)
+		}
+	}
+	fmt.Fprintf(out, "\n[x] your files cover the year  [!] they start late or stop early  [?] too few records to tell  [ ] download and keep it\n\n%s\n", d.Notice)
 	return nil
 }
 

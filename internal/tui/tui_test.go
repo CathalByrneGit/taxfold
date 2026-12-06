@@ -79,7 +79,7 @@ func TestEveryViewRenders(t *testing.T) {
 		vReview:    {"Nothing queued"},
 		vPlan:      {"Tax-free room for further gains in 2026", "Holdings as of"},
 		vSummary:   {"YEAR BY YEAR", "2026", "Interest"},
-		vChecks:    {"CHECKS · 2026", "Accounts"},
+		vChecks:    {"CHECKS · 2026", "Accounts", "Documents to keep"},
 	}
 	small := map[view][]string{vChecklist: {"What you need to do"}, vRecords: {"RECORDS · 2026", "Queue a kind"}, vReview: {"Nothing queued"},
 		vPlan: {"PLAN · 2026"}, vSummary: {"YEAR BY YEAR"}, vChecks: {"CHECKS · 2026"}}

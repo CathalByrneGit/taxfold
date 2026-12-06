@@ -94,6 +94,16 @@ the checks, any model calls, and a `SHA256SUMS` file. Give it to an accountant
 or keep it for a Revenue query; taxfold sends it nowhere, and the same data
 always gives the same zip.
 
+## Documents to keep
+
+`taxfold documents --year 2026` (or *Documents to keep* on the Checks page)
+lists, for each account you imported, what to download at the end of the year
+and keep in case Revenue asks: full-year statements, the interest and DIRT
+statement from an Irish bank, a broker's annual report and the full history
+of trades behind any sale. For statements it says whether your imported files
+already cover the year, start late or stop early, or have too few records to
+tell.
+
 ## Backup
 
 `taxfold backup` writes an encrypted copy of the whole profile (imported files,
