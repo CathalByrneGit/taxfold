@@ -199,6 +199,33 @@ func Run(t *testing.T, open Opener) {
 		}
 	})
 
+	t.Run("UnqueueOne", func(t *testing.T) {
+		s, dir := fresh(t)
+		if _, err := s.Import("aib.csv", Fixture(t, "aib_2026.csv"), ""); err != nil {
+			t.Fatal(err)
+		}
+		recs := s.Records()
+		for _, r := range recs[:3] {
+			if err := s.QueueEdit(r.ID, model.KindOtherIncome); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.UnqueueEdit(recs[1].ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.UnqueueEdit(recs[1].ID); err == nil {
+			t.Error("dropping a change that is not queued must fail")
+		}
+		s = reopen(t, s, dir)
+		q := s.Queue()
+		if len(q) != 2 || q[0].RecordID != recs[0].ID || q[1].RecordID != recs[2].ID {
+			t.Fatalf("queue after drop = %+v", q)
+		}
+		if r, _ := s.Record(recs[1].ID); r.Kind != recs[1].Kind || r.Version != recs[1].Version {
+			t.Fatalf("dropped record changed: %+v", r)
+		}
+	})
+
 	t.Run("QueueAppliesAndRulesRespectUser", func(t *testing.T) {
 		s, dir := fresh(t)
 		if _, err := s.Import("aib.csv", Fixture(t, "aib_2026.csv"), ""); err != nil {

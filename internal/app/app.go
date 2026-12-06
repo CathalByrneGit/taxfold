@@ -94,6 +94,9 @@ func (a *App) QueueKind(id, kind string) error {
 	return a.S.QueueEdit(id, k)
 }
 
+// Unqueue drops the queued change for one record; nothing else changes.
+func (a *App) Unqueue(id string) error { return a.S.UnqueueEdit(id) }
+
 // Report computes a tax year.
 func (a *App) Report(year int) (*ie.Result, error) {
 	trades, flags, rule, err := a.toEUR(a.S.Trades())

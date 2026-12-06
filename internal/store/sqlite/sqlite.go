@@ -528,6 +528,24 @@ func (s *Store) DiscardQueue() error {
 	})
 }
 
+// UnqueueEdit drops the pending edit for one record.
+func (s *Store) UnqueueEdit(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.write(func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "DELETE FROM queue WHERE record_id = ?", id)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return fmt.Errorf("no queued change for record %q", id)
+		}
+		return nil
+	})
+}
+
 // History lists applied edits, oldest first.
 func (s *Store) History() []store.Edit {
 	s.mu.Lock()

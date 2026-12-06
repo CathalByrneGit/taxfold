@@ -81,6 +81,7 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/review", s.apiReview)
 	mux.HandleFunc("POST /api/review/apply", s.apiReviewApply)
 	mux.HandleFunc("POST /api/review/discard", s.apiReviewDiscard)
+	mux.HandleFunc("POST /api/review/drop", s.apiReviewDrop)
 	mux.HandleFunc("POST /api/review/suggest", s.apiReviewSuggest)
 	mux.HandleFunc("GET /api/deadlines", s.apiDeadlines)
 	mux.HandleFunc("GET /api/deadlines.ics", s.deadlinesICS)
@@ -132,6 +133,19 @@ func (s *Server) apiReviewApply(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiReviewDiscard(w http.ResponseWriter, r *http.Request) {
 	err := s.a.S.DiscardQueue()
 	writeAPI(w, map[string]bool{"discarded": err == nil}, err)
+}
+
+// apiReviewDrop drops the queued change for one record.
+func (s *Server) apiReviewDrop(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID string `json:"id"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	err := s.a.Unqueue(in.ID)
+	writeAPI(w, map[string]bool{"dropped": err == nil}, err)
 }
 
 // apiReviewSuggest shows what would be sent to the model (send false), or

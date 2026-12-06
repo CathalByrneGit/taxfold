@@ -47,6 +47,9 @@ type Store interface {
 	ApplyQueue() (int, error)
 	// DiscardQueue drops all pending edits.
 	DiscardQueue() error
+	// UnqueueEdit drops the pending edit for one record (an error if none is
+	// queued). The record keeps its current kind.
+	UnqueueEdit(id string) error
 	// History lists applied edits, oldest first.
 	History() []Edit
 	// Settings returns a copy of the profile settings.

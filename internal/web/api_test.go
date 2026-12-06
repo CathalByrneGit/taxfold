@@ -89,6 +89,19 @@ func TestAPIRecordsAndReview(t *testing.T) {
 	if len(review.Rows) != 1 || review.Rows[0].Edit.To != "dividend_irish" {
 		t.Fatalf("review = %+v", review)
 	}
+	// Dropping one queued change leaves the record as it was.
+	if w := postJSON(t, s, h, "/api/review/drop", map[string]string{"id": id}); w.Code != http.StatusOK {
+		t.Fatalf("drop: %d %s", w.Code, w.Body.String())
+	}
+	if w := postJSON(t, s, h, "/api/review/drop", map[string]string{"id": id}); w.Code != http.StatusBadRequest {
+		t.Fatalf("drop twice: %d, want 400", w.Code)
+	}
+	if q := s.a.S.Queue(); len(q) != 0 {
+		t.Fatalf("queue after drop = %+v", q)
+	}
+	if w := postJSON(t, s, h, "/api/records/kind", map[string]string{"id": id, "kind": "dividend_irish"}); w.Code != http.StatusOK {
+		t.Fatalf("requeue: %d", w.Code)
+	}
 	// Model off: suggesting reports why, without sending.
 	var sug struct {
 		Error string `json:"error"`
