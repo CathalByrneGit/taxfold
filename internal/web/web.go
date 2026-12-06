@@ -148,6 +148,27 @@ func (s *Server) evidenceZip(w http.ResponseWriter, r *http.Request) {
 	w.Write(buf.Bytes())
 }
 
+// apiBackup returns an encrypted backup of the profile (app.Backup). The
+// passphrase comes in a JSON body, like every other write; restoring makes a
+// new profile, so it stays in the CLI (taxfold restore).
+func (s *Server) apiBackup(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	var buf bytes.Buffer
+	if _, err := s.a.Backup(&buf, []byte(in.Passphrase)); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="taxfold-backup-%s.tfbak"`, time.Now().Format("2006-01-02")))
+	w.Write(buf.Bytes())
+}
+
 func (s *Server) year(r *http.Request) int {
 	if y, err := strconv.Atoi(r.URL.Query().Get("year")); err == nil && y > 0 {
 		return y

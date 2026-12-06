@@ -420,6 +420,29 @@ func Run(t *testing.T, open Opener) {
 		}
 	})
 
+	t.Run("SnapshotTo", func(t *testing.T) {
+		s, _ := fresh(t)
+		Populate(t, s)
+		if _, err := s.AddInput(store.Input{Kind: "price", Body: json.RawMessage(`{"asset":"EXC"}`)}); err != nil {
+			t.Fatal(err)
+		}
+		dst := t.TempDir()
+		if err := s.SnapshotTo(dst); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SnapshotTo(dst); err == nil {
+			t.Error("a snapshot must never overwrite one already there")
+		}
+		c := open(t, dst)
+		defer c.Close()
+		if !reflect.DeepEqual(Take(s), Take(c)) {
+			t.Fatal("snapshot differs from the store it was taken from")
+		}
+		if !reflect.DeepEqual(s.Inputs(), c.Inputs()) {
+			t.Fatal("snapshot lost entered values")
+		}
+	})
+
 	t.Run("Inputs", func(t *testing.T) {
 		s, dir := fresh(t)
 		if got := s.Inputs(); got == nil || len(got) != 0 {

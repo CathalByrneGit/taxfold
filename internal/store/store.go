@@ -73,6 +73,11 @@ type Store interface {
 	RecordModelCall(c ModelCall) error
 	// ModelCalls lists every model call, oldest first.
 	ModelCalls() []ModelCall
+	// SnapshotTo writes a consistent copy of the database into the empty
+	// profile directory dir, even while other processes use this one.
+	// Opening the backend at dir, with the blobs copied there, gives the
+	// same store (backups).
+	SnapshotTo(dir string) error
 	// Close releases the backend.
 	Close() error
 }

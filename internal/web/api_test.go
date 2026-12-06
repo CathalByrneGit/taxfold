@@ -284,6 +284,13 @@ func TestAPIValuesDeadlinesChecks(t *testing.T) {
 	if w := do(h, httptest.NewRequest("GET", "/api/evidence.zip", nil)); w.Code == http.StatusOK {
 		t.Fatal("the evidence pack must need the session token")
 	}
+	if w := postJSON(t, s, h, "/api/backup", map[string]string{"passphrase": "short"}); w.Code != http.StatusBadRequest {
+		t.Fatalf("short passphrase: %d", w.Code)
+	}
+	if w := postJSON(t, s, h, "/api/backup", map[string]string{"passphrase": "a long example phrase"}); w.Code != http.StatusOK ||
+		!strings.HasPrefix(w.Body.String(), "TAXFOLD-BACKUP-1") {
+		t.Fatalf("backup: %d %.40q", w.Code, w.Body.String())
+	}
 	var checks struct {
 		Year     int `json:"year"`
 		Accounts []struct {

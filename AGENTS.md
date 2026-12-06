@@ -45,7 +45,13 @@ add a rule here in the same change that fixes it.
     asking: taxfold has its own.
   - Charm's `charm.land/bubbletea/v2` and `charm.land/lipgloss/v2` (MIT;
     approved 2026-12-06) for `taxfold tui`, the versions kit's `tui/*` use.
-    Bubbles is not used: the TUI's tables are a few lines over kit.
+    Bubbles is not used: the TUI's tables are a few lines over kit. Their
+    `github.com/charmbracelet/x/term` is also used directly, to read a
+    backup passphrase without echo (same module and version, nothing new).
+- Backups (`internal/app/backup.go`) use only the standard library:
+  AES-256-GCM, PBKDF2-HMAC-SHA256 (`crypto/pbkdf2`), gzip and tar. The
+  unencrypted database snapshot is staged inside the profile folder, never
+  in a shared temp folder. Restore writes only into a new, empty folder.
   `CGO_ENABLED=0` must always
   build. Adding any other module needs the user's approval and a note here.
 - The web app's frontend (approved by the user 2026-12-02, Kishtin's stack):
