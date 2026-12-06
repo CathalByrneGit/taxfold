@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Glossed from "../components/Glossed.svelte";
   import { Chip, EmptyState, Notice, Spinner, Table, TableHeaderCell } from "@kenn-io/kit-ui";
   import { get, type Calendar } from "../lib/api";
 
@@ -31,7 +32,7 @@
         <tr class:muted={d.past}>
           <td class="nowrap">{d.date}</td>
           <td>{d.tax_year}</td>
-          <td>{d.title}{#if d.detail}<div class="muted small">{d.detail}</div>{/if}</td>
+          <td><Glossed text={d.title} />{#if d.detail}<div class="muted small"><Glossed text={d.detail} /></div>{/if}</td>
           <td>
             {#if d.past}<Chip size="sm" tone="muted">Past</Chip>{:else if d.kind === "deemed_disposal"}<Chip size="sm" tone="info">Fund anniversary</Chip>{:else}<Chip size="sm" tone="warning">Due</Chip>{/if}
           </td>

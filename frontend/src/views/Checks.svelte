@@ -1,12 +1,19 @@
 <script lang="ts">
+  import Glossed from "../components/Glossed.svelte";
   import { Chip, Notice, Spinner, Table, TableHeaderCell } from "@kenn-io/kit-ui";
-  import { get, type ChecksResult } from "../lib/api";
+  import { get, type ChecksResult, type DocumentsResult } from "../lib/api";
 
   let { year }: { year: number } = $props();
   let res = $state<ChecksResult | null>(null);
+  let docs = $state<DocumentsResult | null>(null);
   let error = $state("");
+  const docTone = { covered: "success", gaps: "warning", unchecked: "muted", get: "neutral" } as const;
+  const docLabel = { covered: "Covered by your files", gaps: "Starts late or stops early", unchecked: "Too few records to tell", get: "Download and keep" };
   $effect(() => {
     if (!year) return;
+    get<DocumentsResult>(`/api/documents?year=${year}`)
+      .then((r) => (docs = r))
+      .catch((e: Error) => (error = e.message));
     get<ChecksResult>(`/api/checks?year=${year}`)
       .then((r) => (res = r))
       .catch((e: Error) => (error = e.message));
@@ -23,7 +30,7 @@
     {#if res.findings.length}
       {#each res.findings as f (f.id)}
         <Notice tone="warning" variant="inline" title={f.check}>
-          <div>{f.message}</div>
+          <div><Glossed text={f.message} /></div>
           {#if f.refs.length}<a href={`/records?year=${year}`}>Show records</a>{/if}
         </Notice>
       {/each}
@@ -55,6 +62,32 @@
       {/each}
     </Table>
   </section>
+  {#if docs}
+    <section>
+      <h2>Documents to keep for {docs.year}</h2>
+      <p class="muted small">Download these at the end of the year and keep them with your records, in case Revenue asks.</p>
+      {#if docs.items.length}
+        <Table ariaLabel="Documents to keep" unsorted>
+          {#snippet header()}
+            <TableHeaderCell label="Account" />
+            <TableHeaderCell label="Document" />
+            <TableHeaderCell label="Why" />
+            <TableHeaderCell label="" />
+          {/snippet}
+          {#each docs.items as d (d.institution + d.document)}
+            <tr>
+              <td>{d.institution}</td>
+              <td>{d.document}</td>
+              <td class="muted">{d.why}</td>
+              <td><Chip size="sm" tone={docTone[d.status]} title={d.detail}>{docLabel[d.status]}</Chip></td>
+            </tr>
+          {/each}
+        </Table>
+      {:else}
+        <Notice tone="info" variant="inline" message="Import a statement and taxfold lists what to keep for it." />
+      {/if}
+    </section>
+  {/if}
 {/if}
 
 <style>

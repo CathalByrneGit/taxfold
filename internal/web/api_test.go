@@ -1,6 +1,7 @@
 package web
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"io"
@@ -88,6 +89,19 @@ func TestAPIRecordsAndReview(t *testing.T) {
 	getAPI(t, s, h, "/api/review?year=2026", &review)
 	if len(review.Rows) != 1 || review.Rows[0].Edit.To != "dividend_irish" {
 		t.Fatalf("review = %+v", review)
+	}
+	// Dropping one queued change leaves the record as it was.
+	if w := postJSON(t, s, h, "/api/review/drop", map[string]string{"id": id}); w.Code != http.StatusOK {
+		t.Fatalf("drop: %d %s", w.Code, w.Body.String())
+	}
+	if w := postJSON(t, s, h, "/api/review/drop", map[string]string{"id": id}); w.Code != http.StatusBadRequest {
+		t.Fatalf("drop twice: %d, want 400", w.Code)
+	}
+	if q := s.a.S.Queue(); len(q) != 0 {
+		t.Fatalf("queue after drop = %+v", q)
+	}
+	if w := postJSON(t, s, h, "/api/records/kind", map[string]string{"id": id, "kind": "dividend_irish"}); w.Code != http.StatusOK {
+		t.Fatalf("requeue: %d", w.Code)
 	}
 	// Model off: suggesting reports why, without sending.
 	var sug struct {
@@ -259,6 +273,24 @@ func TestAPIValuesDeadlinesChecks(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/calendar") {
 		t.Fatalf("ics: %d %s", w.Code, w.Header().Get("Content-Type"))
 	}
+	w = do(h, authed(s, httptest.NewRequest("GET", "/api/evidence.zip?year=2026", nil)))
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/zip" ||
+		!strings.Contains(w.Header().Get("Content-Disposition"), "taxfold-evidence-2026.zip") {
+		t.Fatalf("evidence: %d %s %s", w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	if zr, err := zip.NewReader(bytes.NewReader(w.Body.Bytes()), int64(w.Body.Len())); err != nil || len(zr.File) < 5 {
+		t.Fatalf("evidence zip: %v", err)
+	}
+	if w := do(h, httptest.NewRequest("GET", "/api/evidence.zip", nil)); w.Code == http.StatusOK {
+		t.Fatal("the evidence pack must need the session token")
+	}
+	if w := postJSON(t, s, h, "/api/backup", map[string]string{"passphrase": "short"}); w.Code != http.StatusBadRequest {
+		t.Fatalf("short passphrase: %d", w.Code)
+	}
+	if w := postJSON(t, s, h, "/api/backup", map[string]string{"passphrase": "a long example phrase"}); w.Code != http.StatusOK ||
+		!strings.HasPrefix(w.Body.String(), "TAXFOLD-BACKUP-1") {
+		t.Fatalf("backup: %d %.40q", w.Code, w.Body.String())
+	}
 	var checks struct {
 		Year     int `json:"year"`
 		Accounts []struct {
@@ -267,6 +299,14 @@ func TestAPIValuesDeadlinesChecks(t *testing.T) {
 	}
 	if code := getAPI(t, s, h, "/api/checks?year=2026", &checks); code != http.StatusOK || checks.Year != 2026 || checks.Accounts == nil {
 		t.Fatalf("checks: %d %+v", code, checks)
+	}
+	var docs struct {
+		Items []struct {
+			Institution, Document, Status string
+		} `json:"items"`
+	}
+	if code := getAPI(t, s, h, "/api/documents?year=2026", &docs); code != http.StatusOK || len(docs.Items) == 0 {
+		t.Fatalf("documents: %d %+v", code, docs)
 	}
 	// A scan with the model off: the preview says why it cannot be sent.
 	var scan struct {
@@ -426,5 +466,104 @@ func TestAPIScannedPDF(t *testing.T) {
 	recs := s.a.S.Records()
 	if !imp.OK || len(recs) != 1 || recs[0].Profile != "extracted" || recs[0].Institution != "Example Bank" {
 		t.Fatalf("import rows: %+v, records %+v", imp, recs)
+	}
+}
+
+func TestAPIWhatIf(t *testing.T) {
+	s, h := setup(t)
+	if _, err := s.a.Import("trades.csv", []byte("date,asset,side,quantity,total_eur\n2025-01-10,GAIN,buy,10,1000.00\n"), ""); err != nil {
+		t.Fatal(err)
+	}
+	var res struct {
+		Gain struct {
+			Minor int64 `json:"minor"`
+		} `json:"gain"`
+		Lots  []any    `json:"lots"`
+		Notes []string `json:"notes"`
+	}
+	w := postJSON(t, s, h, "/api/whatif", map[string]string{"asset": "GAIN", "price": "300", "date": "2026-06-01"})
+	decode(t, w, &res)
+	if w.Code != http.StatusOK || res.Gain.Minor != 200000 || len(res.Lots) != 1 || len(res.Notes) == 0 {
+		t.Fatalf("whatif: %d %s", w.Code, w.Body.String())
+	}
+	if w := postJSON(t, s, h, "/api/whatif", map[string]string{"asset": "GAIN", "qty": "11", "price": "1"}); w.Code != http.StatusBadRequest {
+		t.Fatalf("selling more than held: %d, want 400", w.Code)
+	}
+	if n := len(s.a.S.Trades()); n != 1 {
+		t.Fatalf("whatif stored a trade: %d trades", n)
+	}
+}
+
+func TestAPISheet(t *testing.T) {
+	s, h := setup(t)
+	if _, err := s.a.Import("trades.csv", []byte("date,asset,side,quantity,total_eur\n2025-01-10,GAIN,buy,10,1000.00\n2026-05-01,GAIN,sell,10,3000.00\n"), ""); err != nil {
+		t.Fatal(err)
+	}
+	var sh struct {
+		Forms []string `json:"forms"`
+		Lines []struct {
+			Form, Line, Status string
+			Options            []string `json:"options"`
+		} `json:"lines"`
+	}
+	if code := getAPI(t, s, h, "/api/sheet?year=2026", &sh); code != http.StatusOK || len(sh.Forms) == 0 || len(sh.Lines) == 0 {
+		t.Fatalf("sheet: %d %+v", code, sh)
+	}
+	for _, l := range sh.Lines {
+		if l.Options == nil {
+			t.Fatalf("options must be [] not null: %+v", l)
+		}
+	}
+}
+
+func TestAPIReliefs(t *testing.T) {
+	s, h := setup(t)
+	claim := `{"year":2026,"kind":"health","description":"GP visits","amount":"1500","refund":"200"}`
+	var v struct {
+		ID     string `json:"id"`
+		Relief struct {
+			Receipts []struct{ Name, SHA256 string }
+		} `json:"relief"`
+	}
+	decode(t, do(h, multipartPost(t, s, "/api/reliefs", map[string]string{"claim": claim},
+		map[string][]byte{"receipts:gp.txt": []byte("synthetic receipt")})), &v)
+	if v.ID == "" || len(v.Relief.Receipts) != 1 || v.Relief.Receipts[0].Name != "gp.txt" {
+		t.Fatalf("add: %+v", v)
+	}
+	w := do(h, multipartPost(t, s, "/api/reliefs", map[string]string{"claim": `{"year":2026,"kind":"gym","amount":"10"}`}, nil))
+	if w.Code == http.StatusOK || !strings.Contains(w.Body.String(), "error") {
+		t.Fatalf("bad kind: %d %s", w.Code, w.Body)
+	}
+	var rv struct {
+		Total  struct{ Minor int64 } `json:"total"`
+		Lines  []struct{ Form12 string }
+		Claims []json.RawMessage `json:"claims"`
+		Flags  []json.RawMessage `json:"flags"`
+	}
+	if code := getAPI(t, s, h, "/api/reliefs?year=2026", &rv); code != http.StatusOK || len(rv.Claims) != 1 || len(rv.Lines) != 1 || rv.Flags == nil {
+		t.Fatalf("reliefs: %d %+v", code, rv)
+	}
+	// Marginal rate unknown does not matter for health: 20% of €1,300.
+	if rv.Total.Minor != 26000 || rv.Lines[0].Form12 != "Panel 78" {
+		t.Fatalf("reliefs: %+v", rv)
+	}
+}
+
+func TestAPIGlossary(t *testing.T) {
+	s, h := setup(t)
+	var g struct {
+		Terms []struct {
+			ID, Term, Text, Source string
+			Match                  []string
+		} `json:"terms"`
+	}
+	if code := getAPI(t, s, h, "/api/glossary", &g); code != http.StatusOK || len(g.Terms) < 20 {
+		t.Fatalf("glossary: %d %d terms", code, len(g.Terms))
+	}
+	if code := getAPI(t, s, h, "/api/glossary?q=dirt", &g); code != http.StatusOK || len(g.Terms) != 1 || g.Terms[0].ID != "dirt" {
+		t.Fatalf("q=dirt: %+v", g.Terms)
+	}
+	if code := getAPI(t, s, h, "/api/glossary?q=nothing-like-this", &g); code != http.StatusOK || g.Terms == nil || len(g.Terms) != 0 {
+		t.Fatalf("no match must be []: %+v", g.Terms)
 	}
 }

@@ -17,13 +17,25 @@ by when. It runs on your own computer. Ireland is the first country supported.
 3. **Compute** the Irish figures for a tax year: untaxed deposit interest, DIRT,
    Irish and foreign dividends with the DWT credit, and capital gains (first in,
    first out, the €1,270 exemption, losses carried forward, both payment periods),
-   and funds and ETFs under exit tax (38% for 2026, 35% from 2027, or your own
+   shares from your employer (RSUs and ESPP: the cost is the market value taxed
+   through payroll, sell-to-cover included), and funds and ETFs under exit tax (38% for 2026, 35% from 2027, or your own
    rate in settings), with distributions, no loss relief and 8-year deemed
    disposal reminders. USC and PRSI on dividends and interest are estimated
    for 2026 (enter your gross pay in settings for USC).
 4. **Report** a checklist with deadlines, the figures for each form, and a list
    of anything that needs your decision. `explain` traces any figure back to the
    exact rows and the sourced rule behind it.
+   `taxfold sheet` (the Filing sheet page) puts each figure against its line
+   on Form 12, Form 11 or CG1, in the order the form asks for it, with line
+   numbers from Revenue's forms. Where the line depends on something taxfold
+   cannot know (which country a bank or company is in), it shows the choices.
+   `taxfold reliefs` (the Credits and reliefs page) works out the PAYE
+   credits and reliefs you enter for 2026: health expenses, the rent credit,
+   remote working, tuition fees, flat-rate expenses and pension
+   contributions, with the Form 12 panel and Form 11 line for each, the tax
+   each saves and the last day to claim (four years). Receipts you add are
+   kept unchanged and go in the evidence pack:
+   `taxfold reliefs add health --year 2026 --amount 850 --receipt gp.pdf`.
 5. **Check** that nothing is missing: statements that start late or stop early,
    months with no records, and transfers between your own accounts where only
    one side was imported. Accounts with too few records to judge are shown as
@@ -34,17 +46,50 @@ by when. It runs on your own computer. Ireland is the first country supported.
    shows how much more gain is tax-free this year, when tax on a sale would be
    due, where the 4-week rule bites, and for each holding the break-even price
    and the price up to which selling it all stays tax-free (with a value and
-   the gain if sold when you enter a price). `taxfold summary` (Year by year)
+   the gain if sold when you enter a price). `taxfold whatif BTC --qty 0.5
+   --price 60000` (or *What if I sell* on the Plan page) tries a sale before
+   you make it: the purchases it is matched with, the gain, how much more
+   CGT or exit tax it adds and when that is due. Nothing is stored.
+   With a price covering today (Values page), the Plan also shows how many
+   units of each holding you can sell now and stay within the €1,270
+   exemption, with the rules to know first: buying back within 4 weeks,
+   and what Revenue says (and does not say) about spouses and civil partners.
+   `taxfold summary` (Year by year)
    sets every year side by side: interest, dividends, fees and realised gains,
    per institution.
 
+In the web app, tax terms (CGT, DIRT, exit tax, deemed disposal, Form 11,
+the 4-week rule...) are underlined: hover over one, or tab to it, for a
+plain-English meaning and the Revenue page it comes from. The Glossary page
+lists them all, as does `taxfold glossary [TERM]`.
+
 It never files anything with Revenue and never logs in to ROS or myAccount.
 
-## Quick start
+## Install
 
-Building needs Go 1.24 and [Bun](https://bun.sh) (for the web app, which is
-compiled into the binary). Clone with `--recurse-submodules`, or let
-`make build` fetch the kit-ui submodule.
+taxfold is a single program with nothing else to install: no database server,
+no account, no internet connection needed.
+
+**Download.** Each tagged version is published on the
+[Releases page](https://github.com/CathalByrneGit/taxfold/releases) for
+Windows, macOS and Linux, with a `SHA256SUMS` file to check the download
+against. No version has been tagged yet; until then, build from source.
+
+- Mac and Linux: rename the file to `taxfold` and make it runnable
+  (`chmod +x taxfold`). The binaries are not signed, so the first time macOS
+  says it cannot check the developer: run `xattr -d com.apple.quarantine taxfold`,
+  or allow it under System Settings, Privacy & Security.
+- Windows: SmartScreen may warn about an unrecognised app: choose
+  *More info*, then *Run anyway*. taxfold runs in a terminal (PowerShell):
+  `.\taxfold.exe serve` starts the web app.
+
+**Build from source.** Needs Go 1.27.4 (an older Go downloads it automatically), [Bun](https://bun.sh) (for the web app,
+which is compiled into the binary) and `make`. Clone with
+`--recurse-submodules`, or let `make build` fetch the kit-ui submodule.
+`make build` takes under a minute and writes `bin/taxfold`; `make dist`
+builds every platform into `bin/dist`.
+
+## Quick start
 
 ```sh
 make build
@@ -55,6 +100,7 @@ make build
 ./bin/taxfold check --year 2026         # anything missing?
 ./bin/taxfold deadlines --ics > taxfold.ics
 ./bin/taxfold serve            # local web app on 127.0.0.1 (open the printed link)
+./bin/taxfold tui              # or the keyboard interface in the terminal
 ```
 
 Data lives in `~/.taxfold/default` (override with `--dir` or `TAXFOLD_DIR`):
@@ -62,6 +108,53 @@ a SQLite database, `taxfold.db`, plus a `blobs/` folder holding each imported
 file unchanged, named by its SHA-256.
 
 Every command accepts `--json` for scripts and agents.
+
+## Evidence pack
+
+`taxfold evidence --year 2026` (or *Download evidence pack* on the Checklist)
+writes one zip with everything behind the year's figures: the report, every
+figure with the rows and rules that produced it, your imported files unchanged
+(named by SHA-256), the changes you applied or queued, the values you entered,
+the checks, any model calls, the credits and reliefs you claimed with their
+receipts, and a `SHA256SUMS` file. Give it to an accountant
+or keep it for a Revenue query; taxfold sends it nowhere, and the same data
+always gives the same zip.
+
+## Documents to keep
+
+`taxfold documents --year 2026` (or *Documents to keep* on the Checks page)
+lists, for each account you imported, what to download at the end of the year
+and keep in case Revenue asks: full-year statements, the interest and DIRT
+statement from an Irish bank, a broker's annual report and the full history
+of trades behind any sale. For statements it says whether your imported files
+already cover the year, start late or stop early, or have too few records to
+tell.
+
+## Backup
+
+`taxfold backup` writes an encrypted copy of the whole profile (imported files,
+records, changes, values, settings); it asks for a passphrase twice, or reads
+`TAXFOLD_PASSPHRASE` or `--passphrase-file`. The Settings page has the same
+as a download. `taxfold restore FILE --dir NEW-FOLDER` brings it back into a
+new folder, checks every file against its SHA-256 and never overwrites a
+profile. Encryption is AES-256-GCM with a key derived from your passphrase
+(PBKDF2-SHA256, 600,000 rounds); without the passphrase the backup cannot be
+opened, by you or anyone.
+
+## Keyboard interface (TUI)
+
+`taxfold tui` opens the same data in the terminal, for fast review:
+
+- `1`–`6` switch between Checklist, Records, Review, Plan, Year by year and
+  Checks; `[` and `]` change the tax year; `?` lists every key.
+- On Records, move with `j`/`k` and press one key to queue a kind for the
+  selected record (`t` transfer, `i` interest, `d` foreign dividend, `e` Irish
+  dividend, `f` fee, `o` other income, ...); the cursor moves on. `a` shows only
+  unclassified records, `/` searches, `x` drops a queued change.
+- `A` applies the queue, and only after you press `y`. On the Checklist,
+  selecting a figure shows the records and rules behind it.
+
+Settings, values and imports stay in the CLI and the web app.
 
 ## Use it from an AI assistant (MCP)
 

@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -60,6 +61,16 @@ type cache struct {
 
 var _ store.Store = (*Store)(nil)
 
+// fileURI is the SQLite URI for an absolute, slash-separated path. A
+// Windows drive path ("C:/...") gets a leading slash, giving file:///C:/...;
+// without it the URI is file://C:/... and SQLite reads "C:" as a host.
+func fileURI(path string, q url.Values) string {
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return (&url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}).String()
+}
+
 // Open opens or creates the profile in dir.
 func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(store.BlobDir(dir), 0o700); err != nil {
@@ -75,8 +86,7 @@ func Open(dir string) (*Store, error) {
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "synchronous(FULL)")
 	q.Set("_txlock", "immediate")
-	dsn := (&url.URL{Scheme: "file", Path: filepath.ToSlash(abs), RawQuery: q.Encode()}).String()
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite", fileURI(filepath.ToSlash(abs), q))
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", abs, err)
 	}
@@ -98,6 +108,24 @@ func (s *Store) open() error {
 		return err
 	}
 	return s.load(ctx)
+}
+
+// SnapshotTo copies the database into dir with VACUUM INTO: one consistent
+// read transaction, so a running `taxfold serve` does not matter.
+func (s *Store) SnapshotTo(dir string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	dst := filepath.Join(dir, FileName)
+	if _, err := os.Stat(dst); err == nil {
+		return fmt.Errorf("snapshot: %s already exists", dst)
+	}
+	if _, err := s.db.ExecContext(context.Background(), "VACUUM INTO ?", dst); err != nil {
+		return fmt.Errorf("snapshot: %w", err)
+	}
+	return nil
 }
 
 // Close closes the database.
@@ -293,8 +321,8 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 		}
 	}
 	tr, err := tx.PrepareContext(ctx, `INSERT INTO trades
-		(id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin, source_key, from_asset)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		(id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin, source_key, from_asset, scheme, paid_minor)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -308,8 +336,15 @@ func insertFile(ctx context.Context, tx *sql.Tx, f store.File, recs []model.Reco
 				return fmt.Errorf("trade %s: %w", t.ID, err)
 			}
 		}
+		var paid int64
+		if t.Scheme != "" {
+			if _, err := model.ParseScheme(string(t.Scheme)); err != nil || t.Side != model.Buy || t.Paid == nil || t.Paid.Currency != t.Total.Currency {
+				return fmt.Errorf("trade %s: a scheme acquisition must be a buy with the amount paid in its currency", t.ID)
+			}
+			paid = t.Paid.Minor
+		}
 		if _, err := tr.ExecContext(ctx, t.ID, f.Hash, t.Row, t.Date, t.Asset, string(t.Side), t.Qty,
-			t.Total.Minor, t.Total.Currency, string(t.Class), t.ISIN, t.Key, t.From); err != nil {
+			t.Total.Minor, t.Total.Currency, string(t.Class), t.ISIN, t.Key, t.From, string(t.Scheme), paid); err != nil {
 			return fmt.Errorf("trade %s: %w", t.ID, err)
 		}
 	}
@@ -525,6 +560,24 @@ func (s *Store) DiscardQueue() error {
 	return s.write(func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "DELETE FROM queue")
 		return err
+	})
+}
+
+// UnqueueEdit drops the pending edit for one record.
+func (s *Store) UnqueueEdit(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.write(func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "DELETE FROM queue WHERE record_id = ?", id)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return fmt.Errorf("no queued change for record %q", id)
+		}
+		return nil
 	})
 }
 
@@ -863,7 +916,7 @@ func loadRecords(ctx context.Context, q querier) ([]model.Record, error) {
 }
 
 func loadTrades(ctx context.Context, q querier) ([]model.Trade, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin, source_key, from_asset
+	rows, err := q.QueryContext(ctx, `SELECT id, file_hash, row, date, asset, side, qty, total_minor, total_currency, class, isin, source_key, from_asset, scheme, paid_minor
 		FROM trades ORDER BY date, id`)
 	if err != nil {
 		return nil, err
@@ -872,13 +925,17 @@ func loadTrades(ctx context.Context, q querier) ([]model.Trade, error) {
 	out := []model.Trade{}
 	for rows.Next() {
 		var t model.Trade
-		var side, class string
+		var side, class, scheme string
 		var total money.Amount
+		var paid int64
 		if err := rows.Scan(&t.ID, &t.FileHash, &t.Row, &t.Date, &t.Asset, &side, &t.Qty,
-			&total.Minor, &total.Currency, &class, &t.ISIN, &t.Key, &t.From); err != nil {
+			&total.Minor, &total.Currency, &class, &t.ISIN, &t.Key, &t.From, &scheme, &paid); err != nil {
 			return nil, err
 		}
 		t.Side, t.Class, t.Total = model.Side(side), model.AssetClass(class), total
+		if scheme != "" {
+			t.Scheme, t.Paid = model.Scheme(scheme), &money.Amount{Minor: paid, Currency: total.Currency}
+		}
 		out = append(out, t)
 	}
 	return out, rows.Err()

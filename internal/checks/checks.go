@@ -86,6 +86,10 @@ func Run(year int, asOf string, recs []model.Record) Result {
 	return res
 }
 
+// AccountName is how checks name a record's account: the institution, and
+// the account in brackets when it has one of its own.
+func AccountName(r model.Record) string { return accountName(r) }
+
 func accountName(r model.Record) string {
 	if r.Account == "" || r.Account == r.Institution {
 		return r.Institution

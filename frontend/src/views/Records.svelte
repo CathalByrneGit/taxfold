@@ -112,9 +112,15 @@
             <tr>
               <td class="nowrap">{t.date}</td>
               <td>{t.asset + (t.from ? ` (from ${t.from})` : "")}</td>
-              <td>{t.side}</td>
+              <td>
+                {t.side}
+                {#if t.scheme}<Chip size="sm" tone="info">{t.scheme === "rsu" ? "RSU" : "ESPP"}</Chip>{/if}
+              </td>
               <td class="num">{qty(t.qty)}</td>
-              <td class="num">{money(t.total)}</td>
+              <td class="num">
+                {money(t.total)}
+                {#if t.scheme && t.paid}<div class="muted small">market value; you paid {money(t.paid)}</div>{/if}
+              </td>
             </tr>
           {/each}
         </Table>

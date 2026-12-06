@@ -89,6 +89,8 @@ export interface PlanHolding {
   price?: string;
   value?: Amount;
   unrealised?: Amount;
+  tax_free_qty?: number;
+  tax_free_gain?: Amount;
 }
 
 export interface Plan {
@@ -107,6 +109,7 @@ export interface Plan {
   holdings_as_of: string;
   holdings: PlanHolding[];
   warnings: string[];
+  exemption_notes: { text: string; source: string }[];
 }
 
 export interface SummaryInst {
@@ -201,6 +204,23 @@ export async function post<T>(path: string, body: unknown): Promise<T> {
   return send<T>(path, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body) });
 }
 
+/** download posts JSON and saves the file the server sends back. */
+export async function download(path: string, body: unknown, fallbackName: string): Promise<void> {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (res.status === 401) throw new Error("Your session has ended. Open the link `taxfold serve` printed.");
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error((err && err.error) || `${res.status} ${res.statusText}`);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 /** upload posts a multipart form (files) and returns the reply. */
 export async function upload<T>(path: string, form: FormData): Promise<T> {
   return send<T>(path, { method: "POST", headers: { Accept: "application/json" }, body: form });
@@ -247,6 +267,8 @@ export interface Trade {
   class?: string;
   isin?: string;
   from?: string;
+  scheme?: string;
+  paid?: Amount;
 }
 
 export interface RecordsView {
@@ -333,6 +355,61 @@ export interface ChecksResult {
   as_of: string;
   accounts: { name: string; records: number; first: string; last: string; active_months: number; span_months: number; checked: boolean; reason?: string }[];
   findings: { id: string; check: string; account: string; message: string; refs: string[] }[];
+}
+
+export interface DocumentsResult {
+  year: number;
+  as_of: string;
+  items: { institution: string; document: string; why: string; status: "covered" | "gaps" | "unchecked" | "get"; detail?: string }[];
+  notice: string;
+}
+
+export interface WhatIfResult {
+  year: number;
+  date: string;
+  asset: string;
+  class: string;
+  regime: "cgt" | "exit_tax";
+  qty: number;
+  held: number;
+  proceeds: Amount;
+  cost: Amount;
+  gain: Amount;
+  lots: { trade_id: string; date: string; qty: number; cost: Amount }[];
+  restricted_loss: Amount;
+  tax_before: Amount;
+  tax_after: Amount;
+  extra: Amount;
+  due: string;
+  due_source: string;
+  tax_free_qty?: number;
+  notes: string[];
+  rules: string[];
+  notice: string;
+}
+
+export interface SheetLine {
+  form: string;
+  line: string;
+  text: string;
+  amount?: Amount;
+  count?: number;
+  status: "enter" | "check";
+  options: string[];
+  note?: string;
+  figures: string[];
+  refs: string[];
+  source: string;
+}
+
+export interface FilingSheet {
+  year: number;
+  form_year: number;
+  forms: string[];
+  form_sources: Record<string, string>;
+  lines: SheetLine[];
+  notes: string[];
+  notice: string;
 }
 
 export interface ProfileInfo {
@@ -463,4 +540,41 @@ export interface Value {
   added_at: string;
   removed_at?: string;
   summary: string;
+}
+
+export interface ReliefLine {
+  kind: string;
+  label: string;
+  claimed: Amount;
+  allowed: Amount;
+  rate_bps: number;
+  saving: Amount;
+  form12: string;
+  form11: string;
+  detail: string[];
+  entries: string[];
+  rules: string[];
+}
+
+export interface ReliefClaim {
+  id: string;
+  year: number;
+  kind: string;
+  description: string;
+  amount: string;
+  receipts: { name: string; sha256: string; bytes: number }[];
+}
+
+export interface Reliefs {
+  year: number;
+  claim_by: string;
+  expired: boolean;
+  lines: ReliefLine[];
+  total: Amount;
+  flags: Flag[];
+  rules: RuleValue[];
+  notice: string;
+  claims: ReliefClaim[];
+  kinds: string[];
+  years: number[];
 }

@@ -75,3 +75,18 @@ func TestEndToEnd(t *testing.T) {
 		}
 	}
 }
+
+// TestVersion: release builds set the version with -ldflags; --json gives a stable shape.
+func TestVersion(t *testing.T) {
+	old := version
+	version = "v9.9.9"
+	defer func() { version = old }()
+	var out bytes.Buffer
+	if err := run([]string{"version"}, &out); err != nil || out.String() != "taxfold v9.9.9\n" {
+		t.Fatalf("version: %q, %v", out.String(), err)
+	}
+	out.Reset()
+	if err := run([]string{"version", "--json"}, &out); err != nil || out.String() != "{\"schema_version\":1,\"version\":\"v9.9.9\",\"distribution\":\"source\"}\n" {
+		t.Fatalf("version --json: %q, %v", out.String(), err)
+	}
+}

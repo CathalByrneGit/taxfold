@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,17 +22,28 @@ import (
 	"github.com/CathalByrneGit/taxfold/internal/mcp"
 	"github.com/CathalByrneGit/taxfold/internal/model"
 	"github.com/CathalByrneGit/taxfold/internal/report"
+	"github.com/CathalByrneGit/taxfold/internal/tui"
 	"github.com/CathalByrneGit/taxfold/internal/web"
+	"github.com/charmbracelet/x/term"
+	"go.kenn.io/kit/provenance"
 )
 
-const version = "0.1.0-dev"
+// Release builds stamp these with -ldflags -X (make dist); `version --json`
+// prints them as kit's provenance record, which the release workflow checks.
+var (
+	version      = "0.1.0-dev"
+	commit       = ""       // full commit hash
+	sourceTime   = ""       // commit time, RFC 3339
+	distribution = "source" // "github-release" for release downloads
+)
 
 const usage = `taxfold - organise your tax records (Ireland first)
 
 Usage: taxfold <command> [flags]
 
 Commands:
-  import FILE...        import CSV statements (Revolut, bunq, Raisin, AIB, BOI, PTSB, templates)
+  import FILE...        import statements: CSV, Excel (.xlsx) or PDF (Revolut, DEGIRO,
+                        bunq, Raisin, AIB, BOI, PTSB, templates, your own mappings)
   profiles              list supported file formats (built-in and your own)
   mapping test MAPPING.json FILE   try a format you described on a sample file
   mapping add MAPPING.json FILE    save it (only if the test passes)
@@ -65,20 +77,44 @@ Commands:
                         or a CSV from the ECB Data Portal (data.ecb.europa.eu)
   records               list imported records
   set-kind ID KIND      queue a change to a record's classification
-  review [apply|discard] show, apply or discard queued changes
+  review [apply|discard|drop ID]  show, apply or discard queued changes, or drop one
   review suggest [--send] ask your model to suggest kinds for unclassified records;
                         shows what would be sent; --send queues its suggestions
   settings              show or change facts taxfold cannot read from files
   report                checklist, figures and deadlines for a tax year
   explain FIGURE-ID     show the records and rules behind a figure
+  sheet [--year Y]      where each figure goes on Form 12 / Form 11 / CG1, in
+                        the order the form asks for it
+  glossary [TERM]       what a term means (CGT, DIRT, deemed disposal...), with its source
+  reliefs [--year Y]    PAYE credits and reliefs you entered: health, rent, remote
+                        working, tuition, flat-rate expenses, pension; the panel
+                        or line for each and the tax they save
+  reliefs add KIND --year Y --amount EUR [--receipt FILE]...
+                        enter a claim (KIND: health, rent, remote, tuition,
+                        flat_rate, pension; "reliefs add" alone lists the flags)
   summary               year by year: interest, dividends, fees and realised gains,
                         per institution
   plan                  what you can still do this year: tax-free room for gains,
                         when tax on a sale is due, the 4-week rule, your holdings
+  whatif ASSET --price P [--qty N] [--date D]
+                        the tax on a sale you are considering (price per unit
+                        after fees, or --total); nothing is stored
   check                 look for missing statements and one-sided transfers
   deadlines [--ics]     every filing, payment and deemed-disposal date;
                         --ics writes a calendar file to stdout
   serve                 start the local web app
+  documents [--year Y]  the statements and certificates to download and keep,
+                        per account, and whether your files cover the year
+  evidence [--year Y] [--out F.zip]
+                        a zip of the year's report, the rows and rules behind
+                        every figure and your imported files, for an accountant
+  backup [--out F] [--passphrase-file F]
+                        an encrypted copy of the whole profile (asks for a
+                        passphrase; or TAXFOLD_PASSPHRASE)
+  restore FILE --dir NEW-FOLDER
+                        restore a backup into a new folder (never over a profile)
+  tui [--year Y]        keyboard interface in the terminal: review and queue
+                        kinds fast, read the checklist, plan and checks
   mcp                   serve AI agents over MCP (stdio); they can read and
                         queue changes, never apply them
   version               print version
@@ -92,6 +128,15 @@ func main() {
 		fmt.Fprintln(os.Stderr, "taxfold:", err)
 		os.Exit(1)
 	}
+}
+
+// versionInfo is the provenance record of this binary.
+func versionInfo() provenance.Info {
+	info := provenance.Info{SchemaVersion: provenance.SchemaVersion, Version: version, Commit: commit, Distribution: distribution}
+	if t, err := time.Parse(time.RFC3339, sourceTime); err == nil {
+		info.SourceTime = t
+	}
+	return info
 }
 
 func defaultDir() string {
@@ -149,6 +194,9 @@ func run(args []string, out io.Writer) error {
 		fmt.Fprint(out, usage)
 		return nil
 	case "version":
+		if len(rest) > 0 && rest[0] == "--json" {
+			return json.NewEncoder(out).Encode(versionInfo())
+		}
 		fmt.Fprintln(out, "taxfold", version)
 		return nil
 	}
@@ -158,12 +206,29 @@ func run(args []string, out io.Writer) error {
 	var exitRate float64
 	var dirt, paye, wht string
 	var ics, send bool
-	var outFile string
+	var outFile, passFile string
 	var mf modelFlags
 	var vf valueFlags
 	var rewards string
+	var sale app.SaleForm
+	var rf app.ReliefForm
+	var receipts multiFlag
 	payeIncome := "unset"
 	switch cmd {
+	case "reliefs":
+		fs.StringVar(&rf.Amount, "amount", "", "euro paid in the year (health, rent, tuition, pension) or the flat-rate expense")
+		fs.StringVar(&rf.Description, "description", "", "what it was for, e.g. \"GP visits\" or \"MSc fees 2026/27\"")
+		fs.StringVar(&rf.Refund, "refund", "", "health: euro paid back by insurance or the HSE")
+		fs.BoolVar(&rf.Dental, "dental", false, "health: non-routine dental treatment (Med 2)")
+		fs.BoolVar(&rf.Joint, "joint", false, "rent: you are jointly assessed with a spouse or civil partner")
+		fs.StringVar(&rf.HeatElec, "heat", "", "remote: the year's heat and electricity bills in euro")
+		fs.StringVar(&rf.Broadband, "broadband", "", "remote: the year's broadband bills in euro")
+		fs.IntVar(&rf.Days, "days", 0, "remote: days worked from home")
+		fs.StringVar(&rf.Allowance, "allowance", "", "remote: euro your employer paid you tax-free for working from home")
+		fs.BoolVar(&rf.PartTime, "part-time", false, "tuition: a part-time course")
+		fs.IntVar(&rf.Age, "age", 0, "pension: your age on 31 December")
+		fs.StringVar(&rf.Earnings, "earnings", "", "pension: net relevant earnings in euro")
+		fs.Var(&receipts, "receipt", "a receipt to keep with the claim (repeat for more)")
 	case "value":
 		fs.StringVar(&vf.from, "from", "", "price: first date; reorg: the old shares")
 		fs.StringVar(&vf.to, "to", "", "price: last date (default: --from); reorg: the new shares")
@@ -186,6 +251,11 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&vf.prsi, "prsi", "", "rates: PRSI on unearned income for the year, in percent, e.g. 4.35")
 		fs.StringVar(&vf.source, "source", "", "rates: the Revenue or gov.ie page the rates came from")
 		fs.StringVar(&vf.pays, "pays", "", "savings: when interest is paid: maturity (default), annually, quarterly or monthly")
+	case "whatif":
+		fs.StringVar(&sale.Qty, "qty", "", "units to sell (default: the whole holding)")
+		fs.StringVar(&sale.Price, "price", "", "price per unit in euro, after fees")
+		fs.StringVar(&sale.Total, "total", "", "or: the whole proceeds in euro, after fees")
+		fs.StringVar(&sale.Date, "date", "", "the day of the sale (default today)")
 	case "import":
 		fs.StringVar(&profile, "profile", "", "force a profile instead of detecting it")
 	case "deadlines":
@@ -209,6 +279,13 @@ func run(args []string, out io.Writer) error {
 	case "extract":
 		fs.BoolVar(&send, "send", false, "send the page images to your local model")
 		fs.StringVar(&outFile, "out", "", "write the checked rows to this CSV file")
+	case "evidence":
+		fs.StringVar(&outFile, "out", "", "zip file to write (default taxfold-evidence-YEAR.zip)")
+	case "backup":
+		fs.StringVar(&outFile, "out", "", "file to write (default taxfold-backup-DATE.tfbak)")
+		fs.StringVar(&passFile, "passphrase-file", "", "read the passphrase from this file instead of asking")
+	case "restore":
+		fs.StringVar(&passFile, "passphrase-file", "", "read the passphrase from this file instead of asking")
 	case "review":
 		fs.BoolVar(&send, "send", false, "suggest: send the shown prompt to your model")
 	case "mapping":
@@ -219,11 +296,15 @@ func run(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if cmd == "restore" { // before Open: the target folder must not hold a profile yet
+		return cmdRestore(out, c, pos, passFile)
+	}
 	a, err := app.Open(c.dir)
 	if err != nil {
 		return err
 	}
 	defer a.Close()
+	a.Version = version
 	if c.year == 0 {
 		c.year = a.Years()[0]
 	}
@@ -310,6 +391,39 @@ func run(args []string, out io.Writer) error {
 		return cmdCheck(out, a, c)
 	case "serve":
 		return web.Serve(a, addr, out)
+	case "evidence":
+		return cmdEvidence(out, a, c, outFile)
+	case "documents":
+		return cmdDocuments(out, a, c)
+	case "sheet":
+		return cmdSheet(out, a, c)
+	case "reliefs":
+		return cmdReliefs(out, a, c, pos, rf, receipts)
+	case "glossary":
+		terms := a.Glossary(strings.Join(pos, " "))
+		if c.json {
+			return writeJSON(out, terms)
+		}
+		if len(terms) == 0 {
+			fmt.Fprintln(out, "No term matches. `taxfold glossary` lists them all.")
+		}
+		for _, t := range terms {
+			fmt.Fprintf(out, "%s\n  %s\n  Source: %s\n\n", t.Term, t.Text, t.Source)
+		}
+		return nil
+	case "whatif":
+		if len(pos) != 1 {
+			return errors.New("usage: taxfold whatif ASSET --price P [--qty N] [--total T] [--date YYYY-MM-DD]")
+		}
+		sale.Asset = pos[0]
+		return cmdWhatIf(out, a, c, sale)
+	case "backup":
+		return cmdBackup(out, a, c, outFile, passFile)
+	case "tui":
+		if c.json {
+			return fmt.Errorf("tui is interactive; every other command takes --json")
+		}
+		return tui.Run(a, c.year)
 	case "mcp":
 		if len(pos) != 0 {
 			return errors.New("usage: taxfold mcp [--dir DIR]")
@@ -514,6 +628,290 @@ func cmdRecords(out io.Writer, a *app.App, c common) error {
 	return tw.Flush()
 }
 
+// passphrase reads a backup passphrase: from TAXFOLD_PASSPHRASE, a file, or
+// the terminal without echo (twice when making a backup).
+func passphrase(file string, confirm bool) ([]byte, error) {
+	if p := os.Getenv("TAXFOLD_PASSPHRASE"); p != "" {
+		return []byte(p), nil
+	}
+	if file != "" {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		return bytes.TrimRight(b, "\r\n"), nil
+	}
+	fd := os.Stdin.Fd()
+	if !term.IsTerminal(fd) {
+		return nil, fmt.Errorf("no passphrase: run in a terminal, or use --passphrase-file or TAXFOLD_PASSPHRASE")
+	}
+	fmt.Fprint(os.Stderr, "Passphrase: ")
+	p, err := term.ReadPassword(fd)
+	fmt.Fprintln(os.Stderr)
+	if err != nil || !confirm {
+		return p, err
+	}
+	fmt.Fprint(os.Stderr, "Again: ")
+	again, err := term.ReadPassword(fd)
+	fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(p, again) {
+		return nil, fmt.Errorf("the passphrases differ")
+	}
+	return p, nil
+}
+
+func cmdBackup(out io.Writer, a *app.App, c common, path, passFile string) error {
+	if path == "" {
+		path = "taxfold-backup-" + time.Now().Format("2006-01-02") + ".tfbak"
+	}
+	pass, err := passphrase(passFile, true)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("backup: %w (choose another --out; an existing file is never overwritten)", err)
+	}
+	info, err := a.Backup(f, pass)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(path)
+		return err
+	}
+	if c.json {
+		return writeJSON(out, info)
+	}
+	fmt.Fprintf(out, "Wrote %s (%d bytes, encrypted): %d files, %d records, %d trades, %d values.\n", path, info.Bytes, info.Files, info.Records, info.Trades, info.Values)
+	fmt.Fprintln(out, "Keep the passphrase safe: without it the backup cannot be opened, by you or anyone.")
+	return nil
+}
+
+func cmdRestore(out io.Writer, c common, pos []string, passFile string) error {
+	if len(pos) != 1 {
+		return fmt.Errorf("usage: taxfold restore FILE --dir NEW-FOLDER")
+	}
+	f, err := os.Open(pos[0])
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	pass, err := passphrase(passFile, false)
+	if err != nil {
+		return err
+	}
+	info, err := app.Restore(f, pass, c.dir)
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, info)
+	}
+	fmt.Fprintf(out, "Restored into %s: %d files, %d records, %d trades, %d values (backup made %s by taxfold %s).\n", c.dir, info.Files, info.Records, info.Trades, info.Values, info.Created, info.Version)
+	return nil
+}
+
+// cmdSheet prints the filing sheet: each figure against its form line.
+func cmdSheet(out io.Writer, a *app.App, c common) error {
+	sh, err := a.FilingSheet(c.year)
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, sh)
+	}
+	fmt.Fprintf(out, "Filing sheet for %d: %s (line numbers from the %d forms)\n", sh.Year, strings.Join(sh.Forms, " and "), sh.FormYear)
+	form := ""
+	for _, l := range sh.Lines {
+		if l.Form != form {
+			form = l.Form
+			fmt.Fprintf(out, "\n%s  (%s)\n", form, sh.FormSources[form])
+		}
+		mark := "   "
+		if l.Status == "check" {
+			mark = "[?]"
+		}
+		amount := ""
+		if l.Amount != nil {
+			amount = l.Amount.String()
+		}
+		if l.Count > 0 {
+			amount = fmt.Sprintf("%d disposals, %s", l.Count, amount)
+		}
+		fmt.Fprintf(out, "%s %-24s %s\n    %s\n", mark, l.Line, l.Text, amount)
+		for _, o := range l.Options {
+			fmt.Fprintf(out, "      - %s\n", o)
+		}
+		if l.Note != "" {
+			fmt.Fprintf(out, "    %s\n", l.Note)
+		}
+	}
+	if len(sh.Lines) == 0 {
+		fmt.Fprintln(out, "\nNothing to enter for this year from the records imported.")
+	}
+	fmt.Fprintln(out)
+	for _, n := range sh.Notes {
+		fmt.Fprintf(out, "- %s\n", n)
+	}
+	fmt.Fprintf(out, "\n[?] taxfold cannot tell which line: choose from the options.  `taxfold explain FIGURE-ID` shows the rows behind an amount.\n\n%s\n", sh.Notice)
+	return nil
+}
+
+// multiFlag is a flag that may be given more than once.
+type multiFlag []string
+
+func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
+func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
+
+// cmdReliefs lists a year's credits and reliefs, or adds a claim.
+func cmdReliefs(out io.Writer, a *app.App, c common, pos []string, f app.ReliefForm, receipts []string) error {
+	switch {
+	case len(pos) == 0:
+	case pos[0] == "add" && len(pos) == 2:
+		f.Year, f.Kind = c.year, pos[1]
+		files := map[string][]byte{}
+		for _, p := range receipts {
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				return fmt.Errorf("receipt: %w", err)
+			}
+			files[filepath.Base(p)] = raw
+		}
+		v, err := a.AddRelief(f, files)
+		if err != nil {
+			return err
+		}
+		if c.json {
+			return writeJSON(out, v)
+		}
+		fmt.Fprintf(out, "Added %s: %s\n(`taxfold value remove %s` takes it out; it stays listed.)\n\n", v.ID, v.Summary, v.ID)
+	default:
+		return fmt.Errorf("usage: taxfold reliefs [--year Y] | taxfold reliefs add KIND --year Y [--amount EUR] [--receipt FILE]...\n  KIND is one of: %s", strings.Join(app.ReliefKinds(), ", "))
+	}
+	rv, err := a.Reliefs(c.year)
+	if err != nil {
+		return err
+	}
+	if c.json && len(pos) == 0 {
+		return writeJSON(out, rv)
+	}
+	fmt.Fprintf(out, "Credits and reliefs for %d (claim by %s)\n", rv.Year, rv.ClaimBy)
+	if rv.Expired {
+		fmt.Fprintln(out, "The four-year time limit for this year has passed.")
+	}
+	for _, l := range rv.Lines {
+		fmt.Fprintf(out, "\n%s\n  claimed %s, allowed %s, saves about %s\n  Form 12: %s.  Form 11: line %s\n", l.Label, l.Claimed, l.Allowed, l.Saving, l.Form12, l.Form11)
+		for _, d := range l.Detail {
+			fmt.Fprintf(out, "  - %s\n", d)
+		}
+	}
+	if len(rv.Lines) == 0 {
+		fmt.Fprintf(out, "\nNo claims entered for %d. Add one with `taxfold reliefs add KIND --year %d --amount EUR`.\n", rv.Year, rv.Year)
+	} else {
+		fmt.Fprintf(out, "\nEstimated tax saved: %s\n", rv.Total)
+	}
+	for _, fl := range rv.Flags {
+		fmt.Fprintf(out, "[!] %s\n", fl.Message)
+	}
+	fmt.Fprintf(out, "\n%s\n", rv.Notice)
+	return nil
+}
+
+// cmdWhatIf shows the tax on a sale the person is considering.
+func cmdWhatIf(out io.Writer, a *app.App, c common, f app.SaleForm) error {
+	w, err := a.WhatIf(f)
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, w)
+	}
+	regime := "CGT"
+	if w.Regime == "exit_tax" {
+		regime = "exit tax"
+	}
+	fmt.Fprintf(out, "What if you sell %s %s on %s (nothing is stored)\n\n", report.Qty(w.Qty), w.Asset, w.Date)
+	fmt.Fprintf(out, "  Proceeds   %s\n  Cost       %s\n  Gain       %s\n", w.Proceeds, w.Cost, w.Gain)
+	if w.RestrictedLoss.Minor != 0 {
+		fmt.Fprintf(out, "  Restricted %s (4-week rule)\n", w.RestrictedLoss)
+	}
+	fmt.Fprintf(out, "\nMatched with (in order):\n")
+	for _, l := range w.Lots {
+		fmt.Fprintf(out, "  %s units bought %s, costing %s\n", report.Qty(l.Qty), l.Date, l.Cost)
+	}
+	fmt.Fprintf(out, "\n%d %s: %s now, %s with this sale: %s more", w.Year, regime, w.TaxBefore, w.TaxAfter, w.Extra)
+	if w.Due != "" {
+		fmt.Fprintf(out, ", due %s", w.Due)
+	}
+	fmt.Fprintln(out)
+	if w.TaxFreeQty != nil {
+		fmt.Fprintf(out, "  - At this price, selling up to %s %s on %s adds no CGT.\n", report.Qty(*w.TaxFreeQty), w.Asset, w.Date)
+	}
+	for _, n := range w.Notes {
+		fmt.Fprintf(out, "  - %s\n", n)
+	}
+	fmt.Fprintf(out, "\n%s\n", w.Notice)
+	return nil
+}
+
+// cmdDocuments lists the year-end documents to download and keep.
+func cmdDocuments(out io.Writer, a *app.App, c common) error {
+	d := a.Documents(c.year)
+	if c.json {
+		return writeJSON(out, d)
+	}
+	fmt.Fprintf(out, "Documents to keep for %d (as of %s)\n", d.Year, d.AsOf)
+	if len(d.Items) == 0 {
+		fmt.Fprintln(out, "\nNothing imported yet.")
+	}
+	last := ""
+	for _, it := range d.Items {
+		if it.Institution != last {
+			fmt.Fprintf(out, "\n%s\n", it.Institution)
+			last = it.Institution
+		}
+		mark := map[string]string{"covered": "[x]", "gaps": "[!]", "unchecked": "[?]", "get": "[ ]"}[it.Status]
+		fmt.Fprintf(out, "  %s %s\n      %s\n", mark, it.Document, it.Why)
+		if it.Detail != "" {
+			fmt.Fprintf(out, "      %s\n", it.Detail)
+		}
+	}
+	fmt.Fprintf(out, "\n[x] your files cover the year  [!] they start late or stop early  [?] too few records to tell  [ ] download and keep it\n\n%s\n", d.Notice)
+	return nil
+}
+
+// cmdEvidence writes the year's evidence pack to a zip file.
+func cmdEvidence(out io.Writer, a *app.App, c common, path string) error {
+	if path == "" {
+		path = fmt.Sprintf("taxfold-evidence-%d.zip", c.year)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("evidence: %w (choose another --out; an existing file is never overwritten)", err)
+	}
+	pack, err := a.EvidencePack(c.year, f)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(path)
+		return err
+	}
+	if c.json {
+		return writeJSON(out, pack)
+	}
+	fmt.Fprintf(out, "Wrote %s: %d files for tax year %d.\n", path, len(pack.Entries), pack.Year)
+	for _, m := range pack.Missing {
+		fmt.Fprintf(out, "  missing: %s (its stored copy is gone; re-import it)\n", m)
+	}
+	fmt.Fprintf(out, "Check it with: unzip -p %s SHA256SUMS\n\n%s\n", path, pack.Notice)
+	return nil
+}
+
 func cmdReview(out io.Writer, a *app.App, c common, pos []string) error {
 	action := ""
 	if len(pos) > 0 {
@@ -526,6 +924,15 @@ func cmdReview(out io.Writer, a *app.App, c common, pos []string) error {
 			return err
 		}
 		fmt.Fprintf(out, "Applied %d change(s).\n", n)
+		return nil
+	case "drop":
+		if len(pos) != 2 {
+			return fmt.Errorf("usage: taxfold review drop RECORD-ID")
+		}
+		if err := a.Unqueue(pos[1]); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Dropped the queued change for %s.\n", pos[1])
 		return nil
 	case "discard":
 		if err := a.S.DiscardQueue(); err != nil {
@@ -552,7 +959,7 @@ func cmdReview(out io.Writer, a *app.App, c common, pos []string) error {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", e.RecordID, e.From, e.To, by)
 		}
 		tw.Flush()
-		fmt.Fprintln(out, "\nRun `taxfold review apply` to commit or `taxfold review discard` to drop.")
+		fmt.Fprintln(out, "\nRun `taxfold review apply` to commit, `taxfold review drop ID` to drop one, or `taxfold review discard` to drop all.")
 		return nil
 	}
 	return fmt.Errorf("unknown review action %q", action)
@@ -908,12 +1315,23 @@ func cmdPlan(out io.Writer, a *app.App, c common) error {
 		}
 		tw.Flush()
 		fmt.Fprintln(out, "Break-even and tax-free prices are per unit, in euro, for selling the whole holding.")
+		for _, h := range p.Holdings {
+			if h.TaxFreeQty != nil {
+				fmt.Fprintf(out, "At your price of €%s you can sell up to %s %s now tax-free (a gain of %s).\n", h.Price, report.Qty(*h.TaxFreeQty), h.Asset, h.TaxFreeGain)
+			}
+		}
 	}
 	for _, w := range p.Warnings {
 		fmt.Fprintf(out, "\n! %s", w)
 	}
 	if len(p.Warnings) > 0 {
 		fmt.Fprintln(out)
+	}
+	if p.Open && len(p.ExemptionNotes) > 0 {
+		fmt.Fprintln(out, "\nBefore selling to use the exemption:")
+		for _, n := range p.ExemptionNotes {
+			fmt.Fprintf(out, "  - %s\n    Source: %s\n", n.Text, n.Source)
+		}
 	}
 	fmt.Fprintf(out, "\n%s\n", p.Notice)
 	return nil

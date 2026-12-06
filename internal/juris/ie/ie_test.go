@@ -194,7 +194,7 @@ func TestUnsupportedYear(t *testing.T) {
 func TestEveryRuleHasSource(t *testing.T) {
 	for _, y := range Years() {
 		r, _ := For(y)
-		for _, v := range r.All() {
+		for _, v := range append(append(r.All(), r.SchemeCost), r.Reliefs.all()...) {
 			if v.ID == "" || !strings.HasPrefix(v.Source, "https://") {
 				t.Errorf("%d: rule %q has no source", y, v.ID)
 			}

@@ -54,7 +54,7 @@ State:
   `claude/sqlite-migration-qj790j` with its own PR; branch from it if that PR
   is still open.
 - Go modules download in this sandbox (proxy.golang.org and sum.golang.org are
-  allowed). `modernc.org/sqlite` is pinned to v1.45.0 to stay on Go 1.24.
+  allowed). `modernc.org/sqlite` was pinned to v1.45.0 for Go 1.24 until the Go 1.27 move (2026-12-06).
 
 - The same branch also carries the AI/analytics plan and `taxfold mcp` (A1).
   MCP was checked with raw JSON-RPC sessions against the real binary; an
@@ -102,8 +102,80 @@ Open items first, then what is done (for the record).
 5. **ETFs from ISINs**: done for DEGIRO (UCITS in the name, or an IE/LU ISIN
    from a fund provider). Still to do: other brokers' exports with ISINs.
 6. **More dividend treaties** beyond the US (UK, Germany, ...) as needed.
-7. **Form 11 scope**: rental income, self-employment, preliminary tax, the 3%
+7. **First release**: when the user is happy with the state of `main`, they
+   tag `v0.1.0`; check the CI's macOS and Windows test runs before that, and
+   try the Windows binary once on a real PC (data directory, `serve`, file
+   paths). Then drop "No version has been tagged yet" from the README.
+8. **Form 11 scope**: rental income, self-employment, preliminary tax, the 3%
    USC surcharge on non-PAYE income over €100,000, medical-card USC, Class S PRSI.
+
+Agreed 2026-12-06 (user: "do 2, 3 and 4"), in build order. Each one gets an
+`internal/app` function, a CLI command, a web route and, where it reads
+well, a TUI view (AGENTS.md #10).
+
+9. **Evidence pack**: one zip per year with the report, every figure's
+   explanation, the source files by SHA-256, applied history and entered
+   values; for an accountant or a Revenue query. Done (`taxfold evidence`).
+10. **Encrypted backup and restore** of a profile (database snapshot plus
+    blobs), passphrase-protected, nothing sent anywhere. Done (`taxfold backup`, `restore`).
+11. **Year-end document checklist**: for each institution imported, which
+    annual documents to download and whether the year is covered. Done
+    (`taxfold documents`, the Checks page and the TUI), per account as the
+    checks name it.
+12. **What if I sell**: holding, quantity, price and date give the lots
+    matched (first in, first out and the 4-week rule), the gain, the CGT
+    after exemption and losses, and when it is due. Done (`taxfold whatif`, the Plan
+    page): the sale is added to the real computation, nothing is stored.
+13. **Using the annual exemption**: how much gain can still be realised tax
+    free before 31 December, per holding at a price you enter, with the
+    4-week buy-back rule and the spouse rule spelled out. Done: the Plan's "tax-free to
+    sell now" per holding with a price, and in each what-if; notes from
+    Revenue's pages. Revenue's s581 manual says "the same person in the same
+    capacity" and is silent on a spouse buying back, so taxfold says so and
+    does not decide (#7).
+14. **Couples**: a profile each and a joint view; the exemption is per
+    person, losses can be set against a spouse's gains when jointly assessed.
+15. **Excess foreign withholding**: tax withheld above the treaty rate (not
+    creditable), per institution, with the W-8BEN fix.
+16. **Filing sheet**: each figure against the form section where it is
+    entered (Form 12, Form 11, CG1), in entry order. Done (`taxfold sheet`, Filing
+    sheet page, MCP `get_filing_sheet`): line numbers read from Revenue's
+    2025 paper forms (each set names its year); lines that depend on a
+    bank's or company's country, unquoted shares or Irish-domiciled ETFs are
+    "check" with the options. New figures `cgt.charged.initial/later` give
+    CG1 lines 24 and 25.
+17. **PAYE credits and reliefs**: medical expenses, rent tax credit, remote
+    working relief, tuition fees, flat-rate expenses, pension and AVC limits,
+    as entered values with receipts as evidence; the 4-year claim window.
+    Done for 2026 (`taxfold reliefs`, Credits and reliefs page, MCP
+    `get_reliefs`): health expenses at 20% (less refunds), the rent credit
+    (€1,000, €2,000 jointly), remote working (30% of bills by days, at your
+    marginal rate), tuition fees (€7,000 cap, the 2026 disregard pending the
+    Finance Act 2026), flat-rate expenses (marginal rate) and pension
+    contributions by age band up to €115,000 of earnings. Each line names
+    its Form 12 panel and Form 11 line. Receipts are kept by SHA-256 and go
+    in the evidence pack. Not yet: nursing home fees, AVCs through payroll,
+    the flat-rate list itself (you enter your occupation's amount), lines on
+    the Filing sheet.
+18. **RSU and ESPP**: shares acquired through an employer, with cost at the
+    market value taxed through payroll; sell-to-cover; the ESPP discount.
+    Done: the trades template's `scheme` and `market_value_eur` columns; the
+    cost is the market value on the day (s552, Revenue's Share Schemes
+    manual ch. 8; Revenue's RSU and ESPP examples as tests), the amount
+    taxed through payroll is a figure not to declare again, sell-to-cover
+    sales are matched with the day's shares by the 4-week rule, and shares
+    received at no cost are flagged. Not yet: broker exports (Morgan
+    Stanley at Work, Schwab, E*Trade, Fidelity) read directly, share
+    options, and ESPPs drafted as options before 2024 (taxed by the
+    employee, not through payroll).
+19. **More brokers and exchanges** (unverified until a real export is seen):
+    Trading 212, Interactive Brokers, Trade Republic, eToro, Coinbase,
+    Kraken; coins moved between your own exchanges matched.
+
+Also open, from the same review (group 1): the deemed-disposal credit (enter
+the value on the 8-year date, compute the exit tax and credit it on the
+eventual sale), a flag for gains on foreign currency, and suggestions learned
+from your own corrections.
 
 Done:
 
@@ -128,6 +200,15 @@ Done:
 - AI: A1 to A5 (see below).
 - Web app: every page in Svelte + kit-ui over the JSON API; html/template
   pages removed.
+- TUI (2026-12-06): `taxfold tui` on Bubble Tea v2 and kenn-io's kit
+  (tui/*), with Go 1.27.4; Checklist with figure explanations, Records with
+  one-key kind queueing, Review (drop one, apply or discard after y), Plan,
+  Year by year, Checks. `review drop ID` and the Review page's Drop button
+  came with it. `version --json` prints kit's provenance record, which the
+  release workflow checks against the built binary.
+- Distribution (2026-12-03): CI (`make check` on Linux, Go tests on macOS
+  and Windows) and a release workflow: a `v*` tag builds Linux, macOS and
+  Windows binaries (`make dist`) with SHA256SUMS on a GitHub release.
 
 ## AI and analytics plan (agreed 2026-12-01)
 

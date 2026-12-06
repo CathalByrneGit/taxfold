@@ -1,14 +1,17 @@
 <script lang="ts">
   import { AppSidebar, Notice, SelectDropdown, ThemeToggle, TopBar, type SidebarGroup } from "@kenn-io/kit-ui";
   import {
+    BookOpen,
     Calendar,
     ChartColumn,
     ChartLine,
+    ClipboardList,
     Download,
     FileText,
     List,
     ListChecks,
     PenLine,
+    Receipt,
     Search,
     Settings as SettingsIcon,
     Tag,
@@ -18,8 +21,11 @@
   import { initRouter, navigate, param, route, setParam } from "./lib/router.svelte";
   import Checklist from "./views/Checklist.svelte";
   import Checks from "./views/Checks.svelte";
+  import Sheet from "./views/Sheet.svelte";
+  import Reliefs from "./views/Reliefs.svelte";
   import Deadlines from "./views/Deadlines.svelte";
   import Formats from "./views/Formats.svelte";
+  import Glossary from "./views/Glossary.svelte";
   import Import from "./views/Import.svelte";
   import Plan from "./views/Plan.svelte";
   import Records from "./views/Records.svelte";
@@ -55,6 +61,8 @@
   }
   const pages: PageDef[] = $derived([
     { id: "checklist", label: "Checklist", path: "/", icon: ListChecks },
+    { id: "sheet", label: "Filing sheet", path: "/sheet", icon: ClipboardList },
+    { id: "reliefs", label: "Credits and reliefs", path: "/reliefs", icon: Receipt },
     { id: "records", label: "Records", path: "/records", icon: List },
     { id: "review", label: meta?.queued ? `Review (${meta.queued})` : "Review", path: "/review", icon: PenLine },
     { id: "deadlines", label: "Deadlines", path: "/deadlines", icon: Calendar },
@@ -65,14 +73,16 @@
     { id: "settings", label: "Settings", path: "/settings", icon: SettingsIcon },
     { id: "values", label: "Values", path: "/values", icon: Tag },
     { id: "formats", label: "Formats", path: "/formats", icon: FileText },
+    { id: "glossary", label: "Glossary", path: "/glossary", icon: BookOpen },
   ]);
   const section = (id: string) => {
     const p = pages.find((x) => x.id === id)!;
     return { id: p.id, label: p.label, href: p.path + q, icon: p.icon, viewRuns: [] };
   };
   const groups: SidebarGroup[] = $derived([
-    { label: year ? `Tax year ${year}` : "Tax year", sections: ["checklist", "records", "review", "deadlines", "plan", "summary", "checks"].map(section) },
+    { label: year ? `Tax year ${year}` : "Tax year", sections: ["checklist", "sheet", "reliefs", "records", "review", "deadlines", "plan", "summary", "checks"].map(section) },
     { label: "Data", sections: ["import", "settings", "values", "formats"].map(section) },
+    { label: "Help", sections: ["glossary"].map(section) },
   ]);
   const current = $derived(pages.find((p) => p.path === route.path) ?? pages[0]!);
   const location = $derived({ section: current.id, view: null });
@@ -98,7 +108,7 @@
   <div class="column">
     <TopBar>
       {#snippet left()}
-        <strong class="title">{current.label + (year && ["checklist", "records", "plan", "checks"].includes(current.id) ? ` ${year}` : "")}</strong>
+        <strong class="title">{current.label + (year && ["checklist", "sheet", "reliefs", "records", "plan", "checks"].includes(current.id) ? ` ${year}` : "")}</strong>
       {/snippet}
       {#snippet right()}
         {#if yearOptions.length > 1}
@@ -115,7 +125,13 @@
       {#if error}
         <Notice tone="error" title="taxfold could not load" message={error} />
       {:else if meta}
-        {#if route.path === "/plan"}
+        {#if route.path === "/sheet"}
+          <Sheet {year} />
+        {:else if route.path === "/glossary"}
+          <Glossary />
+        {:else if route.path === "/reliefs"}
+          <Reliefs {year} />
+        {:else if route.path === "/plan"}
           <Plan {year} />
         {:else if route.path === "/summary"}
           <Summary />

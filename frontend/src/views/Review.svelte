@@ -20,10 +20,10 @@
   }
   $effect(load);
 
-  async function act(path: string, done: (r: Record<string, number | boolean>) => string) {
+  async function act(path: string, done: (r: Record<string, number | boolean>) => string, body: object = {}) {
     busy = true;
     try {
-      msg = done(await post<Record<string, number | boolean>>(path, {}));
+      msg = done(await post<Record<string, number | boolean>>(path, body));
       run = null;
       onqueued();
       load();
@@ -69,6 +69,7 @@
           <TableHeaderCell label="Amount" numeric />
           <TableHeaderCell label="Change" />
           <TableHeaderCell label="Suggested by" />
+          <TableHeaderCell label="" />
         {/snippet}
         {#each view.rows as row (row.edit.record_id)}
           <tr>
@@ -77,6 +78,16 @@
             <td class="num">{money(row.record.amount)}</td>
             <td><Chip size="sm" tone="muted">{row.edit.from}</Chip> → <Chip size="sm" tone="info">{row.edit.to}</Chip></td>
             <td class="small">{row.edit.suggested_by ? `${row.edit.suggested_by}: ${row.edit.reason ?? ""}` : "you"}</td>
+            <td>
+              <Button
+                size="sm"
+                surface="outline"
+                label="Drop"
+                title="Drop this change; the record keeps its kind"
+                disabled={busy}
+                onclick={() => act("/api/review/drop", () => `Dropped the change to ${row.record.description}.`, { id: row.edit.record_id })}
+              />
+            </td>
           </tr>
         {/each}
       </Table>

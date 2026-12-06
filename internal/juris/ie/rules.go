@@ -40,6 +40,11 @@ type Rules struct {
 	// matched with shares bought in that many days before, and a loss is
 	// restricted if they are bought back within that many days after.
 	ShareWindowDays Value
+	// SchemeCost is the share of market value that is the CGT cost of
+	// shares from an employer scheme: the price paid plus the amount taxed
+	// as income (TCA 1997 s552), or the market value for shares already in
+	// issue; for RSUs and ESPP shares both come to the market value on the day.
+	SchemeCost Value
 	// USC: total income at or below USCExempt pays none; above it, every
 	// euro is charged band by band. The last band has no limit (Upto zero).
 	// Empty for a year whose rates taxfold does not have yet.
@@ -49,6 +54,9 @@ type Rules struct {
 	// for the year, in parts per million (a mid-year change gives a blended
 	// annual rate). Zero when taxfold does not have it yet.
 	PRSIUnearned Value
+	// Reliefs are the PAYE credits and reliefs taxfold works out from
+	// amounts the person enters. Empty (ID "") for a year it lacks.
+	Reliefs ReliefRules
 }
 
 // USCBand charges Rate on income up to Upto (EUR cents); a zero Upto means
@@ -70,6 +78,18 @@ const (
 	srcDebtsS541     = "https://www.irishstatutebook.ie/1997/en/act/pub/0039/sec0541.html"
 	srcShareExchange = "https://www.revenue.ie/en/tax-professionals/tdm/income-tax-capital-gains-tax-corporation-tax/part-19/19-04-10.pdf"
 	srcS584          = "https://www.irishstatutebook.ie/1997/en/act/pub/0039/sec0584.html"
+	srcHealth        = "https://www.revenue.ie/en/personal-tax-credits-reliefs-and-exemptions/health-and-age/health-expenses/index.aspx"
+	srcRentCredit    = "https://www.revenue.ie/en/personal-tax-credits-reliefs-and-exemptions/land-and-property/rent-credit/how-much-claim.aspx"
+	srcRemoteWork    = "https://www.revenue.ie/en/jobs-and-pensions/eworking/calculate-allowable-remote-working-costs.aspx"
+	srcTuition       = "https://www.revenue.ie/en/personal-tax-credits-reliefs-and-exemptions/education/tuition-fees-paid-for-third-level-education/how-do-you-calculate-the-relief.aspx"
+	srcPensionLimits = "https://www.revenue.ie/en/jobs-and-pensions/pension/relief/tax-relief-limits.aspx"
+	srcFlatRate      = "https://www.revenue.ie/en/personal-tax-credits-reliefs-and-exemptions/documents/flat-rate-expenses.pdf"
+	srcRSU           = "https://www.revenue.ie/en/additional-incomes/employment-related-shares/taxation-of-employment-related-shares/restricted-stock-units.aspx"
+	srcRSUManual     = "https://www.revenue.ie/en/tax-professionals/tdm/share-schemes/chapter-02.pdf"
+	srcESPP          = "https://www.revenue.ie/en/additional-incomes/employment-related-shares/taxation-of-employment-related-shares/employee-share-purchase-plans.aspx"
+	srcSchemeCost    = "https://www.revenue.ie/en/tax-professionals/tdm/share-schemes/Chapter-08.pdf"
+	srcFourYear      = "https://www.revenue.ie/en/personal-tax-credits-reliefs-and-exemptions/four-year-rule/index.aspx"
+	srcCGTLoss       = "https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/if-you-make-a-loss.aspx"
 	srcS581          = "https://www.revenue.ie/en/tax-professionals/tdm-wm/income-tax-capital-gains-tax-corporation-tax/part-19/19-04-03.pdf"
 	srcUSC           = "https://www.revenue.ie/en/jobs-and-pensions/usc/standard-rates-thresholds.aspx"
 	srcUSCDeposit    = "https://www.revenue.ie/en/additional-incomes/dirt/index.aspx"
@@ -90,6 +110,7 @@ func base(year int) Rules {
 		DWTRate:           Value{"ie.dwt.rate", "Dividend withholding tax on Irish dividends", 2500, "bps", srcDividends},
 		NonPAYENetLimit:   Value{"ie.nonpaye.net", "Net non-PAYE income limit for Form 12", 500000, "EUR cents", srcWhichReturn},
 		NonPAYEGrossLimit: Value{"ie.nonpaye.gross", "Gross non-PAYE income limit for Form 12", 3000000, "EUR cents", srcWhichReturn},
+		SchemeCost:        Value{"ie.cgt.scheme.cost", "Shares from an employer (RSUs, ESPP): CGT cost is the price paid plus the amount taxed as income, i.e. the market value on the vesting or purchase day (TCA 1997 s552)", 10000, "bps", srcSchemeCost},
 		ShareWindowDays:   Value{"ie.cgt.s581.window", "Shares bought and sold within 4 weeks: identification and loss restriction (TCA 1997 s581)", 28, "days", srcS581},
 		DividendTreatyRate: map[string]Value{
 			// Ireland-US convention 1997, Article 10(2)(b): 15% on portfolio dividends.
@@ -112,6 +133,7 @@ var table = map[int]Rules{
 			{Value{}, Value{"ie.usc.rate4.2026", "USC rate on income above the third band", 800, "bps", srcUSC}},
 		}
 		// 4.2% to 30 September and 4.35% from 1 October 2026: 4.2375% on 2026 income.
+		r.Reliefs = reliefs2026()
 		r.PRSIUnearned = Value{"ie.prsi.unearned.2026", "PRSI on unearned income (dividends, interest) for 2026, blended for the 1 October rise", 42375, "ppm", srcPRSI2026}
 		return r
 	}(),

@@ -1,4 +1,4 @@
-.PHONY: build test lint check clean frontend frontend-deps frontend-test dev
+.PHONY: build test lint check clean frontend frontend-deps frontend-test dev dist
 
 BUN ?= bun
 
@@ -30,6 +30,26 @@ frontend-test: frontend-deps
 # token link `serve` prints once, then use http://127.0.0.1:5173.
 dev: frontend
 	go run ./cmd/taxfold serve & (cd frontend && $(BUN) run dev); kill %1
+
+# Release binaries for every platform in bin/dist, with SHA256SUMS. The
+# release workflow runs this on a version tag; VERSION defaults to git describe.
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null)
+SOURCE_TIME ?= $(shell git log -1 --format=%cI 2>/dev/null)
+DISTRIBUTION ?= local-dist
+LDFLAGS = -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) \
+	-X main.sourceTime=$(SOURCE_TIME) -X main.distribution=$(DISTRIBUTION)
+PLATFORMS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
+
+dist: frontend
+	rm -rf bin/dist && mkdir -p bin/dist
+	@for p in $(PLATFORMS); do \
+		os=$${p%/*}; arch=$${p#*/}; ext=; [ $$os = windows ] && ext=.exe; \
+		out=bin/dist/taxfold_$(VERSION)_$${os}_$${arch}$$ext; echo "  $$out"; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath \
+			-ldflags "$(LDFLAGS)" -o $$out ./cmd/taxfold || exit 1; \
+	done
+	cd bin/dist && sha256sum taxfold_* > SHA256SUMS
 
 clean:
 	rm -rf bin frontend/dist

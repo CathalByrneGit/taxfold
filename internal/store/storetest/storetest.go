@@ -199,6 +199,33 @@ func Run(t *testing.T, open Opener) {
 		}
 	})
 
+	t.Run("UnqueueOne", func(t *testing.T) {
+		s, dir := fresh(t)
+		if _, err := s.Import("aib.csv", Fixture(t, "aib_2026.csv"), ""); err != nil {
+			t.Fatal(err)
+		}
+		recs := s.Records()
+		for _, r := range recs[:3] {
+			if err := s.QueueEdit(r.ID, model.KindOtherIncome); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.UnqueueEdit(recs[1].ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.UnqueueEdit(recs[1].ID); err == nil {
+			t.Error("dropping a change that is not queued must fail")
+		}
+		s = reopen(t, s, dir)
+		q := s.Queue()
+		if len(q) != 2 || q[0].RecordID != recs[0].ID || q[1].RecordID != recs[2].ID {
+			t.Fatalf("queue after drop = %+v", q)
+		}
+		if r, _ := s.Record(recs[1].ID); r.Kind != recs[1].Kind || r.Version != recs[1].Version {
+			t.Fatalf("dropped record changed: %+v", r)
+		}
+	})
+
 	t.Run("QueueAppliesAndRulesRespectUser", func(t *testing.T) {
 		s, dir := fresh(t)
 		if _, err := s.Import("aib.csv", Fixture(t, "aib_2026.csv"), ""); err != nil {
@@ -393,6 +420,29 @@ func Run(t *testing.T, open Opener) {
 		}
 	})
 
+	t.Run("SnapshotTo", func(t *testing.T) {
+		s, _ := fresh(t)
+		Populate(t, s)
+		if _, err := s.AddInput(store.Input{Kind: "price", Body: json.RawMessage(`{"asset":"EXC"}`)}); err != nil {
+			t.Fatal(err)
+		}
+		dst := t.TempDir()
+		if err := s.SnapshotTo(dst); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SnapshotTo(dst); err == nil {
+			t.Error("a snapshot must never overwrite one already there")
+		}
+		c := open(t, dst)
+		defer c.Close()
+		if !reflect.DeepEqual(Take(s), Take(c)) {
+			t.Fatal("snapshot differs from the store it was taken from")
+		}
+		if !reflect.DeepEqual(s.Inputs(), c.Inputs()) {
+			t.Fatal("snapshot lost entered values")
+		}
+	})
+
 	t.Run("Inputs", func(t *testing.T) {
 		s, dir := fresh(t)
 		if got := s.Inputs(); got == nil || len(got) != 0 {
@@ -437,6 +487,23 @@ func Run(t *testing.T, open Opener) {
 		if len(tr) != 3 || tr[1].Side != model.Split || tr[1].Qty != 3*model.QtyScale || tr[1].Total.Minor != 0 ||
 			tr[2].Side != model.Rename || tr[2].Asset != "NEWT" || tr[2].From != "SPLT" || tr[2].Qty != 0 {
 			t.Fatalf("trades = %+v", tr)
+		}
+	})
+
+	t.Run("SchemeTradesPersist", func(t *testing.T) {
+		s, dir := fresh(t)
+		if _, err := s.Import("scheme.csv", Fixture(t, "trades_scheme_2026.csv"), ""); err != nil {
+			t.Fatal(err)
+		}
+		tr := reopen(t, s, dir).Trades()
+		if len(tr) != 4 || tr[0].Scheme != model.SchemeRSU || tr[0].Paid == nil || tr[0].Paid.Minor != 0 || tr[0].Total.Minor != 4200000 ||
+			tr[2].Scheme != model.SchemeESPP || tr[2].Paid.Minor != 460000 || tr[2].Paid.Currency != "EUR" {
+			t.Fatalf("trades = %+v", tr)
+		}
+		for _, i := range []int{1, 3} {
+			if tr[i].Scheme != "" || tr[i].Paid != nil {
+				t.Fatalf("sell %d = %+v", i, tr[i])
+			}
 		}
 	})
 

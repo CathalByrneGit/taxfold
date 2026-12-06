@@ -47,6 +47,9 @@ type Store interface {
 	ApplyQueue() (int, error)
 	// DiscardQueue drops all pending edits.
 	DiscardQueue() error
+	// UnqueueEdit drops the pending edit for one record (an error if none is
+	// queued). The record keeps its current kind.
+	UnqueueEdit(id string) error
 	// History lists applied edits, oldest first.
 	History() []Edit
 	// Settings returns a copy of the profile settings.
@@ -70,6 +73,11 @@ type Store interface {
 	RecordModelCall(c ModelCall) error
 	// ModelCalls lists every model call, oldest first.
 	ModelCalls() []ModelCall
+	// SnapshotTo writes a consistent copy of the database into the empty
+	// profile directory dir, even while other processes use this one.
+	// Opening the backend at dir, with the blobs copied there, gives the
+	// same store (backups).
+	SnapshotTo(dir string) error
 	// Close releases the backend.
 	Close() error
 }

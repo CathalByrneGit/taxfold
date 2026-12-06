@@ -191,7 +191,7 @@ func TestToolList(t *testing.T) {
 		}
 	}
 	sort.Strings(names)
-	want := []string{"explain_figure", "get_plan", "get_report", "get_review_queue", "get_settings", "get_summary", "import_file",
+	want := []string{"explain_figure", "get_filing_sheet", "get_glossary", "get_plan", "get_reliefs", "get_report", "get_review_queue", "get_settings", "get_summary", "import_file",
 		"list_deadlines", "list_files", "list_profiles", "list_records", "list_trades", "list_values", "list_years", "queue_kind_change", "run_checks", "test_mapping"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("tools = %v\nwant    %v", names, want)
@@ -399,7 +399,11 @@ func TestStringIDsEchoed(t *testing.T) {
 func ExampleServer_Serve() {
 	dir, _ := os.MkdirTemp("", "taxfold-mcp")
 	defer os.RemoveAll(dir)
-	a, _ := app.Open(dir)
+	a, err := app.Open(dir)
+	if err != nil {
+		fmt.Println(err) // fails the example with the reason, not a nil panic
+		return
+	}
 	defer a.Close()
 	var out bytes.Buffer
 	New(a, "dev", nil).Serve(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n"), &out)

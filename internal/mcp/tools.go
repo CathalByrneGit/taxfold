@@ -327,6 +327,66 @@ func (s *Server) toolList() []tool {
 			},
 		},
 		{
+			Name:        "get_glossary",
+			Title:       "Glossary",
+			Description: "Plain-English meanings of the tax terms taxfold uses (CGT, DIRT, DWT, exit tax, deemed disposal, Form 11, the 4-week rule...), each with its Revenue source. Optional query filters by name.",
+			Input:       object(map[string]any{"query": map[string]any{"type": "string", "description": "part of a term, e.g. \"exit\""}}),
+			ReadOnly:    true, Idempotent: true,
+			run: func(args json.RawMessage) (any, error) {
+				var in struct {
+					Query string `json:"query"`
+				}
+				if err := decode(args, &in); err != nil {
+					return nil, err
+				}
+				return s.a.Glossary(in.Query), nil
+			},
+		},
+		{
+			Name:  "get_reliefs",
+			Title: "Credits and reliefs",
+			Description: "The PAYE credits and reliefs the person entered for a tax year (health expenses, rent, remote working, tuition fees, flat-rate expenses, pension contributions): " +
+				"what each allows, the estimated tax saved, the Form 12 panel and Form 11 line, and the four-year claim deadline. Read-only: claims are entered by the person.",
+			Input:    object(map[string]any{"year": yearProp}),
+			ReadOnly: true, Idempotent: true,
+			run: func(args json.RawMessage) (any, error) {
+				var in struct {
+					Year int `json:"year"`
+				}
+				if err := decode(args, &in); err != nil {
+					return nil, err
+				}
+				if in.Year == 0 {
+					in.Year = s.a.Years()[0]
+				}
+				return s.a.Reliefs(in.Year)
+			},
+		},
+		{
+			Name:  "get_filing_sheet",
+			Title: "Filing sheet",
+			Description: "Where each figure goes on the forms for a tax year (Form 12 or Form 11, and CG1), in form order, with line numbers from Revenue's paper forms. " +
+				"Lines with status \"check\" depend on something taxfold cannot tell (for example the bank's country); options lists the candidates. taxfold never files anything.",
+			Input:    object(map[string]any{"year": yearProp}),
+			ReadOnly: true, Idempotent: true,
+			run: func(args json.RawMessage) (any, error) {
+				var in struct {
+					Year int `json:"year"`
+				}
+				if err := decode(args, &in); err != nil {
+					return nil, err
+				}
+				if in.Year == 0 {
+					ys := s.a.Years()
+					if len(ys) == 0 {
+						return nil, errors.New("no tax year has data yet: import a file first")
+					}
+					in.Year = ys[0]
+				}
+				return s.a.FilingSheet(in.Year)
+			},
+		},
+		{
 			Name:  "list_values",
 			Title: "Values the person entered",
 			Description: "Values no file holds that the person typed in: coin prices (valuing crypto rewards) and the market values that settle a merger or spin-off. " +
