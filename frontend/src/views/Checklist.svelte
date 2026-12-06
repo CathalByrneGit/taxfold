@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Glossed from "../components/Glossed.svelte";
   import { Card, Chip, EmptyState, Notice, Spinner, Table, TableHeaderCell, TableSort } from "@kenn-io/kit-ui";
   import { get, money, qty, ruleValue, type Disposal, type Explanation, type Report } from "../lib/api";
 
@@ -53,7 +54,7 @@
         <div class="cards">
           {#each report.tasks as t (t.id)}
             <Card title={t.title} meta={t.due ? `By ${t.due}` : undefined}>
-              <p class="small">{t.detail}</p>
+              <p class="small"><Glossed text={t.detail} /></p>
             </Card>
           {/each}
         </div>
@@ -64,7 +65,7 @@
           <h2>Needs your decision <Chip tone="warning" size="sm">{report.flags.length}</Chip></h2>
           <div class="flags">
             {#each report.flags as f (f.id)}
-              <Notice tone="warning" variant="inline" message={f.message} />
+              <Notice tone="warning" variant="inline"><div><Glossed text={f.message} /></div></Notice>
             {/each}
           </div>
         </section>
@@ -84,7 +85,7 @@
             {/snippet}
             {#each report.figures as f (f.id)}
               <tr class="clickable" class:selected={selected === f.id} onclick={() => (selected = selected === f.id ? null : f.id)}>
-                <td>{f.label}<div class="muted small mono">{f.id}</div></td>
+                <td><Glossed text={f.label} /><div class="muted small mono">{f.id}</div></td>
                 <td>{f.form ?? ""}</td>
                 <td class="num">{money(f.amount)}</td>
               </tr>
@@ -132,7 +133,7 @@
         {:else}
           <h2>{detail.figure.label}</h2>
           <p class="amount num">{money(detail.figure.amount)}</p>
-          {#if detail.figure.note}<p class="small">{detail.figure.note}</p>{/if}
+          {#if detail.figure.note}<p class="small"><Glossed text={detail.figure.note} /></p>{/if}
           {#if detail.records.length}
             <h3>Records ({detail.records.length})</h3>
             <ul>

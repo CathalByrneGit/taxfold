@@ -327,6 +327,22 @@ func (s *Server) toolList() []tool {
 			},
 		},
 		{
+			Name:        "get_glossary",
+			Title:       "Glossary",
+			Description: "Plain-English meanings of the tax terms taxfold uses (CGT, DIRT, DWT, exit tax, deemed disposal, Form 11, the 4-week rule...), each with its Revenue source. Optional query filters by name.",
+			Input:       object(map[string]any{"query": map[string]any{"type": "string", "description": "part of a term, e.g. \"exit\""}}),
+			ReadOnly:    true, Idempotent: true,
+			run: func(args json.RawMessage) (any, error) {
+				var in struct {
+					Query string `json:"query"`
+				}
+				if err := decode(args, &in); err != nil {
+					return nil, err
+				}
+				return s.a.Glossary(in.Query), nil
+			},
+		},
+		{
 			Name:  "get_reliefs",
 			Title: "Credits and reliefs",
 			Description: "The PAYE credits and reliefs the person entered for a tax year (health expenses, rent, remote working, tuition fees, flat-rate expenses, pension contributions): " +

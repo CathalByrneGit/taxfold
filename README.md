@@ -58,6 +58,11 @@ by when. It runs on your own computer. Ireland is the first country supported.
    sets every year side by side: interest, dividends, fees and realised gains,
    per institution.
 
+In the web app, tax terms (CGT, DIRT, exit tax, deemed disposal, Form 11,
+the 4-week rule...) are underlined: hover over one, or tab to it, for a
+plain-English meaning and the Revenue page it comes from. The Glossary page
+lists them all, as does `taxfold glossary [TERM]`.
+
 It never files anything with Revenue and never logs in to ROS or myAccount.
 
 ## Install
