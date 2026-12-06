@@ -105,23 +105,29 @@ func (a *App) Report(year int) (*ie.Result, error) { return a.report(year) }
 // report computes a year; extra are trades already in euro that are not
 // stored (a sale the person is only considering).
 func (a *App) report(year int, extra ...model.Trade) (*ie.Result, error) {
+	res, _, _, err := a.compute(year, extra...)
+	return res, err
+}
+
+// compute is report, also returning the euro records and trades it used.
+func (a *App) compute(year int, extra ...model.Trade) (res *ie.Result, recs []model.Record, trades []model.Trade, err error) {
 	trades, flags, rule, err := a.toEUR(a.S.Trades())
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	trades, priceRule, err := a.applyPrices(trades)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	trades = append(trades, extra...)
 	recs, payRule, err := a.recordsToEUR(a.records())
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	reorgs := a.activeReorgs()
-	res, err := ie.Compute(year, recs, trades, a.S.Settings(), ie.Inputs{Reorgs: reorgs, Rates: a.enteredRates(year)})
+	res, err = ie.Compute(year, recs, trades, a.S.Settings(), ie.Inputs{Reorgs: reorgs, Rates: a.enteredRates(year)})
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	res.Flags = append(res.Flags, flags...)
 	var est []string
@@ -149,7 +155,7 @@ func (a *App) report(year int, extra ...model.Trade) (*ie.Result, error) {
 			Label:  "Mergers and spin-offs resolved with the market values you entered (" + strings.Join(ids, ", ") + "; cost split by value, TCA 1997 s584)",
 			Source: "your entries: `taxfold value list`"})
 	}
-	return res, nil
+	return res, recs, trades, nil
 }
 
 // Years returns tax years that have data and are supported, newest first.
@@ -336,4 +342,13 @@ func (a *App) DividendInstitutions() []string {
 		}
 	}
 	return out
+}
+
+// FilingSheet maps the year's figures onto the lines of the forms to file.
+func (a *App) FilingSheet(year int) (*ie.Sheet, error) {
+	res, recs, trades, err := a.compute(year)
+	if err != nil {
+		return nil, err
+	}
+	return ie.FilingSheet(res, recs, trades, a.S.Settings())
 }

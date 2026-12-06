@@ -138,7 +138,12 @@ well, a TUI view (AGENTS.md #10).
 15. **Excess foreign withholding**: tax withheld above the treaty rate (not
     creditable), per institution, with the W-8BEN fix.
 16. **Filing sheet**: each figure against the form section where it is
-    entered (Form 12, Form 11, CG1), in entry order.
+    entered (Form 12, Form 11, CG1), in entry order. Done (`taxfold sheet`, Filing
+    sheet page, MCP `get_filing_sheet`): line numbers read from Revenue's
+    2025 paper forms (each set names its year); lines that depend on a
+    bank's or company's country, unquoted shares or Irish-domiciled ETFs are
+    "check" with the options. New figures `cgt.charged.initial/later` give
+    CG1 lines 24 and 25.
 17. **PAYE credits and reliefs**: medical expenses, rent tax credit, remote
     working relief, tuition fees, flat-rate expenses, pension and AVC limits,
     as entered values with receipts as evidence; the 4-year claim window.

@@ -386,6 +386,30 @@ export interface WhatIfResult {
   notice: string;
 }
 
+export interface SheetLine {
+  form: string;
+  line: string;
+  text: string;
+  amount?: Amount;
+  count?: number;
+  status: "enter" | "check";
+  options: string[];
+  note?: string;
+  figures: string[];
+  refs: string[];
+  source: string;
+}
+
+export interface FilingSheet {
+  year: number;
+  form_year: number;
+  forms: string[];
+  form_sources: Record<string, string>;
+  lines: SheetLine[];
+  notes: string[];
+  notice: string;
+}
+
 export interface ProfileInfo {
   name: string;
   institution: string;
