@@ -54,7 +54,7 @@ State:
   `claude/sqlite-migration-qj790j` with its own PR; branch from it if that PR
   is still open.
 - Go modules download in this sandbox (proxy.golang.org and sum.golang.org are
-  allowed). `modernc.org/sqlite` is pinned to v1.45.0 to stay on Go 1.24.
+  allowed). `modernc.org/sqlite` was pinned to v1.45.0 for Go 1.24 until the Go 1.27 move (2026-12-06).
 
 - The same branch also carries the AI/analytics plan and `taxfold mcp` (A1).
   MCP was checked with raw JSON-RPC sessions against the real binary; an
