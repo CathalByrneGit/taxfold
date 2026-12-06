@@ -399,7 +399,11 @@ func TestStringIDsEchoed(t *testing.T) {
 func ExampleServer_Serve() {
 	dir, _ := os.MkdirTemp("", "taxfold-mcp")
 	defer os.RemoveAll(dir)
-	a, _ := app.Open(dir)
+	a, err := app.Open(dir)
+	if err != nil {
+		fmt.Println(err) // fails the example with the reason, not a nil panic
+		return
+	}
 	defer a.Close()
 	var out bytes.Buffer
 	New(a, "dev", nil).Serve(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n"), &out)

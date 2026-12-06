@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"database/sql"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -135,5 +136,20 @@ func TestUpgradesOlderSchema(t *testing.T) {
 	}
 	if err := s.SaveMapping(store.Mapping{Name: "x", Signature: "s", Spec: []byte(`{}`)}); err != nil {
 		t.Fatalf("mappings table missing after upgrade: %v", err)
+	}
+}
+
+func TestFileURI(t *testing.T) {
+	q := url.Values{"_txlock": {"immediate"}}
+	for path, want := range map[string]string{
+		"/home/user/.taxfold/default/taxfold.db": "file:///home/user/.taxfold/default/taxfold.db?_txlock=immediate",
+		// A Windows drive path (after filepath.ToSlash): the drive belongs
+		// in the path, not the authority, or SQLite reads "C:" as a host.
+		"C:/Users/runner/AppData/Local/Temp/p/taxfold.db": "file:///C:/Users/runner/AppData/Local/Temp/p/taxfold.db?_txlock=immediate",
+		"/home/user/My Taxes/taxfold.db":                  "file:///home/user/My%20Taxes/taxfold.db?_txlock=immediate",
+	} {
+		if got := fileURI(path, q); got != want {
+			t.Errorf("fileURI(%q) = %q, want %q", path, got, want)
+		}
 	}
 }

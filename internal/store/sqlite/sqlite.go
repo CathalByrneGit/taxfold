@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -60,6 +61,16 @@ type cache struct {
 
 var _ store.Store = (*Store)(nil)
 
+// fileURI is the SQLite URI for an absolute, slash-separated path. A
+// Windows drive path ("C:/...") gets a leading slash, giving file:///C:/...;
+// without it the URI is file://C:/... and SQLite reads "C:" as a host.
+func fileURI(path string, q url.Values) string {
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return (&url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}).String()
+}
+
 // Open opens or creates the profile in dir.
 func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(store.BlobDir(dir), 0o700); err != nil {
@@ -75,8 +86,7 @@ func Open(dir string) (*Store, error) {
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "synchronous(FULL)")
 	q.Set("_txlock", "immediate")
-	dsn := (&url.URL{Scheme: "file", Path: filepath.ToSlash(abs), RawQuery: q.Encode()}).String()
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite", fileURI(filepath.ToSlash(abs), q))
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", abs, err)
 	}
