@@ -84,6 +84,16 @@ file unchanged, named by its SHA-256.
 
 Every command accepts `--json` for scripts and agents.
 
+## Evidence pack
+
+`taxfold evidence --year 2026` (or *Download evidence pack* on the Checklist)
+writes one zip with everything behind the year's figures: the report, every
+figure with the rows and rules that produced it, your imported files unchanged
+(named by SHA-256), the changes you applied or queued, the values you entered,
+the checks, any model calls, and a `SHA256SUMS` file. Give it to an accountant
+or keep it for a Revenue query; taxfold sends it nowhere, and the same data
+always gives the same zip.
+
 ## Keyboard interface (TUI)
 
 `taxfold tui` opens the same data in the terminal, for fast review:
