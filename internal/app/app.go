@@ -100,7 +100,11 @@ func (a *App) QueueKind(id, kind string) error {
 func (a *App) Unqueue(id string) error { return a.S.UnqueueEdit(id) }
 
 // Report computes a tax year.
-func (a *App) Report(year int) (*ie.Result, error) {
+func (a *App) Report(year int) (*ie.Result, error) { return a.report(year) }
+
+// report computes a year; extra are trades already in euro that are not
+// stored (a sale the person is only considering).
+func (a *App) report(year int, extra ...model.Trade) (*ie.Result, error) {
 	trades, flags, rule, err := a.toEUR(a.S.Trades())
 	if err != nil {
 		return nil, err
@@ -109,6 +113,7 @@ func (a *App) Report(year int) (*ie.Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	trades = append(trades, extra...)
 	recs, payRule, err := a.recordsToEUR(a.records())
 	if err != nil {
 		return nil, err

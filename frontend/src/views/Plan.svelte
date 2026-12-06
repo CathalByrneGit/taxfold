@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Chip, MetricCard, Notice, Spinner, Table, TableHeaderCell, TableSort } from "@kenn-io/kit-ui";
   import { get, money, qty, type Plan, type PlanHolding } from "../lib/api";
+  import WhatIf from "../components/WhatIf.svelte";
 
   let { year }: { year: number } = $props();
   let plan = $state<Plan | null>(null);
@@ -110,6 +111,8 @@
       <p class="muted">No shares or crypto held, from the files imported.</p>
     {/if}
   </section>
+
+  <WhatIf assets={plan.holdings.map((h) => h.asset)} />
 {/if}
 
 <style>

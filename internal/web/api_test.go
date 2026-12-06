@@ -468,3 +468,28 @@ func TestAPIScannedPDF(t *testing.T) {
 		t.Fatalf("import rows: %+v, records %+v", imp, recs)
 	}
 }
+
+func TestAPIWhatIf(t *testing.T) {
+	s, h := setup(t)
+	if _, err := s.a.Import("trades.csv", []byte("date,asset,side,quantity,total_eur\n2025-01-10,GAIN,buy,10,1000.00\n"), ""); err != nil {
+		t.Fatal(err)
+	}
+	var res struct {
+		Gain struct {
+			Minor int64 `json:"minor"`
+		} `json:"gain"`
+		Lots  []any    `json:"lots"`
+		Notes []string `json:"notes"`
+	}
+	w := postJSON(t, s, h, "/api/whatif", map[string]string{"asset": "GAIN", "price": "300", "date": "2026-06-01"})
+	decode(t, w, &res)
+	if w.Code != http.StatusOK || res.Gain.Minor != 200000 || len(res.Lots) != 1 || len(res.Notes) == 0 {
+		t.Fatalf("whatif: %d %s", w.Code, w.Body.String())
+	}
+	if w := postJSON(t, s, h, "/api/whatif", map[string]string{"asset": "GAIN", "qty": "11", "price": "1"}); w.Code != http.StatusBadRequest {
+		t.Fatalf("selling more than held: %d, want 400", w.Code)
+	}
+	if n := len(s.a.S.Trades()); n != 1 {
+		t.Fatalf("whatif stored a trade: %d trades", n)
+	}
+}

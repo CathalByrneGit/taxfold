@@ -124,7 +124,8 @@ well, a TUI view (AGENTS.md #10).
     checks name it.
 12. **What if I sell**: holding, quantity, price and date give the lots
     matched (first in, first out and the 4-week rule), the gain, the CGT
-    after exemption and losses, and when it is due.
+    after exemption and losses, and when it is due. Done (`taxfold whatif`, the Plan
+    page): the sale is added to the real computation, nothing is stored.
 13. **Using the annual exemption**: how much gain can still be realised tax
     free before 31 December, per holding at a price you enter, with the
     4-week buy-back rule and the spouse rule spelled out.
