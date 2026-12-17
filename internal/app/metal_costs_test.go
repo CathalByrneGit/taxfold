@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -41,9 +42,14 @@ func TestMetalCostsFromYahooAndECB(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		var ts, cl []string
-		for d, p := range series {
-			ts, cl = append(ts, fmt.Sprint(day(d))), append(cl, p)
+		// Days come back in order, as Yahoo gives them.
+		var days, ts, cl []string
+		for d := range series {
+			days = append(days, d)
+		}
+		sort.Strings(days)
+		for _, d := range days {
+			ts, cl = append(ts, fmt.Sprint(day(d))), append(cl, series[d])
 		}
 		fmt.Fprintf(w, `{"chart":{"result":[{"meta":{"currency":"USD","gmtoffset":0},"timestamp":[%s],"indicators":{"quote":[{"close":[%s]}]}}]}}`,
 			strings.Join(ts, ","), strings.Join(cl, ","))

@@ -86,3 +86,24 @@ func TestMetalPricedFromFutures(t *testing.T) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
 }
+
+func TestCloseOnIgnoresOrderAndFutureDays(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Out of order on purpose; 2023-01-04 is after the date asked for.
+		fmt.Fprint(w, `{"chart":{"result":[{"meta":{"currency":"USD","gmtoffset":0},`+
+			`"timestamp":[1672833600,1672401600,1672747200,1672315200],"indicators":{"quote":[{"close":[1900.5,1800,1846.0999755859375,null]}]}}]}}`)
+	}))
+	defer srv.Close()
+	// 1672747200 is 2023-01-03 12:00 UTC; 1672833600 is the 4th; 1672401600 the 30th.
+	price, cur, on, err := CloseOn(context.Background(), srv.Client(), srv.URL, "GC=F", "2023-01-03")
+	if err != nil || price != "1846.1" || cur != "USD" || on != "2023-01-03" {
+		t.Fatalf("got %q %q %q, %v", price, cur, on, err)
+	}
+	// A Sunday takes the Friday before.
+	if _, _, on, err := CloseOn(context.Background(), srv.Client(), srv.URL, "GC=F", "2023-01-01"); err != nil || on != "2022-12-30" {
+		t.Fatalf("sunday: on = %q, %v", on, err)
+	}
+	if _, _, _, err := CloseOn(context.Background(), srv.Client(), srv.URL, "GC=F", "2022-12-01"); err == nil {
+		t.Fatal("a date before every close should be an error")
+	}
+}

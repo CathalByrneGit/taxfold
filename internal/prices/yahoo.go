@@ -171,12 +171,14 @@ func CloseOn(ctx context.Context, client *http.Client, base, symbol, date string
 	}
 	r := body.Chart.Result[0]
 	closes := r.Indicators.Quote[0].Close
-	for i := len(r.Timestamp) - 1; i >= 0; i-- {
+	// The latest day not after the date, whatever order the days come in.
+	best, bestDay := "", ""
+	for i := range r.Timestamp {
 		if i >= len(closes) || closes[i] == nil {
 			continue
 		}
 		d := time.Unix(r.Timestamp[i]+r.Meta.GMTOffset, 0).UTC().Format("2006-01-02")
-		if d > date {
+		if d > date || d <= bestDay {
 			continue
 		}
 		v, ok := new(big.Rat).SetString(closes[i].String())
@@ -184,8 +186,10 @@ func CloseOn(ctx context.Context, client *http.Client, base, symbol, date string
 			continue
 		}
 		// Yahoo's floats carry noise from single precision (1846.0999755...).
-		p := strings.TrimRight(strings.TrimRight(v.FloatString(4), "0"), ".")
-		return p, r.Meta.Currency, d, nil
+		best, bestDay = strings.TrimRight(strings.TrimRight(v.FloatString(4), "0"), "."), d
+	}
+	if bestDay != "" {
+		return best, r.Meta.Currency, bestDay, nil
 	}
 	return "", "", "", fmt.Errorf("fetch prices: no close for %s on or just before %s", symbol, date)
 }
