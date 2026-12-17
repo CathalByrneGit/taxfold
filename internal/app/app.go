@@ -85,7 +85,7 @@ func (a *App) RecordsIn(year int, kind model.Kind) []model.Record {
 // TradesIn returns a tax year's trades (or AllYears). The result is never nil.
 func (a *App) TradesIn(year int) []model.Trade {
 	out := []model.Trade{}
-	for _, t := range a.S.Trades() {
+	for _, t := range a.trades() {
 		if year == AllYears || t.Year() == year {
 			out = append(out, t)
 		}
@@ -118,7 +118,7 @@ func (a *App) report(year int, extra ...model.Trade) (*ie.Result, error) {
 
 // compute is report, also returning the euro records and trades it used.
 func (a *App) compute(year int, extra ...model.Trade) (res *ie.Result, recs []model.Record, trades []model.Trade, err error) {
-	trades, flags, rule, err := a.toEUR(a.S.Trades())
+	trades, flags, rule, err := a.toEUR(a.trades())
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -148,7 +148,7 @@ func (a *App) compute(year int, extra ...model.Trade) (res *ie.Result, recs []mo
 			Message: fmt.Sprintf("%d interest payment(s) in %d are worked out from savings accounts you entered (amount, rate and dates), not from a statement. Check them against the bank's annual interest certificate before filing.", len(est), year),
 			Refs:    est})
 	}
-	for _, r := range []*ie.Value{rule, payRule, priceRule} {
+	for _, r := range []*ie.Value{rule, payRule, priceRule, a.editRule()} {
 		if r != nil {
 			res.Rules = append(res.Rules, *r)
 		}
@@ -171,7 +171,7 @@ func (a *App) Years() []int {
 	for _, r := range a.records() {
 		seen[r.Year()] = true
 	}
-	for _, t := range a.S.Trades() {
+	for _, t := range a.trades() {
 		seen[t.Year()] = true
 	}
 	var out []int
@@ -229,7 +229,7 @@ func (a *App) Explain(year int, id string) (*Explanation, error) {
 			hashes[r.FileHash] = true
 		}
 	}
-	for _, t := range a.S.Trades() {
+	for _, t := range a.trades() {
 		if want[t.ID] {
 			ex.Trades = append(ex.Trades, t)
 			hashes[t.FileHash] = true
@@ -367,7 +367,7 @@ func (a *App) DataYears() []int {
 	for _, r := range a.records() {
 		seen[r.Year()] = true
 	}
-	for _, t := range a.S.Trades() {
+	for _, t := range a.trades() {
 		seen[t.Year()] = true
 	}
 	out := []int{}

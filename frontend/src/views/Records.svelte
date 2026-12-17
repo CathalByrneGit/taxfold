@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Checkbox, Chip, EmptyState, Notice, SearchInput, SelectDropdown, Spinner, Table, TableHeaderCell, TableSort, Tabs } from "@kenn-io/kit-ui";
+  import { Button, Checkbox, Chip, EmptyState, Notice, SearchInput, SelectDropdown, Spinner, Table, TableHeaderCell, TableSort, Tabs, TextInput } from "@kenn-io/kit-ui";
   import { get, money, post, qty, type RecordsView, type TaxRecord, type Trade } from "../lib/api";
   import { param, setParam } from "../lib/router.svelte";
 
@@ -103,6 +103,76 @@
     if (id === linked) requestAnimationFrame(() => el.scrollIntoView({ block: "center" }));
   };
 
+  // Editing a trade lays a correction over it; the imported trade is kept.
+  let selectedId = $state<string | null>(null);
+  const selectedTrade = $derived(tab === "trades" ? (view?.trades.find((t) => t.id === selectedId) ?? null) : null);
+  const blank = { side: "", qty: "", total: "", class: "", note: "" };
+  let form = $state({ ...blank });
+  let start = { ...blank };
+  let tradeMsg = $state<{ ok: boolean; text: string } | null>(null);
+  const plain = (n: number, places: number) => {
+    const s = String(Math.abs(n)).padStart(places + 1, "0");
+    return `${s.slice(0, -places)}.${s.slice(-places)}`;
+  };
+  function fill(t: Trade) {
+    const e = view?.edits[t.id];
+    start = {
+      side: e?.side ?? t.side,
+      qty: plain(t.qty, 8).replace(/\.?0+$/, ""),
+      total: t.total.Currency === "EUR" ? plain(t.total.Minor, 2) : "",
+      class: classOf(t),
+      note: e?.note ?? "",
+    };
+    form = { ...start };
+  }
+  function selectTrade(t: Trade) {
+    selectedId = selectedId === t.id ? null : t.id;
+    tradeMsg = null;
+    if (selectedId) fill(t);
+  }
+  const editSides = [
+    { value: "buy", label: "A purchase" },
+    { value: "sell", label: "A sale (or I paid someone with it)" },
+    { value: "reward", label: "A staking reward" },
+    { value: "action", label: "A move between my own wallets" },
+    { value: "exclude", label: "Leave it out completely" },
+  ];
+  const sideChoices = $derived(editSides.some((o) => o.value === form.side) ? editSides : [...editSides, { value: form.side, label: form.side }]);
+  async function saveTrade() {
+    if (!selectedTrade) return;
+    tradeMsg = null;
+    const changed = (k: keyof typeof blank) => (form[k] !== start[k] ? form[k] : "");
+    try {
+      await post("/api/trades/edit", { trade_id: selectedTrade.id, side: form.side, qty: changed("qty"), total: changed("total"), class: changed("class"), note: form.note });
+      tradeMsg = { ok: true, text: "Saved. Your figures use this from now on." };
+      reloadTrade();
+    } catch (e) {
+      tradeMsg = { ok: false, text: (e as Error).message };
+    }
+  }
+  async function undoTrade() {
+    const e = selectedTrade && view?.edits[selectedTrade.id];
+    if (!e) return;
+    tradeMsg = null;
+    try {
+      await post("/api/values/remove", { id: e.id });
+      tradeMsg = { ok: true, text: "Back to how it was imported." };
+      reloadTrade();
+    } catch (err) {
+      tradeMsg = { ok: false, text: (err as Error).message };
+    }
+  }
+  function reloadTrade() {
+    get<RecordsView>(`/api/records?year=${year}${kind ? `&kind=${kind}` : ""}`)
+      .then((v) => {
+        view = v;
+        onqueued();
+        const t = v.trades.find((x) => x.id === selectedId);
+        if (t) fill(t);
+      })
+      .catch((e: Error) => (error = e.message));
+  }
+
   function select(r: TaxRecord) {
     selected = selected?.id === r.id ? null : r;
     newKind = selected ? (view?.queued[selected.id] ?? selected.kind) : "";
@@ -127,7 +197,7 @@
 {:else if !view}
   <Spinner />
 {:else}
-  <div class="layout" class:with-detail={selected}>
+  <div class="layout" class:with-detail={selected || selectedTrade}>
     <div class="main">
       <Tabs
         ariaLabel="Records or trades"
@@ -135,6 +205,7 @@
         value={tab}
         onchange={(id: string) => {
           selected = null;
+          selectedId = null;
           setParam("tab", id === "trades" ? id : null);
         }}
       />
@@ -193,14 +264,15 @@
             <TableHeaderCell label="Total" numeric sort={tradeSorter} column="total" />
           {/snippet}
           {#each visibleTrades as t (t.id)}
-            <tr class:selected={t.id === linked} {@attach reveal(t.id)}>
+            <tr class="clickable" class:selected={selectedId ? t.id === selectedId : t.id === linked} onclick={() => selectTrade(t)} {@attach reveal(t.id)}>
               <td class="nowrap">{t.date}</td>
               <td>
                 {name(t.asset) + (t.from ? ` (from ${t.from})` : "")}
                 {#if view.names[t.asset]}<div class="muted small">{t.asset}</div>{/if}
               </td>
               <td>
-                {t.side}
+                {view.edits[t.id]?.side === "exclude" ? "left out" : t.side}
+                {#if view.edits[t.id]}<Chip size="sm" tone="info">edited</Chip>{/if}
                 {#if t.scheme}<Chip size="sm" tone="info">{t.scheme === "rsu" ? "RSU" : "ESPP"}</Chip>{/if}
               </td>
               <td class="num">{qty(t.qty)}</td>
@@ -211,12 +283,38 @@
             </tr>
           {/each}
         </Table>
-        <p class="muted small">{visibleTrades.length} of {view.trades.length} trades.</p>
+        <p class="muted small">{visibleTrades.length} of {view.trades.length} trades. Select one to change it.</p>
       {:else}
         <EmptyState title="No trades" description="Nothing matches, or nothing is imported yet." />
       {/if}
       {/if}
     </div>
+
+    {#if selectedTrade}
+      <aside class="detail" aria-label="Trade">
+        <h2>{name(selectedTrade.asset)} · {selectedTrade.date}</h2>
+        <label>What was this?
+          <SelectDropdown title="What was this?" options={sideChoices} value={form.side} onchange={(v: string) => (form.side = v)} />
+        </label>
+        {#if form.side !== "exclude"}
+          <label>Quantity<TextInput bind:value={form.qty} /></label>
+          <label>Total in euro{#if selectedTrade.total.Currency !== "EUR"} <span class="muted small">imported as {money(selectedTrade.total)}; leave empty to keep that</span>{/if}
+            <TextInput bind:value={form.total} placeholder="61.20" />
+          </label>
+          <label>Type
+            <SelectDropdown title="Type" options={classOptions.slice(1)} value={form.class} onchange={(v: string) => (form.class = v)} />
+          </label>
+        {/if}
+        <label>Note <span class="muted small">optional: why you changed it</span><TextInput bind:value={form.note} /></label>
+        <div class="change">
+          <Button tone="info" surface="solid" label="Save change" onclick={saveTrade} />
+          {#if view.edits[selectedTrade.id]}<Button label="Undo my change" onclick={undoTrade} />{/if}
+          <Button label="Close" onclick={() => (selectedId = null)} />
+        </div>
+        {#if tradeMsg}<Notice tone={tradeMsg.ok ? "success" : "error"} variant="inline" message={tradeMsg.text} />{/if}
+        <p class="muted small">Your imported file is not changed. You can undo this any time.</p>
+      </aside>
+    {/if}
 
     {#if selected}
       <aside class="detail" aria-label="Record">
@@ -300,6 +398,12 @@
   }
   dd {
     margin: 0;
+  }
+  .detail label {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    font-size: var(--font-size-sm);
   }
   .change {
     display: flex;

@@ -79,6 +79,9 @@ Commands:
                         default; "update" is the only one that goes online
   warnings [hide|show ID]  list, hide or show again warnings on the Checklist
                         (display only: reports keep every warning)
+  trade edit ID [--side buy|sell|reward|action|exclude] [--qty N] [--total EUR]
+                        [--class share|fund|crypto] [--note N]
+                        correct an imported trade; undo with "value remove"
   records [--all]       list imported records, for a year or all of them
   set-kind ID KIND      queue a change to a record's classification
   review [apply|discard|drop ID]  show, apply or discard queued changes, or drop one
@@ -219,7 +222,14 @@ func run(args []string, out io.Writer) error {
 	var receipts multiFlag
 	payeIncome := "unset"
 	var allYears bool
+	var tef app.TradeEditForm
 	switch cmd {
+	case "trade":
+		fs.StringVar(&tef.Side, "side", "", "what it is: buy, sell, reward, action or exclude")
+		fs.StringVar(&tef.Qty, "qty", "", "quantity")
+		fs.StringVar(&tef.Total, "total", "", "total in euro")
+		fs.StringVar(&tef.Class, "class", "", "share, fund or crypto")
+		fs.StringVar(&tef.Note, "note", "", "why you changed it")
 	case "records":
 		fs.BoolVar(&allYears, "all", false, "list records from every year")
 	case "reliefs":
@@ -328,6 +338,20 @@ func run(args []string, out io.Writer) error {
 		return cmdModelCalls(out, a, c)
 	case "fx":
 		return cmdFX(out, a, c, pos)
+	case "trade":
+		if len(pos) != 2 || pos[0] != "edit" {
+			return errors.New("usage: taxfold trade edit TRADE-ID [--side S] [--qty N] [--total EUR] [--class C] [--note N]")
+		}
+		tef.TradeID = pos[1]
+		v, err := a.EditTrade(tef)
+		if err != nil {
+			return err
+		}
+		if c.json {
+			return writeJSON(out, v)
+		}
+		fmt.Fprintf(out, "%s: %s\nUndo with `taxfold value remove %s`.\n", v.ID, v.Summary, v.ID)
+		return nil
 	case "warnings":
 		return cmdWarnings(out, a, c, pos)
 	case "prices":

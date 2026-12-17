@@ -196,11 +196,18 @@ type RecordsView struct {
 	Trades  []model.Trade         `json:"trades"`
 	Kinds   []model.Kind          `json:"kinds"`
 	Names   map[string]string     `json:"names"` // ISIN -> product name, where known
+	Edits   map[string]TradeEdit  `json:"edits"` // trade ID -> the person's correction
 }
 
 // RecordsView gathers the Records page.
 func (a *App) RecordsView(year int, kind model.Kind) RecordsView {
-	v := RecordsView{Records: a.RecordsIn(year, kind), Queued: map[string]model.Kind{}, Trades: a.TradesIn(year), Kinds: model.Kinds, Names: a.AssetNames()}
+	v := RecordsView{Records: a.RecordsIn(year, kind), Queued: map[string]model.Kind{}, Trades: a.TradesIn(year), Kinds: model.Kinds, Names: a.AssetNames(), Edits: a.tradeEdits()}
+	// Trades left out of the calculations are still listed, so they can be put back.
+	for _, t := range a.S.Trades() {
+		if e, ok := v.Edits[t.ID]; ok && e.Side == sideExcluded && (year == AllYears || t.Year() == year) {
+			v.Trades = append(v.Trades, t)
+		}
+	}
 	for _, e := range a.S.Queue() {
 		v.Queued[e.RecordID] = e.To
 	}
@@ -284,7 +291,7 @@ func (a *App) ComparePositions(ps []ingest.Position) []string {
 	for _, h := range res.Holdings {
 		held[h.Asset] += h.Qty
 	}
-	for _, t := range a.S.Trades() { // funds are matched separately; count them from their trades
+	for _, t := range a.trades() { // funds are matched separately; count them from their trades
 		if t.IsFund() {
 			switch t.Side {
 			case model.Buy:

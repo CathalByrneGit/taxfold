@@ -55,7 +55,7 @@ func (a *App) FXStatus() FXStatus {
 	set := a.S.Settings().FX
 	st := FXStatus{Loaded: set.SHA256 != "", SHA256: set.SHA256, Source: set.Source, Fetched: set.Fetched, First: set.First, Last: set.Last, URL: a.fxSource()}
 	tab, _ := a.fxTable()
-	for _, t := range a.S.Trades() {
+	for _, t := range a.trades() {
 		if t.Total.Currency == "EUR" {
 			continue
 		}

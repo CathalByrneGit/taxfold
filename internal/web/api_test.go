@@ -89,6 +89,29 @@ func TestAPIWithholdingFrom(t *testing.T) {
 	}
 }
 
+func TestAPITradeEdit(t *testing.T) {
+	s, h := setup(t)
+	if _, err := s.a.Import("trades.csv", mustRead(t, "trades_2026.csv"), ""); err != nil {
+		t.Fatal(err)
+	}
+	id := s.a.S.Trades()[0].ID
+	if w := postJSON(t, s, h, "/api/trades/edit", map[string]string{"trade_id": id, "side": "exclude"}); w.Code != http.StatusOK {
+		t.Fatalf("edit: %d %s", w.Code, w.Body.String())
+	}
+	var rv struct {
+		Edits map[string]struct {
+			Side string `json:"side"`
+		} `json:"edits"`
+	}
+	getAPI(t, s, h, "/api/records?year=all", &rv)
+	if rv.Edits[id].Side != "exclude" {
+		t.Fatalf("edits = %+v", rv.Edits)
+	}
+	if w := postJSON(t, s, h, "/api/trades/edit", map[string]string{"trade_id": "nope"}); w.Code != http.StatusBadRequest {
+		t.Fatalf("unknown trade: %d", w.Code)
+	}
+}
+
 func TestAPIHideWarning(t *testing.T) {
 	s, h := setup(t)
 	if w := postJSON(t, s, h, "/api/warnings", map[string]any{"id": "cgt.4week-crypto.a", "hidden": true}); w.Code != http.StatusOK {

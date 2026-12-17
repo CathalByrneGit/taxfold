@@ -90,7 +90,7 @@ func (a *App) WhatIf(f SaleForm) (*WhatIf, error) {
 	var class model.AssetClass
 	var isin string
 	var bought bool
-	for _, tr := range a.S.Trades() {
+	for _, tr := range a.trades() {
 		if strings.EqualFold(tr.Asset, asset) && tr.Side == model.Buy {
 			asset, class, isin, bought = tr.Asset, tr.Class, tr.ISIN, true
 		}
@@ -283,7 +283,7 @@ func (a *App) whatIfNotes(w *WhatIf, rules ie.Rules) []string {
 // is shared out per unit as the exit-tax computation does.
 func (a *App) fundLots(asset, date string, extra *model.Trade) []ie.HoldingLot {
 	trades := []model.Trade{}
-	for _, tr := range a.S.Trades() {
+	for _, tr := range a.trades() {
 		if tr.Asset == asset && tr.Date <= date && (tr.Side == model.Buy || tr.Side == model.Sell) {
 			trades = append(trades, tr)
 		}

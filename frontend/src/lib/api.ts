@@ -280,6 +280,13 @@ export interface RecordsView {
   trades: Trade[];
   kinds: string[];
   names: Record<string, string>;
+  edits: Record<string, TradeEdit>;
+}
+
+export interface TradeEdit {
+  id: string;
+  side: string;
+  note?: string;
 }
 
 export interface LivePrices {
