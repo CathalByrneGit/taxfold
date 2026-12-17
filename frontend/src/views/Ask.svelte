@@ -3,7 +3,7 @@
   import { FileText, PanelRightOpen, Plus, Send, Sparkles, Square, X } from "@lucide/svelte";
   import { tick } from "svelte";
   import AskResult from "../components/AskResult.svelte";
-  import { get } from "../lib/api";
+  import { get, post } from "../lib/api";
   import { busy, chat, preview, reset, send, stop, type Prompt, type Step } from "../lib/chat.svelte";
 
   let { year }: { year: number } = $props();
@@ -76,7 +76,64 @@
     pinned = true;
     send(q);
   }
+  // Typing # offers the tables a question can be pointed at.
+  let input = $state<HTMLTextAreaElement>();
+  let caret = $state(0);
+  let choice = $state(0);
+  let dismissed = $state("");
+  let counts = $state<number[]>([]);
+  const tag = $derived(chat.figure ? null : /(?:^|\s)#(\w*)$/.exec(chat.draft.slice(0, caret)));
+  const tables = $derived(
+    !tag || dismissed === chat.draft
+      ? []
+      : [
+          { name: "payments", about: "Dividends, interest, fees and other money in or out" },
+          { name: "trades", about: "Buys and sales of shares, funds and crypto" },
+        ]
+          .map((t, i) => ({ ...t, rows: counts[i] }))
+          .filter((t) => t.name.startsWith(tag[1]!.toLowerCase()) && t.name !== tag[1]!),
+  );
+  const tagging = $derived(tables.length > 0);
+  $effect(() => {
+    if (!tagging) return;
+    post<{ rows: number[][] }>("/api/query", { sql: "SELECT (SELECT count(*) FROM payments), (SELECT count(*) FROM trades)" })
+      .then((r) => (counts = r.rows[0] ?? []))
+      .catch(() => (counts = []));
+  });
+  function track() {
+    caret = input?.selectionStart ?? 0;
+  }
+  function pick(name: string) {
+    if (!tag) return;
+    const before = chat.draft.slice(0, caret - tag[1]!.length) + name + " ";
+    chat.draft = before + chat.draft.slice(caret).replace(/^ /, "");
+    caret = before.length;
+    choice = 0;
+    void tick().then(() => {
+      input?.focus();
+      input?.setSelectionRange(before.length, before.length);
+    });
+  }
+
   function onkeydown(e: KeyboardEvent) {
+    if (tagging && !e.isComposing) {
+      const at = Math.min(choice, tables.length - 1);
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        choice = (at + (e.key === "ArrowDown" ? 1 : tables.length - 1)) % tables.length;
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        pick(tables[at]!.name);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        dismissed = chat.draft;
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       ask(chat.draft);
@@ -128,7 +185,9 @@
             </div>
           {/each}
 
-          {#if t.status === "running"}
+          {#if t.status === "running" && t.partial.trim()}
+            <div class="assistant"><Markdown source={t.partial} /></div>
+          {:else if t.status === "running"}
             <p class="thinking muted small"><Spinner /> {t.steps.length ? "Working…" : "Thinking…"}</p>
           {:else if t.status === "failed"}
             <Notice tone="error" variant="inline" message={t.error ?? "Something went wrong."} />
@@ -156,7 +215,19 @@
     <div class="composer">
       <div class="column">
         <form class="box" onsubmit={(e) => { e.preventDefault(); if (running) stop(); else ask(chat.draft); }}>
-          <textarea bind:value={chat.draft} {onkeydown} rows="2" placeholder="Ask a question…" aria-label="Your question"></textarea>
+          {#if tagging}
+            <div class="tags" role="presentation" onmousedown={(e) => e.preventDefault()}>
+              {#each tables as t, n (t.name)}
+                <Button tone={n === Math.min(choice, tables.length - 1) ? "info" : undefined} onclick={() => pick(t.name)}>
+                  <span class="tag">
+                    <strong>#{t.name}</strong>
+                    <span class="small">{t.about}{t.rows === undefined ? "" : ` · ${t.rows} ${t.rows === 1 ? "row" : "rows"}`}</span>
+                  </span>
+                </Button>
+              {/each}
+            </div>
+          {/if}
+          <textarea bind:this={input} bind:value={chat.draft} {onkeydown} oninput={track} onkeyup={track} onclick={track} rows="2" placeholder={chat.figure ? "Ask a question…" : "Ask a question… (# to tag a table)"} aria-label="Your question"></textarea>
           {#if running}
             <Button type="submit" surface="solid"><Square size={14} /> Stop</Button>
           {:else}
@@ -391,7 +462,33 @@
     flex-direction: column;
     gap: var(--space-3);
   }
+  .tags {
+    position: absolute;
+    bottom: calc(100% + var(--space-2));
+    left: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+  }
+  .tags :global(button) {
+    height: auto;
+    justify-content: flex-start;
+    padding-block: var(--space-2);
+  }
+  .tag {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+  }
   .box {
+    position: relative;
     display: flex;
     align-items: stretch;
     gap: var(--space-3);

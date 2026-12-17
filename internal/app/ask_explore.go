@@ -45,8 +45,12 @@ type outcome struct {
 // answer sends an agreed prompt. A tool call is run here; a query that fails
 // is given back to the model once to correct. emit may be nil.
 func (a *App) answer(ctx context.Context, p *assist.Prompt, tools []llm.Tool, said []string, emit func(AskEvent)) (outcome, error) {
+	// Only someone watching events gets a streamed reply.
+	var onText func(string)
 	if emit == nil {
 		emit = func(AskEvent) {}
+	} else {
+		onText = func(s string) { emit(AskEvent{Type: "text", Text: s}) }
 	}
 	id := 0
 	started := func(calls ...llm.ToolCall) {
@@ -72,7 +76,7 @@ func (a *App) answer(ctx context.Context, p *assist.Prompt, tools []llm.Tool, sa
 	}
 	for attempt := 0; ; attempt++ {
 		emit(AskEvent{Type: "prompt", Prompt: p})
-		reply, err := a.callModelTools(ctx, purposeAsk, p, "", nil, tools)
+		reply, err := a.callModelTools(ctx, purposeAsk, p, "", nil, tools, onText)
 		if err != nil {
 			return outcome{}, err
 		}

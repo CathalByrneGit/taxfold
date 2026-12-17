@@ -33,7 +33,8 @@ type AskInput struct {
 	OnEvent func(AskEvent) `json:"-"`
 }
 
-// AskEvent is a prompt going to the model ("prompt"), or a tool call starting
+// AskEvent is a prompt going to the model ("prompt"), a piece of its answer
+// as it is written ("text"), or a tool call starting
 // ("tool_call") or finishing ("tool_result"), for showing the person what the
 // assistant is doing.
 type AskEvent struct {
@@ -44,6 +45,7 @@ type AskEvent struct {
 	Response any             `json:"response,omitempty"`
 	Error    string          `json:"error,omitempty"`
 	Prompt   *assist.Prompt  `json:"prompt,omitempty"`
+	Text     string          `json:"text,omitempty"`
 }
 
 // AskResult is an answer, or for a preview only what would be sent.
@@ -87,6 +89,7 @@ func (a *App) Ask(ctx context.Context, in AskInput) (*AskResult, error) {
 	var tools []llm.Tool
 	if in.Figure == "" {
 		res.Prompt = assist.WithExplore(res.Prompt, query.Describe(), in.Year, a.now().Format(model.DateLayout))
+		res.Prompt = assist.WithTags(res.Prompt, in.Question)
 		tools = []llm.Tool{showTool, whatIfTool}
 	}
 	if res.Blocked != "" {

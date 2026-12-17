@@ -43,12 +43,15 @@ export interface Turn {
   steps: Step[];
   /** Every prompt that went to the model for this question, retries included. */
   sent: Prompt[];
+  /** The answer so far, while the model is still writing it. */
+  partial: string;
   result?: Result;
   error?: string;
 }
 
 type Event =
   | { type: "prompt"; prompt: Prompt }
+  | { type: "text"; text: string }
   | { type: "tool_call"; id: number; name: string; request: unknown }
   | { type: "tool_result"; id: number; response?: unknown; error?: string }
   | { type: "done"; result: Result }
@@ -111,7 +114,7 @@ export function send(question: string): void {
   question = question.trim();
   if (!question || busy()) return;
   chat.draft = "";
-  chat.turns.push({ question, status: "running", steps: [], sent: [] });
+  chat.turns.push({ question, status: "running", steps: [], sent: [], partial: "" });
   void run();
 }
 
@@ -119,8 +122,13 @@ function apply(t: Turn, e: Event): void {
   switch (e.type) {
     case "prompt":
       t.sent.push(e.prompt);
+      t.partial = "";
+      break;
+    case "text":
+      t.partial += e.text;
       break;
     case "tool_call":
+      t.partial = "";
       t.steps.push({ id: e.id, name: e.name, request: e.request, status: "running" });
       break;
     case "tool_result": {
