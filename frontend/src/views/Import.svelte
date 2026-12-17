@@ -121,7 +121,7 @@
   <section>
     <h2>Read a PDF statement with a model <span class="muted small">scans, or a PDF taxfold can't read by itself. A CSV export is better if you can get one</span></h2>
     {#if !info.model.enabled}
-      <p class="small muted">To read a scanned PDF statement, turn on model suggestions in Settings with a vision model on this computer (for example one running in llama.cpp). A bank's CSV export is always better if you can get one.</p>
+      <p class="small muted">To read a scanned PDF statement, turn on AI in Settings and choose what reads PDFs. A bank's CSV export is always better if you can get one.</p>
     {:else}
       <div class="row">
         <label class="file"><span>PDF</span><input type="file" accept=".pdf" bind:files={pdf} onchange={() => (scan = null)} /></label>

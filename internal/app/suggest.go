@@ -167,12 +167,13 @@ type ModelStatus struct {
 	LlamaFound     bool     `json:"llama_found"`
 	LlamaModels    []string `json:"llama_models"`
 	DecisionModels []string `json:"decision_models"`
+	PDFReader      bool     `json:"pdf_reader"` // the Pleias-OCR reader is installed
 }
 
 // ModelStatus reports the model settings and whether they allow a call.
 func (a *App) ModelStatus() ModelStatus {
 	cfg := a.S.Settings().Model
-	st := ModelStatus{ModelSettings: cfg, LlamaModels: []string{}, DecisionModels: []string{}}
+	st := ModelStatus{ModelSettings: cfg, LlamaModels: []string{}, DecisionModels: []string{}, PDFReader: readerInstalled()}
 	found := llm.DetectLlama()
 	if st.LlamaFound = found.Binary != ""; st.LlamaFound {
 		for _, m := range found.Models {
@@ -206,7 +207,10 @@ func (a *App) SetModel(m model.ModelSettings) error {
 	m.Provider = strings.ToLower(strings.TrimSpace(m.Provider))
 	m.Endpoint, m.Name = strings.TrimSpace(m.Endpoint), strings.TrimSpace(m.Name)
 	m.KeyEnv = strings.TrimSpace(m.KeyEnv)
-	m.SortName = strings.TrimSpace(m.SortName)
+	m.SortName, m.ReadName = strings.TrimSpace(m.SortName), strings.TrimSpace(m.ReadName)
+	if m.ReadName != "" && m.ReadName != readerPleias {
+		return fmt.Errorf("unknown PDF reader %q; use %s", m.ReadName, readerPleias)
+	}
 	if m.Provider == "" {
 		m.Provider = "openai"
 	}

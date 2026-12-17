@@ -13,8 +13,8 @@
   <Notice
     tone="info"
     variant="inline"
-    title="What would be sent"
-    message={`${what} would go to ${dest.model} at ${dest.endpoint}, on this computer.${prompt ? ` ${prompt.rows} row(s); ${prompt.redacted} identifier(s) redacted.` : ""}`}
+    title={dest.provider === "pdf-reader" ? "Ready to read" : "What would be sent"}
+    message={dest.provider === "pdf-reader" ? "taxfold will read these pages itself, with Pleias-OCR. Nothing leaves your computer." : `${what} would go to ${dest.model} at ${dest.endpoint}, on this computer.${prompt ? ` ${prompt.rows} row(s); ${prompt.redacted} identifier(s) redacted.` : ""}`}
   />
 {/if}
 {#if prompt}

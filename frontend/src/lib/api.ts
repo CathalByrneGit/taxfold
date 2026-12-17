@@ -345,6 +345,8 @@ export interface ModelStatus {
   llama_models: string[];
   decision_models: string[];
   sort_name?: string;
+  read_name?: string;
+  pdf_reader: boolean;
   local: boolean;
   blocked?: string;
 }

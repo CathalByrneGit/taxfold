@@ -187,6 +187,24 @@ Privacy: whatever the tools return goes to the assistant's model, which may
 run in the cloud. Account numbers are stored redacted, but dates, amounts and
 descriptions are sent as they are. Use a local model if that matters to you.
 
+## Reading scanned statements (optional)
+
+taxfold can read scanned or photographed PDF statements itself, in about half
+a second a page on a laptop CPU, with two small models from
+[Pleias-OCR](https://huggingface.co/PleIAs/Pleias-OCR) (MIT). No Python and no
+chat model is involved. It needs ONNX Runtime and the models in `~/models/pdf`;
+on Linux (x86-64) this downloads both, about 55 MB:
+
+```sh
+scripts/get-pdf-reader.sh
+```
+
+On macOS, put `libonnxruntime.dylib`, `det.onnx`, `rec_base.onnx` and
+`vocabs.json` there yourself. Then choose **Pleias-OCR** under Settings, AI,
+Reading PDFs (or `taxfold settings --model on --read-model pleias`). Every row
+it reads is checked against the statement's running balance, and nothing is
+imported until you import it.
+
 ## Model suggestions (optional, off by default)
 
 For a bank taxfold does not read, a language model can propose the mapping.

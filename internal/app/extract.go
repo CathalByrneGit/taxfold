@@ -74,6 +74,8 @@ type Extraction struct {
 	Reply       string         `json:"reply,omitempty"`
 
 	images      []llm.Image
+	pageImages  []llm.Image // the largest image on each page, for the PDF reader
+	ocr         bool
 	pagePrompts []*assist.Prompt
 	promptPages []int
 }
@@ -114,6 +116,13 @@ func (a *App) PrepareExtraction(name string, raw []byte, pageSpec ...string) (*E
 			}
 			return nil, fmt.Errorf("page %d of %s has no image taxfold can read%s", p.Number, e.File, skippedNote(p.Skipped))
 		}
+		largest := p.Images[0]
+		for _, img := range p.Images {
+			if len(img.Data) > len(largest.Data) {
+				largest = img
+			}
+		}
+		e.pageImages = append(e.pageImages, llm.Image{MIME: largest.MIME, Data: largest.Data})
 		for _, img := range p.Images {
 			e.images = append(e.images, llm.Image{MIME: img.MIME, Data: img.Data})
 			e.ImageBytes += len(img.Data)
@@ -123,6 +132,10 @@ func (a *App) PrepareExtraction(name string, raw []byte, pageSpec ...string) (*E
 	}
 	if e.ImageBytes > maxExtractImageBytes {
 		return nil, fmt.Errorf("%s's images total %d MB; the limit is %d MB", e.File, e.ImageBytes>>20, maxExtractImageBytes>>20)
+	}
+	if a.S.Settings().Model.ReadName == readerPleias {
+		a.prepareOCR(e, hashes)
+		return e, nil
 	}
 	e.Prompt = assist.StatementPrompt(len(chosen), hashes)
 	if e.Blocked == "" && !e.Local {
@@ -150,9 +163,12 @@ func (a *App) SendExtraction(ctx context.Context, name string, raw []byte, pageS
 		return e, fmt.Errorf("%w: %s", errNotSent, e.Blocked)
 	}
 	var reply string
-	if e.Text {
+	switch {
+	case e.ocr:
+		reply, err = a.readWithOCR(ctx, e)
+	case e.Text:
 		reply, err = a.readTextPages(ctx, e)
-	} else {
+	default:
 		reply, err = a.callModel(ctx, purposeExtractStatement, e.Prompt, e.FileSHA256, e.images)
 	}
 	if err != nil {
@@ -233,7 +249,7 @@ func (a *App) checkExtraction(e *Extraction, obj string) error {
 		e.Currency = "EUR"
 	}
 	for _, u := range r.Unreadable {
-		e.Problems = append(e.Problems, fmt.Sprintf("page %d: the model could not read %s", u.Page, strings.TrimSpace(u.Note)))
+		e.Problems = append(e.Problems, fmt.Sprintf("page %d: could not read %s", u.Page, strings.TrimSpace(u.Note)))
 	}
 	latest := a.now().AddDate(1, 0, 0).Format(model.DateLayout)
 	var balances []*int64
@@ -266,7 +282,7 @@ func (a *App) checkExtraction(e *Extraction, obj string) error {
 		}
 		balances = append(balances, after)
 	}
-	if e.Text {
+	if e.Text || e.ocr {
 		amounts := make([]int64, len(e.Rows))
 		for i, r := range e.Rows {
 			amounts[i] = r.Amount.Minor

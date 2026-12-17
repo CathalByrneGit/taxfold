@@ -380,3 +380,11 @@ taken from Revenue guidance where one exists.
 - Auto-claim a relief or loss the rules mark as uncertain.
 - Commit real personal data or leave real-data copies behind.
 - Commit to `main`, force-push, or merge PRs.
+
+## PDF reader
+
+`internal/ocr` reads scanned statement pages with two Pleias-OCR models in ONNX
+Runtime, loaded at run time through `github.com/ebitengine/purego` (a dependency
+the user approved on 2026-12-17). It stays optional: taxfold must build with
+`CGO_ENABLED=0` for every release platform and work with none of its files
+installed. Tests must not need them.

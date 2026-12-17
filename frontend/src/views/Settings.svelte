@@ -12,7 +12,7 @@
   let dirt = $state<Record<string, string>>({});
   let wht = $state<Record<string, string>>({});
 
-  let model = $state({ enabled: false, provider: "openai", endpoint: "", name: "", key_env: "", sort_name: "" });
+  let model = $state({ enabled: false, provider: "openai", endpoint: "", name: "", key_env: "", sort_name: "", read_name: "" });
   let ratesFile = $state<FileList | null>(null);
   let fxBusy = $state(false);
   // Later answers to "was tax taken abroad?", by first tax year.
@@ -65,7 +65,7 @@
     dirt = Object.fromEntries(v.institutions.map((i) => [i.name, i.value]));
     wht = Object.fromEntries(v.dividend_insts.map((i) => [i.name, i.value || "unknown"]));
     const m = v.model;
-    model = { enabled: m.enabled, provider: "openai", endpoint: m.endpoint ?? "", name: m.name ?? "", key_env: m.key_env ?? "", sort_name: m.sort_name ?? "" };
+    model = { enabled: m.enabled, provider: "openai", endpoint: m.endpoint ?? "", name: m.name ?? "", key_env: m.key_env ?? "", sort_name: m.sort_name ?? "", read_name: m.read_name ?? "" };
   }
 
   $effect(() => {
@@ -277,7 +277,11 @@
       <div class="card">
         <h3>Reading PDFs</h3>
         <p class="muted small">Pulls the rows out of statement pages that taxfold has no reader for.</p>
-        <p class="small">Uses the Ask model for now.</p>
+        {#if view.model.pdf_reader || model.read_name}
+          <SelectDropdown title="Model for reading PDFs" options={[{ value: "", label: "Use the Ask model" }, { value: "pleias", label: "Pleias-OCR" }]} value={model.read_name} onchange={(v: string) => (model.read_name = v)} />
+        {:else}
+          <p class="small">Uses the Ask model. For a much faster reader of scans, see "Reading scanned statements" in the README.</p>
+        {/if}
       </div>
     </div>
     <Disclosure title="Use your own server (LM Studio, Unsloth Studio)">

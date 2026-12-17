@@ -350,6 +350,9 @@ type ModelSettings struct {
 	// SortName is a decision model on this computer used to suggest kinds for
 	// unclassified records. Empty means Name does that too.
 	SortName string `json:"sort_name,omitempty"`
+	// ReadName is what reads scanned statement pages: "pleias" for the built-in
+	// OCR reader. Empty means the model called Name, which must see images.
+	ReadName string `json:"read_name,omitempty"`
 }
 
 // DefaultSettings returns settings with sensible, explicitly unknown values.
