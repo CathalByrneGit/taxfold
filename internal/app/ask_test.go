@@ -47,13 +47,12 @@ func TestAskOncePerConversation(t *testing.T) {
 		t.Fatalf("every send is logged: %+v", calls)
 	}
 
-	// Agreement to a local model does not carry over to a cloud one, and a
-	// cloud one is confirmed every time.
-	if err := a.SetModel(model.ModelSettings{Enabled: true, Name: "m", Endpoint: "https://api.example.invalid", CloudProvider: "Example AI"}); err != nil {
+	// A model that is not on this computer is refused outright.
+	if err := a.SetModel(model.ModelSettings{Enabled: true, Name: "m", Endpoint: "https://api.example.invalid"}); err != nil {
 		t.Fatal(err)
 	}
-	if res := ask(AskInput{Conversation: sent.Conversation}); !res.NeedsConfirm || res.Local {
-		t.Fatalf("cloud must ask: %+v", res)
+	if res := ask(AskInput{Conversation: sent.Conversation}); res.Blocked == "" || len(f.requests) != 2 {
+		t.Fatalf("remote must be blocked: %+v", res)
 	}
 }
 

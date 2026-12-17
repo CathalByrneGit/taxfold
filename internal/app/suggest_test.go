@@ -125,7 +125,7 @@ func TestSuggestBlocked(t *testing.T) {
 		want     string
 	}{
 		{"off", f.srv.URL, false, "off"},
-		{"remote without opt-in", "https://models.example.com", true, "own opt-in"},
+		{"remote", "https://models.example.com", true, "on this computer"},
 	} {
 		a := suggestApp(t, c.endpoint, c.enabled)
 		prep, err := a.PrepareSuggestion("x.csv", sample)
@@ -156,18 +156,12 @@ func TestSetModelAndStatus(t *testing.T) {
 	if st.Blocked != "" || !st.Local || st.ResolvedEndpoint != "http://127.0.0.1:8080" || st.Name != "qwen3-4b" || st.Provider != "openai" {
 		t.Fatalf("status = %+v", st)
 	}
-	// A remote endpoint without opt-in is saved but blocked, with the reason.
+	// An endpoint that is not on this computer is saved but blocked, with the reason.
 	if err := a.SetModel(model.ModelSettings{Enabled: true, Provider: "openai", Name: "m", Endpoint: "https://api.example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	if st := a.ModelStatus(); !strings.Contains(st.Blocked, "opt-in") {
-		t.Fatalf("remote without opt-in: %+v", st)
-	}
-	if err := a.SetModel(model.ModelSettings{Enabled: true, Provider: "openai", Name: "m", Endpoint: "https://api.example.com", CloudProvider: "Example AI", KeyEnv: "EXAMPLE_KEY"}); err != nil {
-		t.Fatal(err)
-	}
-	if st := a.ModelStatus(); st.Blocked != "" || st.Local {
-		t.Fatalf("remote with opt-in: %+v", st)
+	if st := a.ModelStatus(); !strings.Contains(st.Blocked, "on this computer") {
+		t.Fatalf("remote: %+v", st)
 	}
 	for _, bad := range []model.ModelSettings{{Provider: "acme"}, {Provider: "openai", KeyEnv: "sk-live-123 456"}} {
 		if err := a.SetModel(bad); err == nil {

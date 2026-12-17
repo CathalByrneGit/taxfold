@@ -105,13 +105,13 @@ func TestExtractStatement(t *testing.T) {
 
 func TestExtractRefusals(t *testing.T) {
 	f := newFakeModel(t)
-	// A cloud model, even with the opt-in, never receives page images.
+	// A model that is not on this computer never receives anything.
 	a := suggestApp(t, f.srv.URL, true)
-	if err := a.SetModel(model.ModelSettings{Enabled: true, Provider: "openai", Name: "m", Endpoint: "https://api.example.com", CloudProvider: "Example AI"}); err != nil {
+	if err := a.SetModel(model.ModelSettings{Enabled: true, Provider: "openai", Name: "m", Endpoint: "https://api.example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	e, err := a.PrepareExtraction("s.pdf", scannedPDF(1))
-	if err != nil || !strings.Contains(e.Blocked, "cannot be redacted") {
+	if err != nil || !strings.Contains(e.Blocked, "on this computer") {
 		t.Fatalf("cloud: %+v, %v", e, err)
 	}
 	if _, err := a.SendExtraction(context.Background(), "s.pdf", scannedPDF(1)); err == nil || len(a.S.ModelCalls()) != 0 {

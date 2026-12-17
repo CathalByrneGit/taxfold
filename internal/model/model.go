@@ -338,16 +338,15 @@ type FXSettings struct {
 }
 
 // ModelSettings says which model, if any, taxfold may ask for suggestions.
-// A model on this computer is the default; anything else needs CloudProvider
+// Only a model on this computer can be used.
 // set, which is the person's explicit opt-in naming where data goes. API keys
 // are never stored: KeyEnv names the environment variable that holds one.
 type ModelSettings struct {
-	Enabled       bool   `json:"enabled"`
-	Provider      string `json:"provider,omitempty"` // "openai": any OpenAI-compatible server
-	Endpoint      string `json:"endpoint,omitempty"` // base URL; empty means the provider's local default
-	Name          string `json:"name,omitempty"`     // model name, e.g. "qwen3-4b"
-	CloudProvider string `json:"cloud_provider,omitempty"`
-	KeyEnv        string `json:"key_env,omitempty"`
+	Enabled  bool   `json:"enabled"`
+	Provider string `json:"provider,omitempty"` // "openai": any OpenAI-compatible server
+	Endpoint string `json:"endpoint,omitempty"` // base URL; empty means the provider's local default
+	Name     string `json:"name,omitempty"`     // model name, e.g. "qwen3-4b"
+	KeyEnv   string `json:"key_env,omitempty"`
 	// SortName is a decision model on this computer used to suggest kinds for
 	// unclassified records. Empty means Name does that too.
 	SortName string `json:"sort_name,omitempty"`

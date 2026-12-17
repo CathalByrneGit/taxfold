@@ -339,7 +339,6 @@ export interface ModelStatus {
   provider?: string;
   endpoint?: string;
   name?: string;
-  cloud_provider?: string;
   key_env?: string;
   resolved_endpoint?: string;
   llama_found: boolean;
@@ -363,7 +362,6 @@ export interface Destination {
   model: string;
   endpoint: string;
   local: boolean;
-  cloud_provider?: string;
   blocked?: string;
 }
 

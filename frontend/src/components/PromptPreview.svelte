@@ -14,7 +14,7 @@
     tone="info"
     variant="inline"
     title="What would be sent"
-    message={`${what} would go to ${dest.model} at ${dest.endpoint}${dest.local ? ", on this computer" : `, not this computer (${dest.cloud_provider})`}.${prompt ? ` ${prompt.rows} row(s); ${prompt.redacted} identifier(s) redacted.` : ""}`}
+    message={`${what} would go to ${dest.model} at ${dest.endpoint}, on this computer.${prompt ? ` ${prompt.rows} row(s); ${prompt.redacted} identifier(s) redacted.` : ""}`}
   />
 {/if}
 {#if prompt}

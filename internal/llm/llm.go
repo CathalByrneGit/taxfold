@@ -1,6 +1,5 @@
 // Package llm talks to a language model for suggestions, under AGENTS.md #8:
-// off by default, local by default, a separate opt-in for anything off this
-// computer, no redirects, and keys only from the environment. It knows
+// off by default, only ever a model on this computer, no redirects, and keys only from the environment. It knows
 // nothing about tax; callers decide what to send and check what comes back.
 package llm
 
@@ -98,12 +97,7 @@ func Resolve(cfg model.ModelSettings) (string, error) {
 		return "", errors.New("model endpoint must not contain a username or password; use key_env")
 	}
 	if !IsLocal(u) {
-		if strings.TrimSpace(cfg.CloudProvider) == "" {
-			return "", fmt.Errorf("%s is not on this computer. Sending data there needs its own opt-in: set the cloud provider in settings", u.Host)
-		}
-		if u.Scheme != "https" {
-			return "", fmt.Errorf("%s is not on this computer, so it must use https", u.Host)
-		}
+		return "", fmt.Errorf("%s is not on this computer. taxfold only uses models running on this computer", u.Host)
 	}
 	return ep, nil
 }

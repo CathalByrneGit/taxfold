@@ -174,19 +174,18 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
      the person's coins. For display on the Plan and filling in a what-if
      only; no report or figure may read them (`TestLivePrices`).
    - **Model calls** (AI plan A3 to A5; approved by the user 2026-12-01). Off
-     by default, enabled per profile in settings. A local model (for
-     example llama.cpp on 127.0.0.1) is the default; a cloud model needs its own,
-     separate opt-in naming the provider. Before each call taxfold shows what
+     by default, enabled per profile in settings. Only a model on this
+     computer (for example llama.cpp on 127.0.0.1); cloud models were removed
+     at the user's request on 2026-12-17 and any other endpoint is refused. Before each call taxfold shows what
      will be sent, with one exception (approved by the user 2026-12-17): in the
-     Ask assistant, a model on this computer is confirmed once per chat; a
-     cloud model is still confirmed on every message. The assistant only
+     Ask assistant, the model is confirmed once per chat. The assistant only
      reads, and answers from figures taxfold computed. It sends the fewest rows needed, redacts IBANs, PPSNs and
      card numbers with `model.Redact`, and records the model, endpoint and a
      SHA-256 of the prompt as evidence. A model's output is only ever a
      proposal (a mapping, a queued suggestion, a flag) that deterministic code
      checks; never a figure, never an applied change (#2, #6, #7). Images
      (scanned pages) cannot be redacted, so they are only ever sent to a model
-     on this computer, even with a cloud opt-in. Tests use a fake model and
+     on this computer. Tests use a fake model and
      make no network calls. Providers use `net/http` from the
      standard library; an SDK module still needs approval. If no endpoint is
      set and the model name is a GGUF already on this computer, taxfold starts

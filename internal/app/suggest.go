@@ -52,14 +52,13 @@ type Destination struct {
 	Model    string `json:"model"`
 	Endpoint string `json:"endpoint"`
 	Local    bool   `json:"local"`
-	Cloud    string `json:"cloud_provider,omitempty"`
 	Blocked  string `json:"blocked,omitempty"`
 }
 
 // destination resolves the model settings without making a call.
 func (a *App) destination() Destination {
 	cfg := a.S.Settings().Model
-	d := Destination{Provider: cfg.Provider, Model: cfg.Name, Cloud: cfg.CloudProvider}
+	d := Destination{Provider: cfg.Provider, Model: cfg.Name}
 	ep, err := llm.Resolve(cfg)
 	if err != nil {
 		d.Blocked = err.Error()
@@ -67,7 +66,7 @@ func (a *App) destination() Destination {
 	}
 	d.Endpoint = ep
 	if u, err := url.Parse(ep); err == nil && llm.IsLocal(u) {
-		d.Local, d.Cloud = true, ""
+		d.Local = true
 	}
 	if _, _, ok := llm.Managed(cfg); ok {
 		d.Endpoint = llm.ManagedEndpoint
@@ -201,12 +200,12 @@ func (a *App) ModelStatus() ModelStatus {
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // SetModel validates and saves the model settings. Settings that would be
-// blocked (for example a remote endpoint without a cloud opt-in) are saved
+// blocked (for example an endpoint that is not on this computer) are saved
 // and ModelStatus explains why; a malformed value is an error.
 func (a *App) SetModel(m model.ModelSettings) error {
 	m.Provider = strings.ToLower(strings.TrimSpace(m.Provider))
 	m.Endpoint, m.Name = strings.TrimSpace(m.Endpoint), strings.TrimSpace(m.Name)
-	m.CloudProvider, m.KeyEnv = strings.TrimSpace(m.CloudProvider), strings.TrimSpace(m.KeyEnv)
+	m.KeyEnv = strings.TrimSpace(m.KeyEnv)
 	m.SortName = strings.TrimSpace(m.SortName)
 	if m.Provider == "" {
 		m.Provider = "openai"

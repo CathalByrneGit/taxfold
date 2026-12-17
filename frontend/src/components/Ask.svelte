@@ -10,7 +10,6 @@
     model: string;
     endpoint: string;
     local: boolean;
-    cloud_provider?: string;
     blocked?: string;
     prompt: { system: string; user: string; sha256: string };
     needs_confirm: boolean;
@@ -126,11 +125,7 @@
         <p class="thinking muted small"><Spinner /> Thinking. The first answer takes longest, while the model loads.</p>
       {:else if pending}
         <p class="question">{pending.question}</p>
-        {#if pending.result.local}
-          <Notice tone="info" variant="inline" message={`This goes to ${pending.result.model}, on this computer. taxfold will only ask you once for this chat.`} />
-        {:else}
-          <Notice tone="warning" variant="inline" message={`This leaves your computer and goes to ${pending.result.cloud_provider} (${pending.result.model}). taxfold will ask before every message.`} />
-        {/if}
+        <Notice tone="info" variant="inline" message={`This goes to ${pending.result.model}, on this computer. taxfold will only ask you once for this chat.`} />
         <Disclosure title="See what it will be sent">
           <pre>{pending.result.prompt.system}
 

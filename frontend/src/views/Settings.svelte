@@ -12,7 +12,7 @@
   let dirt = $state<Record<string, string>>({});
   let wht = $state<Record<string, string>>({});
 
-  let model = $state({ enabled: false, provider: "openai", endpoint: "", name: "", cloud_provider: "", key_env: "", sort_name: "" });
+  let model = $state({ enabled: false, provider: "openai", endpoint: "", name: "", key_env: "", sort_name: "" });
   let ratesFile = $state<FileList | null>(null);
   let fxBusy = $state(false);
   // Later answers to "was tax taken abroad?", by first tax year.
@@ -65,7 +65,7 @@
     dirt = Object.fromEntries(v.institutions.map((i) => [i.name, i.value]));
     wht = Object.fromEntries(v.dividend_insts.map((i) => [i.name, i.value || "unknown"]));
     const m = v.model;
-    model = { enabled: m.enabled, provider: "openai", endpoint: m.endpoint ?? "", name: m.name ?? "", cloud_provider: m.cloud_provider ?? "", key_env: m.key_env ?? "", sort_name: m.sort_name ?? "" };
+    model = { enabled: m.enabled, provider: "openai", endpoint: m.endpoint ?? "", name: m.name ?? "", key_env: m.key_env ?? "", sort_name: m.sort_name ?? "" };
   }
 
   $effect(() => {
@@ -252,13 +252,13 @@
     {:else if view.model.local}
       <Notice tone="success" variant="inline" message={`On: ${view.model.name} at ${view.model.resolved_endpoint}, on this computer.`} />
     {:else}
-      <Notice tone="warning" variant="inline" message={`On: ${view.model.name} at ${view.model.resolved_endpoint} (${view.model.cloud_provider}), not this computer.`} />
+      <Notice tone="warning" variant="inline" message={`On: ${view.model.name} at ${view.model.resolved_endpoint}.`} />
     {/if}
     <div class="fields">
       <Toggle bind:checked={model.enabled} label="Allow model suggestions" />
       {#if view.model.llama_models.length > 0}
         <label>Models on this computer <span class="muted small">taxfold starts llama.cpp when you ask for a suggestion, and stops it after</span>
-          <SelectDropdown title="Models on this computer" options={[{ value: "", label: "Choose a model" }, ...view.model.llama_models.map((n) => ({ value: n, label: n }))]} value={view.model.llama_models.includes(model.name) ? model.name : ""} onchange={(v: string) => { if (v) { model.name = v; model.endpoint = ""; model.cloud_provider = ""; model.key_env = ""; } }} />
+          <SelectDropdown title="Models on this computer" options={[{ value: "", label: "Choose a model" }, ...view.model.llama_models.map((n) => ({ value: n, label: n }))]} value={view.model.llama_models.includes(model.name) ? model.name : ""} onchange={(v: string) => { if (v) { model.name = v; model.endpoint = ""; model.key_env = ""; } }} />
         </label>
       {/if}
       {#if view.model.decision_models.length > 0}
@@ -268,7 +268,6 @@
       {/if}
       <label>Endpoint <span class="muted small">empty: llama.cpp on this computer. Any OpenAI-compatible server works</span><TextInput bind:value={model.endpoint} placeholder="http://127.0.0.1:8080" /></label>
       <label>Model name<TextInput bind:value={model.name} placeholder="qwen3-4b" /></label>
-      <label>Cloud provider <span class="muted small">only to allow a model not on this computer; names where your data goes</span><TextInput bind:value={model.cloud_provider} /></label>
       <label>API key variable <span class="muted small">the name of an environment variable, never the key</span><TextInput bind:value={model.key_env} placeholder="MODEL_API_KEY" /></label>
     </div>
     <div><Button tone="info" surface="solid" label="Save model settings" onclick={saveModel} /></div>

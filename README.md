@@ -190,8 +190,8 @@ descriptions are sent as they are. Use a local model if that matters to you.
 ## Model suggestions (optional, off by default)
 
 For a bank taxfold does not read, a language model can propose the mapping.
-Use a model on your own computer (llama.cpp, Unsloth Studio, LM Studio) or, with a
-separate opt-in that names the provider, a cloud API.
+It has to be a model on your own computer (llama.cpp, Unsloth Studio, LM
+Studio); taxfold refuses to send anything to any other address.
 
 If llama.cpp is installed (`llama-server`, or the `llama` command from
 [llama.app](https://llama.app)) and you have already downloaded a model, you do not
