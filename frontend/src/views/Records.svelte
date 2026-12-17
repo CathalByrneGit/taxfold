@@ -282,6 +282,7 @@
         <Notice tone="warning" variant="inline" title={`${noCost} metals ${noCost === 1 ? "purchase has" : "purchases have"} no cost`}
           message="Revolut's export has no euro amounts for gold or silver, so these count as free until you enter what you paid. You can estimate each from Yahoo's closing price on the purchase day and the ECB rate for that day. It is an estimate, not what you paid." />
         {#if estimates}
+          <div class="estimates">
           <Table ariaLabel="Estimated costs">
             {#snippet header()}
               <TableHeaderCell label="Bought" />
@@ -293,6 +294,7 @@
               <tr><td>{e.date} {e.asset}</td><td class="num">{e.ounces}</td><td class="num">{e.usd_per_oz} on {e.price_date} ({e.symbol})</td><td class="num">{money(e.total)}</td></tr>
             {/each}
           </Table>
+          </div>
           <div><Button tone="info" surface="solid" busy={estimating} label="Save these estimates" onclick={() => estimateCosts(true)} /></div>
         {:else}
           <div><Button busy={estimating} label="Estimate costs from Yahoo prices" onclick={() => estimateCosts(false)} /></div>
@@ -407,6 +409,10 @@
     flex-direction: column;
     gap: var(--space-4);
     min-width: 0;
+  }
+  /* The kit's Table grows to fill its parent; this one should only be as tall as its rows. */
+  .estimates {
+    flex: none;
   }
   .filters {
     display: flex;
