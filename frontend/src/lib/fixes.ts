@@ -12,18 +12,19 @@ export function fixesFor(flag: { id: string; refs?: string[] }, year: number): F
   });
   const settings = (label: string, focus: string) => to(label, "/settings", { focus });
   const value = (label: string, focus: string) => to(label, "/values", { focus });
+  const income = (label: string, focus: string) => to(label, "/income", { focus });
   const ref = flag.refs?.[0];
   const trade = (label: string) => to(label, "/records", ref ? { tab: "trades", trade: ref } : { tab: "trades" });
   const is = (...prefixes: string[]) => prefixes.some((p) => flag.id === p || flag.id.startsWith(p + "."));
 
   if (is("dividends.check-origin")) return [to("Check your dividends", "/records", { in: String(year), kind: "dividend_foreign" })];
-  if (is("settings.marginal-rate", "reliefs.marginal-unknown")) return [settings("Set your tax rate", "marginal")];
-  if (is("settings.paye-income")) return [settings("Enter your gross pay", "paye-income")];
+  if (is("settings.marginal-rate", "reliefs.marginal-unknown")) return [income("Set your tax rate", "marginal")];
+  if (is("settings.paye-income")) return [income("Enter your gross pay", "paye-income")];
   if (is("dirt-unknown")) return [settings("Answer in Settings", "dirt")];
   if (is("dividends.wht-unknown", "dividends.wht-no-rate")) return [settings("Answer in Settings", "wht")];
   if (is("fx.missing", "non-eur")) return [settings("Get exchange rates", "fx")];
   if (is("records.unknown-income")) return [to("Classify them", "/review")];
-  if (is("crypto.rewards")) return [value("Add a coin price", "price"), settings("Decide if they're income", "rewards")];
+  if (is("crypto.rewards")) return [value("Add a coin price", "price"), income("Decide if they're income", "rewards")];
   if (is("usc-prsi.no-rates")) return [value("Add the year's rates", "rates")];
   if (is("usc-prsi.no-prsi")) return [value("Add the year's rates", "rates")];
   if (is("savings.estimated")) return [value("See savings accounts", "savings")];

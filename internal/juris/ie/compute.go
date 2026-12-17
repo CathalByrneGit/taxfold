@@ -160,6 +160,7 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 			in.Rates = i.Rates
 		}
 	}
+	set = set.ForYear(year)
 	rules, err := For(year)
 	if err != nil {
 		return nil, err

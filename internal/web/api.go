@@ -121,6 +121,8 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/prices/shares", s.apiSharePricesSet)
 	mux.HandleFunc("POST /api/prices/shares/update", s.apiSharePricesUpdate)
 	mux.HandleFunc("POST /api/prices/manual", s.apiManualPrice)
+	mux.HandleFunc("GET /api/files", s.apiFileView)
+	mux.HandleFunc("POST /api/income", s.apiIncome)
 	mux.HandleFunc("GET /api/values", s.apiValues)
 	mux.HandleFunc("POST /api/values/price", s.apiValuesPrice)
 	mux.HandleFunc("POST /api/values/reorg", s.apiValuesReorg)
@@ -264,6 +266,24 @@ func (s *Server) apiManualPrice(w http.ResponseWriter, r *http.Request) {
 		err = s.a.SetManualPrice(in.Asset, in.EUR)
 	}
 	writeAPI(w, map[string]bool{"saved": err == nil}, err)
+}
+
+func (s *Server) apiFileView(w http.ResponseWriter, r *http.Request) {
+	v, err := s.a.OpenFile(r.URL.Query().Get("hash"))
+	writeAPI(w, v, err)
+}
+
+func (s *Server) apiIncome(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Year int    `json:"year"`
+		Pay  string `json:"pay"`
+		Rate string `json:"rate"`
+	}
+	err := readJSON(w, r, &in)
+	if err == nil {
+		err = s.a.SetYearIncome(in.Year, in.Pay, in.Rate)
+	}
+	writeAPI(w, s.a.SettingsView(), err)
 }
 
 func (s *Server) apiRecords(w http.ResponseWriter, r *http.Request) {

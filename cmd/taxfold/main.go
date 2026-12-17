@@ -77,6 +77,8 @@ Commands:
                         or a CSV from the ECB Data Portal (data.ecb.europa.eu)
   prices [on|off|update]  current crypto prices for the Plan, from Kraken. Off by
                         default; "update" is the only one that goes online
+  file HASH             what an imported file holds and what was read from it
+  income YEAR PAY [RATE] pay and tax rate for a year that was different (PAY - for usual)
   warnings [hide|show|done|undo ID]  hide a warning on the Checklist, or check it
                         off as fine (display only: reports keep every warning)
   trade edit ID [--side buy|sell|reward|action|exclude] [--qty N] [--total EUR]
@@ -360,6 +362,42 @@ func run(args []string, out io.Writer) error {
 		return cmdWarnings(out, a, c, pos)
 	case "prices":
 		return cmdPrices(out, a, c, pos)
+	case "file":
+		if len(pos) != 1 {
+			return errors.New("usage: taxfold file HASH (the start of an imported file's SHA-256)")
+		}
+		v, err := a.OpenFile(pos[0])
+		if err != nil {
+			return err
+		}
+		if c.json {
+			return writeJSON(out, v)
+		}
+		fmt.Fprintf(out, "%s (%s): %d row(s); taxfold read %d payment(s) and %d trade(s) from it.\n", v.File.Name, v.File.Profile, v.TotalRows, len(v.Records), len(v.Trades))
+		if v.Note != "" {
+			fmt.Fprintln(out, v.Note)
+		}
+		return nil
+	case "income":
+		if len(pos) < 2 || len(pos) > 3 {
+			return errors.New("usage: taxfold income YEAR PAY [20|40|single|single_parent|married_one], or taxfold income YEAR clear")
+		}
+		y, err := strconv.Atoi(pos[0])
+		if err != nil {
+			return fmt.Errorf("income: year %q: want a year such as 2024", pos[0])
+		}
+		pay, rate := pos[1], ""
+		if len(pos) == 3 {
+			rate = pos[2]
+		}
+		if pay == "clear" || pay == "-" {
+			pay = ""
+		}
+		if err := a.SetYearIncome(y, pay, rate); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Saved income for %d.\n", y)
+		return nil
 	case "value":
 		return cmdValue(out, a, c, pos, vf)
 	case "extract":

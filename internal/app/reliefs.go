@@ -193,7 +193,7 @@ func (a *App) Reliefs(year int) (*ReliefsView, error) {
 		claims = append(claims, r)
 		entries = append(entries, e)
 	}
-	set, today := a.S.Settings(), a.now().Format("2006-01-02")
+	set, today := a.S.Settings().ForYear(year), a.now().Format("2006-01-02")
 	var res *ie.Reliefs
 	var err error
 	if set.RateBand != "" {

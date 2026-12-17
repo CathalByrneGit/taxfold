@@ -261,6 +261,7 @@ export interface TaxRecord {
 }
 
 export interface Trade {
+  row: number;
   id: string;
   date: string;
   asset: string;
@@ -306,6 +307,16 @@ export interface SharePrices {
   fetched?: string;
   prices: Record<string, { eur: string; symbol: string }>;
   missed: string[];
+}
+
+export interface FileViewResult {
+  file: { hash: string; name: string };
+  header: string[];
+  rows: string[][];
+  total_rows: number;
+  note?: string;
+  records: TaxRecord[];
+  trades: Trade[];
 }
 
 export interface LivePrices {
@@ -559,7 +570,7 @@ export interface FXStatus {
 }
 
 export interface SettingsView {
-  settings: { paye: boolean; marginal_rate_bps: number; rate_band?: string; rewards_income?: string; model: ModelStatus };
+  settings: { paye: boolean; marginal_rate_bps: number; rate_band?: string; income_years?: Record<string, { paye_income_cents?: number; rate?: string }>; rewards_income?: string; model: ModelStatus };
   institutions: { name: string; value: string; assume_dirt: boolean }[];
   dividend_insts: { name: string; value: string; from?: Record<string, string> }[];
   exit_rate: string;

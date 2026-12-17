@@ -220,6 +220,33 @@ func ValidBand(b string) bool {
 	return b == BandSingle || b == BandSingleParent || b == BandMarriedOne
 }
 
+// YearIncome is what was different about one tax year's income. A zero field
+// means the usual value in Settings.
+type YearIncome struct {
+	PAYECents int64  `json:"paye_income_cents,omitempty"`
+	Rate      string `json:"rate,omitempty"` // "20", "40" or a rate band
+}
+
+// ForYear returns the settings as they apply to one tax year.
+func (s Settings) ForYear(year int) Settings {
+	y, ok := s.IncomeYears[year]
+	if !ok {
+		return s
+	}
+	if y.PAYECents > 0 {
+		s.PAYEIncomeCents = y.PAYECents
+	}
+	switch {
+	case y.Rate == "20":
+		s.RateBand, s.MarginalRateBps = "", 2000
+	case y.Rate == "40":
+		s.RateBand, s.MarginalRateBps = "", 4000
+	case ValidBand(y.Rate):
+		s.RateBand, s.MarginalRateBps = y.Rate, 0
+	}
+	return s
+}
+
 // Settings are facts about the person that the files cannot tell us.
 type Settings struct {
 	// RateBand, when set, has the income tax rate worked out from
@@ -255,6 +282,8 @@ type Settings struct {
 	// LivePrices allows fetching current crypto prices when the person asks
 	// (AGENTS.md #8). For display only; off unless set.
 	LivePrices bool `json:"live_prices,omitempty"`
+	// IncomeYears holds pay and tax rate for years that differ from the usual.
+	IncomeYears map[int]YearIncome `json:"income_years,omitempty"`
 	// LiveSharePrices allows the same for shares; it reveals which shares are held.
 	LiveSharePrices bool `json:"live_share_prices,omitempty"`
 	// ManualPrices are current prices the person typed in for holdings, in

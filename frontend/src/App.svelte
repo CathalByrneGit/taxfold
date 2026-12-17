@@ -15,6 +15,7 @@
     Search,
     Settings as SettingsIcon,
     Tag,
+    Wallet,
   } from "@lucide/svelte";
   import { onMount } from "svelte";
   import { get, type Meta } from "./lib/api";
@@ -27,6 +28,7 @@
   import Formats from "./views/Formats.svelte";
   import Glossary from "./views/Glossary.svelte";
   import Import from "./views/Import.svelte";
+  import Income from "./views/Income.svelte";
   import Plan from "./views/Plan.svelte";
   import Records from "./views/Records.svelte";
   import Review from "./views/Review.svelte";
@@ -63,6 +65,7 @@
     { id: "checklist", label: "Checklist", path: "/", icon: ListChecks },
     { id: "sheet", label: "Filing sheet", path: "/sheet", icon: ClipboardList },
     { id: "reliefs", label: "Credits and reliefs", path: "/reliefs", icon: Receipt },
+    { id: "income", label: "Income", path: "/income", icon: Wallet },
     { id: "records", label: "Records", path: "/records", icon: List },
     { id: "review", label: meta?.queued ? `Review (${meta.queued})` : "Review", path: "/review", icon: PenLine },
     { id: "deadlines", label: "Deadlines", path: "/deadlines", icon: Calendar },
@@ -81,7 +84,7 @@
   };
   const groups: SidebarGroup[] = $derived([
     { label: year ? `Tax year ${year}` : "Tax year", sections: ["checklist", "sheet", "reliefs", "review", "plan", "checks"].map(section) },
-    { label: "All years", sections: ["records", "summary", "deadlines"].map(section) },
+    { label: "All years", sections: ["income", "records", "summary", "deadlines"].map(section) },
     { label: "Data", sections: ["import", "settings", "values", "formats"].map(section) },
     { label: "Help", sections: ["glossary"].map(section) },
   ]);
@@ -165,6 +168,8 @@
           <Checks {year} />
         {:else if route.path === "/import"}
           <Import onimported={refresh} />
+        {:else if route.path === "/income"}
+          <Income years={meta.rule_years.filter((y) => y <= new Date().getFullYear() + 1)} />
         {:else if route.path === "/settings"}
           <Settings />
         {:else if route.path === "/values"}

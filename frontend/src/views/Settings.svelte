@@ -1,17 +1,13 @@
 <script lang="ts">
   import { focusable } from "../lib/focus";
   import { Button, Notice, SelectDropdown, SettingsSection, Spinner, TextInput, Toggle } from "@kenn-io/kit-ui";
-  import { download, get, post, ruleValue, upload, type FXStatus, type LivePrices, type ModelStatus, type SettingsView, type SharePrices } from "../lib/api";
+  import { download, get, post, upload, type FXStatus, type LivePrices, type ModelStatus, type SettingsView, type SharePrices } from "../lib/api";
 
   let view = $state<SettingsView | null>(null);
   let error = $state("");
   let msg = $state<{ ok: boolean; text: string } | null>(null);
 
   // The main form, as text fields (saved together).
-  let paye = $state(true);
-  let marginal = $state("");
-  let payeIncome = $state("");
-  let rewards = $state("");
   let exitRate = $state("");
   let dirt = $state<Record<string, string>>({});
   let wht = $state<Record<string, string>>({});
@@ -65,10 +61,6 @@
 
   function fill(v: SettingsView) {
     view = v;
-    paye = v.settings.paye;
-    marginal = v.settings.rate_band || (v.settings.marginal_rate_bps ? String(v.settings.marginal_rate_bps / 100) : "");
-    payeIncome = v.paye_income;
-    rewards = v.settings.rewards_income ?? "";
     exitRate = v.exit_rate;
     dirt = Object.fromEntries(v.institutions.map((i) => [i.name, i.value]));
     wht = Object.fromEntries(v.dividend_insts.map((i) => [i.name, i.value || "unknown"]));
@@ -84,7 +76,8 @@
 
   async function save() {
     try {
-      fill(await post<SettingsView>("/api/settings", { paye, marginal, paye_income: payeIncome, rewards_income: rewards, exit_rate: exitRate, dirt, withholding: wht }));
+      // Pay and tax rate belong to the Income page: send them back as they are now.
+      fill(await get<SettingsView>("/api/settings").then((now) => post<SettingsView>("/api/settings", { paye: now.settings.paye, marginal: now.settings.rate_band || (now.settings.marginal_rate_bps ? String(now.settings.marginal_rate_bps / 100) : ""), paye_income: now.paye_income, rewards_income: now.settings.rewards_income ?? "", exit_rate: exitRate, dirt, withholding: wht })));
       msg = { ok: true, text: "Saved." };
     } catch (e) {
       msg = { ok: false, text: `Not saved: ${(e as Error).message}` };
@@ -145,20 +138,10 @@
 {:else}
   {#if msg}<Notice tone={msg.ok ? "success" : "error"} variant="inline" message={msg.text} />{/if}
 
-  <SettingsSection title="About you">
+  <SettingsSection title="Funds and ETFs" description="Your pay and tax rate are on the Income page.">
     <div class="fields">
-      <Toggle bind:checked={paye} label="I'm a PAYE employee or pensioner" />
-      <label {@attach focusable("marginal")}>Income tax rate <span class="muted small">taxfold can work it out from your gross pay</span>
-        <SelectDropdown title="Income tax rate" options={[{ value: "", label: "Not set" }, { value: "single", label: "Work it out: single" }, { value: "single_parent", label: "Work it out: single parent" }, { value: "married_one", label: "Work it out: married, one income" }, { value: "20", label: "Always 20%" }, { value: "40", label: "Always 40%" }]} value={marginal} onchange={(v: string) => (marginal = v)} />
-      </label>
-      <label {@attach focusable("paye-income")}>Gross pay and pensions this year (€) <span class="muted small">before tax; puts USC on dividends in the right band</span>
-        <TextInput bind:value={payeIncome} placeholder="55000" />
-      </label>
-      <label {@attach focusable("rewards")}>Count crypto staking rewards as income <span class="muted small">Revenue's guidance does not say; at their value when received</span>
-        <SelectDropdown title="Rewards as income" options={[{ value: "", label: "Not decided" }, { value: "yes", label: "Yes" }, { value: "no", label: "No" }]} value={rewards} onchange={(v: string) => (rewards = v)} />
-      </label>
-      <label>Exit tax rate override (%) <span class="muted small">empty: the rate in law ({view.law_rates.map((r) => `${ruleValue(r)} ${r.label}`).join(", ")})</span>
-        <TextInput bind:value={exitRate} placeholder="law" />
+      <label>Exit tax rate override (%) <span class="muted small">leave empty to use the rate in law for each year</span>
+        <TextInput bind:value={exitRate} placeholder="rate in law" />
       </label>
     </div>
   </SettingsSection>

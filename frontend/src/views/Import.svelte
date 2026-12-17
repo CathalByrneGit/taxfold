@@ -1,12 +1,14 @@
 <script lang="ts">
   import { Button, Chip, Notice, SelectDropdown, Spinner, Table, TableHeaderCell } from "@kenn-io/kit-ui";
   import PromptPreview from "../components/PromptPreview.svelte";
+  import FileViewer from "../components/FileViewer.svelte";
   import { get, money, post, upload, type Extraction, type ImportInfo, type ImportResult, type WithError } from "../lib/api";
 
   let { onimported }: { onimported: () => void } = $props();
 
   let info = $state<ImportInfo | null>(null);
   let error = $state("");
+  let opened = $state<string | null>(null);
   let files = $state<FileList | null>(null);
   let profile = $state("");
   let results = $state<ImportResult[]>([]);
@@ -170,11 +172,14 @@
         <TableHeaderCell label="Imported" />
       {/snippet}
       {#each info.files as f (f.hash)}
-        <tr><td>{f.name}</td><td>{f.profile}</td><td class="num">{f.records}</td><td class="num">{f.trades}</td><td class="nowrap">{f.imported_at}</td></tr>
+        <tr class="clickable" class:selected={opened === f.hash} title="Open this file" onclick={() => (opened = opened === f.hash ? null : f.hash)}><td><button type="button" class="linkish">{f.name}</button></td><td>{f.profile}</td><td class="num">{f.records}</td><td class="num">{f.trades}</td><td class="nowrap">{f.imported_at}</td></tr>
       {:else}
         <tr><td colspan="5" class="muted">None yet.</td></tr>
       {/each}
     </Table>
+    {#if opened}
+      {#key opened}<FileViewer hash={opened} onclose={() => (opened = null)} />{/key}
+    {/if}
   </section>
 
   <section>
@@ -221,6 +226,19 @@
     flex-direction: column;
     gap: var(--space-2);
     font-size: var(--font-size-sm);
+  }
+  .clickable {
+    cursor: pointer;
+  }
+  .linkish {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+    text-align: left;
   }
   .mono {
     font-family: var(--font-mono);
