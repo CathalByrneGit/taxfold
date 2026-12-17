@@ -751,7 +751,7 @@ func TestAPIAskStreamShowsToolCalls(t *testing.T) {
 		if calls > 1 {
 			sql = "SELECT 1 AS n"
 		}
-		args, _ := json.Marshal(map[string]string{"title": "T", "sql": sql, "chart": "table"})
+		args, _ := json.Marshal(map[string]string{"title": "T", "sql": sql, "chart": "table", "display": "user"})
 		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{
 			"tool_calls": []any{map[string]any{"function": map[string]any{"name": "show", "arguments": string(args)}}}}}}})
 	}))
@@ -781,10 +781,10 @@ func TestAPIAskStreamShowsToolCalls(t *testing.T) {
 	for _, l := range got {
 		types = append(types, l.Type)
 	}
-	if strings.Join(types, " ") != "prompt tool_call tool_result prompt tool_call tool_result done" {
+	if strings.Join(types, " ") != "prompt tool_call tool_result tool_call tool_result done" {
 		t.Fatalf("events = %v", types)
 	}
-	if got[2].Error == "" || got[5].Error != "" {
+	if got[2].Error == "" || got[4].Error != "" {
 		t.Fatalf("the failed query and its retry should both show: %+v", got)
 	}
 }

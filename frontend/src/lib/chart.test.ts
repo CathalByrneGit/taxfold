@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { axes, cell, points, problem, slices, type QueryResult } from "./chart";
+import { axes, cell, label, points, problem, slices, type QueryResult } from "./chart";
 
 const r: QueryResult = {
   columns: ["month", "n", "total_cents"],
@@ -31,4 +31,10 @@ test("small slices become Other and the total is kept", () => {
 test("no donut of negative values", () => {
   expect(problem("donut", [{ label: "a", value: -1 }])).toContain("below zero");
   expect(problem("bar", [{ label: "a", value: -1 }])).toBe("");
+});
+
+test("money columns say euro, not cents", () => {
+  expect(label("value_cents")).toBe("value (€)");
+  expect(label("SUM_value_cents")).toBe("SUM value (€)");
+  expect(label("asset_name")).toBe("asset_name");
 });

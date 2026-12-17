@@ -194,18 +194,21 @@
           {:else if t.status === "stopped"}
             <p class="muted small">Stopped</p>
           {:else if t.result}
+            {#if t.result.card || t.result.whatif || t.result.whatif_many}
+              {#if open && chat.panel === i}
+                <p class="muted small">Open in the panel →</p>
+              {:else}
+                <div class="result">
+                  <AskResult result={t.result} />
+                  <div><Button size="sm" onclick={() => ([chat.panel, chat.prompt] = [i, null])}><PanelRightOpen size={14} /> Open in panel</Button></div>
+                </div>
+              {/if}
+            {/if}
             {#if t.result.answer}
               <div class="assistant"><Markdown source={t.result.answer} /></div>
               {#if t.result.unverified.length > 0}
                 <Notice tone="warning" variant="inline" message={`Check this: ${t.result.unverified.join(", ")} is not a number taxfold gave the model.`} />
               {/if}
-            {:else if open && chat.panel === i}
-              <p class="muted small">Open in the panel →</p>
-            {:else}
-              <div class="result">
-                <AskResult result={t.result} />
-                <div><Button size="sm" onclick={() => ([chat.panel, chat.prompt] = [i, null])}><PanelRightOpen size={14} /> Open in panel</Button></div>
-              </div>
             {/if}
           {/if}
         {/each}

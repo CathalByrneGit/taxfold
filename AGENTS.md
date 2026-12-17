@@ -186,7 +186,18 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
      year it may also write a read-only SELECT over payments and trades
      (approved by the user 2026-12-17): taxfold runs it through
      `internal/query` and shows the rows to the person with the query; the
-     rows are not sent back to the model and are never tax figures. It may also
+     rows are never tax figures. By default, `display: both` (approved by the
+     user 2026-12-17), the first 40 rows go back to the model unless it sets
+     `display: user`, redacted
+     and with money written in euro, so it can answer in words; numbers in
+     that answer are checked against them like any other (`Unverified`). A year-wide
+     question starts with only the question and the tool list: the model looks
+     up the tables (`list_tables`, `describe_table`) and taxfold's calculated
+     figures (`get_figures`) itself, and only those lookups, never rows, are
+     sent back to it. Charts are optional and default to a table; `chartFits`
+     downgrades one that does not suit the rows. The assistant can also read a `holdings`
+     table: what they hold today at the Plan page's cached or entered prices
+     (approved by the user 2026-12-17); display only, no figure reads it. It may also
      ask for a what-if sale (approved by the user 2026-12-17): the model only
      names the holding, amount and price, `App.WhatIf` does the computation,
      and a price or number of units is used only if the person typed it. It sends the fewest rows needed, redacts IBANs, PPSNs and
@@ -278,7 +289,10 @@ to every later storage change:
 - Tables: `files` (hash PK, name, profile, imported_at), `blobs` stay on disk
   by SHA-256, `records` with a `record_versions` history (corrections add a
   version, never overwrite), `trades`, `queue`, `history`, `settings`
-  (key/value JSON).
+  (key/value JSON). `price_fetches` and `prices` hold online prices
+  (Kraken, Yahoo; migration 0010, 2026-12-17, replacing `live-prices.json` and
+  `share-prices.json`, which are imported once and removed): one fetch per
+  refresh, 20 kept per source, display only and apart from `inputs`.
 - Enums (`kind`, `side`, `class`) are TEXT validated in Go, not SQLite CHECKs
   (docbank rule: CHECK and UNIQUE only for permanent invariants). Money is
   INTEGER minor units plus a TEXT currency.

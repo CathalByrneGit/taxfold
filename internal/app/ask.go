@@ -11,7 +11,6 @@ import (
 	"github.com/CathalByrneGit/taxfold/internal/assist"
 	"github.com/CathalByrneGit/taxfold/internal/llm"
 	"github.com/CathalByrneGit/taxfold/internal/model"
-	"github.com/CathalByrneGit/taxfold/internal/query"
 	"github.com/CathalByrneGit/taxfold/internal/report"
 )
 
@@ -87,10 +86,12 @@ func (a *App) Ask(ctx context.Context, in AskInput) (*AskResult, error) {
 	// Questions about one figure stay with that figure's facts. Questions
 	// about the year can also look through payments and trades.
 	var tools []llm.Tool
+	var lookup func(llm.ToolCall) (string, bool)
 	if in.Figure == "" {
-		res.Prompt = assist.WithExplore(res.Prompt, query.Describe(), in.Year, a.now().Format(model.DateLayout))
+		res.Prompt = assist.WithExplore(res.Prompt, in.Year, a.now().Format(model.DateLayout))
 		res.Prompt = assist.WithTags(res.Prompt, in.Question)
-		tools = []llm.Tool{showTool, whatIfTool}
+		tools = []llm.Tool{listTablesTool, describeTableTool, getFiguresTool, showTool, whatIfTool}
+		lookup = a.lookup(in.Year)
 	}
 	if res.Blocked != "" {
 		return res, nil
@@ -104,13 +105,13 @@ func (a *App) Ask(ctx context.Context, in AskInput) (*AskResult, error) {
 	}
 	var err2 error
 	var got outcome
-	got, err2 = a.answer(ctx, res.Prompt, tools, said, in.OnEvent)
+	got, err2 = a.answer(ctx, res.Prompt, tools, lookup, said, in.OnEvent)
 	res.Answer, res.Card, res.WhatIf, res.WhatIfMany = got.Answer, got.Card, got.WhatIf, got.WhatIfMany
 	if err2 != nil {
 		return res, err2
 	}
-	if res.Card == nil && res.WhatIf == nil && res.WhatIfMany == nil && !strings.HasPrefix(res.Answer, "What price") {
-		res.Unverified = assist.UnknownNumbers(res.Prompt, res.Answer)
+	if (res.Card == nil || res.Answer != "") && res.WhatIf == nil && res.WhatIfMany == nil && !strings.HasPrefix(res.Answer, "What price") {
+		res.Unverified = assist.UnknownNumbers(res.Prompt, res.Answer, got.Seen...)
 	}
 	return res, nil
 }

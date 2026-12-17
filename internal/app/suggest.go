@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -78,10 +79,10 @@ func (a *App) destination() Destination {
 // in the evidence log whatever the outcome. A blocked destination sends and
 // records nothing.
 func (a *App) callModel(ctx context.Context, purpose string, p *assist.Prompt, fileSHA string, images []llm.Image) (string, error) {
-	return a.callModelTools(ctx, purpose, p, fileSHA, images, nil, nil)
+	return a.callModelTools(ctx, purpose, p, fileSHA, images, nil, nil, nil)
 }
 
-func (a *App) callModelTools(ctx context.Context, purpose string, p *assist.Prompt, fileSHA string, images []llm.Image, tools []llm.Tool, onText func(string)) (string, error) {
+func (a *App) callModelTools(ctx context.Context, purpose string, p *assist.Prompt, fileSHA string, images []llm.Image, tools []llm.Tool, steps []llm.Step, onText func(string)) (string, error) {
 	if d := a.destination(); d.Blocked != "" {
 		return "", fmt.Errorf("%w: %s", errNotSent, d.Blocked)
 	}
@@ -90,9 +91,9 @@ func (a *App) callModelTools(ctx context.Context, purpose string, p *assist.Prom
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", errNotSent, err)
 	}
-	reply, callErr := client.Complete(ctx, llm.Request{System: p.System, User: p.User, Images: images, Tools: tools, OnText: onText})
+	reply, callErr := client.Complete(ctx, llm.Request{System: p.System, User: p.User, Images: images, Steps: steps, Tools: tools, OnText: onText})
 	call := store.ModelCall{Purpose: purpose, Provider: cfg.Provider, Endpoint: client.Endpoint(), Model: client.Model(),
-		PromptSHA256: p.SHA256, FileSHA256: fileSHA, RowsSent: p.Rows, Outcome: "ok"}
+		PromptSHA256: stepsSHA(p.SHA256, steps), FileSHA256: fileSHA, RowsSent: p.Rows, Outcome: "ok"}
 	if callErr != nil {
 		call.Outcome = callErr.Error()
 	} else {
@@ -237,4 +238,14 @@ func (a *App) SetModel(m model.ModelSettings) error {
 	set := a.S.Settings()
 	set.Model = m
 	return a.S.UpdateSettings(set)
+}
+
+// stepsSHA is the prompt's hash, extended over the lookups sent with it.
+func stepsSHA(prompt string, steps []llm.Step) string {
+	if len(steps) == 0 {
+		return prompt
+	}
+	b, _ := json.Marshal(steps)
+	sum := sha256.Sum256(append([]byte(prompt+"\x00"), b...))
+	return hex.EncodeToString(sum[:])
 }

@@ -84,12 +84,14 @@ func normalNumber(s string) string {
 }
 
 // UnknownNumbers lists numbers in an answer that do not appear in the prompt
-// it was given, which a model may have made up or calculated. Single digits
-// are ignored ("2 steps").
-func UnknownNumbers(p *Prompt, answer string) []string {
+// it, or in anything a tool returned (seen), which a model may have made up
+// or calculated. Single digits are ignored ("2 steps").
+func UnknownNumbers(p *Prompt, answer string, seen ...string) []string {
 	known := map[string]bool{}
-	for _, n := range numberIn.FindAllString(p.User, -1) {
-		known[normalNumber(n)] = true
+	for _, text := range append([]string{p.User}, seen...) {
+		for _, n := range numberIn.FindAllString(text, -1) {
+			known[normalNumber(n)] = true
+		}
 	}
 	out := []string{}
 	for _, n := range numberIn.FindAllString(answer, -1) {

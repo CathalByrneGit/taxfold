@@ -21,6 +21,11 @@ export function cell(column: string, v: string | number | null): string {
   return String(v);
 }
 
+/** A column's heading: money columns are in cents in the query but shown in euro, so the name says so. */
+export function label(column: string): string {
+  return column.includes("_cents") ? column.replace(/_cents$/, "").replace(/_+/g, " ").trim() + " (€)" : column;
+}
+
 export function numericColumns(r: QueryResult): string[] {
   return r.columns.filter((_, i) => r.rows.length > 0 && r.rows.every((row) => row[i] === null || typeof row[i] === "number"));
 }

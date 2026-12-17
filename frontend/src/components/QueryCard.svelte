@@ -2,7 +2,7 @@
   import { Button, Card, Disclosure, Notice, SegmentedControl, SelectDropdown, Spinner, Table, TableHeaderCell } from "@kenn-io/kit-ui";
   import { untrack } from "svelte";
   import { post } from "../lib/api";
-  import { axes, cell, numericColumns, points, problem, slices, type ChartType, type QueryResult } from "../lib/chart";
+  import { axes, cell, label, numericColumns, points, problem, slices, type ChartType, type QueryResult } from "../lib/chart";
 
   interface Props {
     sql: string;
@@ -83,8 +83,8 @@
       <div class="controls">
         <SegmentedControl ariaLabel="Show as" options={types} value={type} onchange={(v: string) => (type = v as ChartType)} />
         {#if type !== "table" && result.columns.length > 1}
-          <SelectDropdown title="Group by" options={result.columns.map((c) => ({ value: c, label: c }))} value={xCol} onchange={(v: string) => (xCol = v)} />
-          <SelectDropdown title="Value" options={numericColumns(result).map((c) => ({ value: c, label: c }))} value={yCol} onchange={(v: string) => (yCol = v)} />
+          <SelectDropdown title="Group by" options={result.columns.map((c) => ({ value: c, label: label(c) }))} value={xCol} onchange={(v: string) => (xCol = v)} />
+          <SelectDropdown title="Value" options={numericColumns(result).map((c) => ({ value: c, label: label(c) }))} value={yCol} onchange={(v: string) => (yCol = v)} />
         {/if}
       </div>
       {#if result.rows.length === 0}
@@ -95,7 +95,7 @@
         <div class="scroll">
           <Table unsorted ariaLabel={title || "Query result"}>
             {#snippet header()}
-              {#each result!.columns as c (c)}<TableHeaderCell label={c} />{/each}
+              {#each result!.columns as c (c)}<TableHeaderCell label={label(c)} />{/each}
             {/snippet}
             {#each result.rows as row, i (i)}
               <tr>{#each row as v, j (j)}<td class:num={typeof v === "number"}>{cell(result.columns[j]!, v)}</td>{/each}</tr>

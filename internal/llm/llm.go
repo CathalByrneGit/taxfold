@@ -53,12 +53,22 @@ type Request struct {
 	System string
 	User   string
 	Images []Image
+	// Steps are earlier rounds of this same question: the tool calls the
+	// model made and what each returned, sent after the user message so the
+	// model can carry on.
+	Steps []Step
 	// Tools the model may call. A call comes back from Complete as a reply
 	// that ParseToolCall recognises.
 	Tools []Tool
 	// OnText, if set, asks the server to stream and is called with each piece
 	// of the reply's text as it arrives. Complete still returns the whole reply.
 	OnText func(string)
+}
+
+// Step is one round of tool calls and what they returned, in order.
+type Step struct {
+	Calls   []ToolCall
+	Results []string
 }
 
 // Image is one picture sent with a prompt.
@@ -168,6 +178,17 @@ func (c *client) Complete(ctx context.Context, r Request) (string, error) {
 		content = parts
 	}
 	msgs := []map[string]any{{"role": "system", "content": r.System}, {"role": "user", "content": content}}
+	for n, st := range r.Steps {
+		calls := make([]map[string]any, len(st.Calls))
+		for i, c := range st.Calls {
+			calls[i] = map[string]any{"id": fmt.Sprintf("call_%d_%d", n, i), "type": "function",
+				"function": map[string]any{"name": c.Name, "arguments": c.Arguments}}
+		}
+		msgs = append(msgs, map[string]any{"role": "assistant", "content": "", "tool_calls": calls})
+		for i, res := range st.Results {
+			msgs = append(msgs, map[string]any{"role": "tool", "tool_call_id": fmt.Sprintf("call_%d_%d", n, i), "content": res})
+		}
+	}
 	path := "/v1/chat/completions"
 	body := map[string]any{"model": c.model, "messages": msgs, "temperature": 0}
 	if len(r.Tools) > 0 {

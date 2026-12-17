@@ -18,9 +18,15 @@ func run(t *testing.T, stmt string) (*Result, error) {
 		{ID: "a-1", Date: "2026-02-10", Institution: "Example Broker", Kind: model.KindDividendForeign, Description: "Apple secret", Amount: money.Amount{Minor: 4310, Currency: "EUR"}},
 		{ID: "a-2", Date: "2026-03-12", Institution: "Example Bank", Kind: model.KindInterest, Description: "Interest", Amount: money.Amount{Minor: 1250, Currency: "EUR"}},
 	}
-	trades := []model.Trade{{ID: "t-1", Date: "2026-04-01", Asset: "ACME", Side: model.Buy, Qty: 2 * model.QtyScale, Total: money.Amount{Minor: 10000, Currency: "EUR"}}}
-	redact := func(s string) string { return strings.ReplaceAll(s, "secret", "******") }
-	return Run(context.Background(), recs, trades, redact, stmt)
+	trades := []model.Trade{{ID: "t-1", Date: "2026-04-01", Asset: "ACME", Side: model.Buy, Qty: 2 * model.QtyScale, Total: money.Amount{Minor: 10000, Currency: "EUR"}},
+		{ID: "t-2", Date: "2026-04-02", Asset: "IE00B4L5Y983", Side: model.Buy, Qty: model.QtyScale, Total: money.Amount{Minor: 500, Currency: "EUR"}}}
+	// A redactor that, like the real one, would mask an ISIN as an IBAN.
+	price, value := 12.5, int64(1250)
+	holdings := []Holding{{Asset: "ACME", Class: "share", Quantity: 2, CostCents: 10000, PriceEUR: &price, ValueCents: &value, PriceSource: "Yahoo"}, {Asset: "IE00B4L5Y983", Quantity: 1}}
+	redact := func(s string) string {
+		return strings.ReplaceAll(strings.ReplaceAll(s, "secret", "******"), "IE00B4L5Y983", "********Y983")
+	}
+	return Run(context.Background(), recs, trades, map[string]string{"IE00B4L5Y983": "iShares Core MSCI World"}, holdings, redact, stmt)
 }
 
 func TestRun(t *testing.T) {
@@ -30,8 +36,10 @@ func TestRun(t *testing.T) {
 	}{
 		{"sum", "SELECT sum(amount_cents) FROM payments", [][]any{{int64(5560)}}},
 		{"month", "select month from payments order by date", [][]any{{"2026-02"}, {"2026-03"}}},
-		{"cte", "WITH x AS (SELECT asset, quantity FROM trades) SELECT * FROM x;", [][]any{{"ACME", float64(2)}}},
+		{"cte", "WITH x AS (SELECT asset, quantity FROM trades) SELECT * FROM x;", [][]any{{"ACME", float64(2)}, {"IE00B4L5Y983", float64(1)}}},
+		{"isin and name kept", "SELECT asset, asset_name FROM trades WHERE id = 't-2'", [][]any{{"IE00B4L5Y983", "iShares Core MSCI World"}}},
 		{"redacted", "SELECT description FROM payments WHERE id = 'a-1'", [][]any{{"Apple ******"}}},
+		{"holdings value and missing price", "SELECT asset, value_cents, price_source FROM holdings ORDER BY asset", [][]any{{"ACME", int64(1250), "Yahoo"}, {"IE00B4L5Y983", nil, ""}}},
 		{"no rows", "SELECT id FROM payments WHERE year = 1999", [][]any{}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
