@@ -228,6 +228,9 @@ type Settings struct {
 	// FX records the ECB reference-rate file in use, kept as a blob by its
 	// SHA-256 (AGENTS.md #8: fetched only when the person asks).
 	FX FXSettings `json:"fx,omitempty"`
+	// HiddenWarnings are warning IDs (or kinds, "kind.*") the person hid from
+	// the Checklist. Display only: reports keep every warning.
+	HiddenWarnings []string `json:"hidden_warnings,omitempty"`
 	// LivePrices allows fetching current crypto prices when the person asks
 	// (AGENTS.md #8). For display only; off unless set.
 	LivePrices bool `json:"live_prices,omitempty"`

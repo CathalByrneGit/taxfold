@@ -77,6 +77,8 @@ Commands:
                         or a CSV from the ECB Data Portal (data.ecb.europa.eu)
   prices [on|off|update]  current crypto prices for the Plan, from Kraken. Off by
                         default; "update" is the only one that goes online
+  warnings [hide|show ID]  list, hide or show again warnings on the Checklist
+                        (display only: reports keep every warning)
   records [--all]       list imported records, for a year or all of them
   set-kind ID KIND      queue a change to a record's classification
   review [apply|discard|drop ID]  show, apply or discard queued changes, or drop one
@@ -326,6 +328,8 @@ func run(args []string, out io.Writer) error {
 		return cmdModelCalls(out, a, c)
 	case "fx":
 		return cmdFX(out, a, c, pos)
+	case "warnings":
+		return cmdWarnings(out, a, c, pos)
 	case "prices":
 		return cmdPrices(out, a, c, pos)
 	case "value":
@@ -651,6 +655,29 @@ func cmdPrices(out io.Writer, a *app.App, c common, pos []string) error {
 		fmt.Fprintln(out, "Live crypto prices are on; none fetched yet. Run `taxfold prices update`.")
 	default:
 		fmt.Fprintf(out, "%d euro prices from Kraken, fetched %s. They show on the Plan and change no tax figures.\n", len(lp.Prices), lp.Fetched)
+	}
+	return nil
+}
+
+func cmdWarnings(out io.Writer, a *app.App, c common, pos []string) error {
+	switch {
+	case len(pos) == 0:
+	case len(pos) == 2 && (pos[0] == "hide" || pos[0] == "show"):
+		if err := a.SetWarningHidden(pos[1], pos[0] == "hide"); err != nil {
+			return err
+		}
+	default:
+		return errors.New("usage: taxfold warnings [hide ID | show ID]")
+	}
+	hidden := a.HiddenWarnings()
+	if c.json {
+		return writeJSON(out, hidden)
+	}
+	if len(hidden) == 0 {
+		fmt.Fprintln(out, "No warnings are hidden.")
+	}
+	for _, id := range hidden {
+		fmt.Fprintf(out, "hidden: %s\n", id)
 	}
 	return nil
 }

@@ -71,6 +71,18 @@ func TestAPIMetaListsYearsWithoutRules(t *testing.T) {
 	}
 }
 
+func TestAPIHideWarning(t *testing.T) {
+	s, h := setup(t)
+	if w := postJSON(t, s, h, "/api/warnings", map[string]any{"id": "cgt.4week-crypto.a", "hidden": true}); w.Code != http.StatusOK {
+		t.Fatalf("hide: %d %s", w.Code, w.Body.String())
+	}
+	var hidden []string
+	getAPI(t, s, h, "/api/warnings", &hidden)
+	if !slices.Equal(hidden, []string{"cgt.4week-crypto.a"}) {
+		t.Fatalf("hidden = %v", hidden)
+	}
+}
+
 func TestAPILivePricesOffByDefault(t *testing.T) {
 	s, h := setup(t)
 	var lp struct {

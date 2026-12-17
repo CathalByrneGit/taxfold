@@ -105,6 +105,8 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/settings", s.apiSettingsPost)
 	mux.HandleFunc("POST /api/settings/model", s.apiSettingsModel)
 	mux.HandleFunc("POST /api/settings/fx", s.apiSettingsFX)
+	mux.HandleFunc("GET /api/warnings", s.apiWarnings)
+	mux.HandleFunc("POST /api/warnings", s.apiWarningsSet)
 	mux.HandleFunc("GET /api/prices", s.apiPrices)
 	mux.HandleFunc("POST /api/prices", s.apiPricesSet)
 	mux.HandleFunc("POST /api/prices/update", s.apiPricesUpdate)
@@ -114,6 +116,22 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/values/savings", s.apiValuesSavings)
 	mux.HandleFunc("POST /api/values/rates", s.apiValuesRates)
 	mux.HandleFunc("POST /api/values/remove", s.apiValuesRemove)
+}
+
+func (s *Server) apiWarnings(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, s.a.HiddenWarnings(), nil)
+}
+
+func (s *Server) apiWarningsSet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID     string `json:"id"`
+		Hidden bool   `json:"hidden"`
+	}
+	err := readJSON(w, r, &in)
+	if err == nil {
+		err = s.a.SetWarningHidden(in.ID, in.Hidden)
+	}
+	writeAPI(w, s.a.HiddenWarnings(), err)
 }
 
 func (s *Server) apiPrices(w http.ResponseWriter, r *http.Request) {
