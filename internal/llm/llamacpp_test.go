@@ -28,8 +28,23 @@ func TestMain(m *testing.M) {
 			port = os.Args[i+1]
 		}
 	}
+	answered := 0
 	http.ListenAndServe(net.JoinHostPort("127.0.0.1", port), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/health" {
+			return
+		}
+		if r.URL.Path == "/v1/systemone" {
+			// Answers with the device it is on. In gpu-crash-midway the GPU
+			// manages two questions and then dies.
+			device := "gpu"
+			if strings.Contains(strings.Join(os.Args, " "), "--device none") {
+				device = "cpu"
+			}
+			if device == "gpu" && os.Getenv("TAXFOLD_FAKE_LLAMA") == "gpu-crash-midway" && answered == 2 {
+				os.Exit(4)
+			}
+			answered++
+			w.Write([]byte(`{"answers":{"q":{"choice":"` + device + `"}}}`))
 			return
 		}
 		if r.Header.Get("Authorization") != "Bearer "+os.Getenv("LLAMA_API_KEY") {
@@ -138,5 +153,33 @@ func TestManagedClient(t *testing.T) {
 	t.Setenv("TAXFOLD_FAKE_LLAMA", "crash")
 	if _, err := c.Complete(context.Background(), Request{}); err == nil || !strings.Contains(err.Error(), "stopped before it was ready") {
 		t.Fatalf("crash: %v", err)
+	}
+}
+
+func TestDecideFallsBackToTheCPU(t *testing.T) {
+	old := DetectLlama
+	defer func() { DetectLlama, cpuOnly = old, map[string]bool{} }()
+	DetectLlama = func() Llama {
+		return Llama{Binary: os.Args[0], Decision: []LocalModel{{Name: "d", Path: "d.gguf"}}}
+	}
+	q := Choice{State: "x", Options: map[string]string{"gpu": "", "cpu": ""}}
+	qs := []Choice{q, q, q, q, q}
+	for _, c := range []struct {
+		name, fake string
+		want       string
+	}{
+		{"a working GPU answers everything", "serve", "gpu gpu gpu gpu gpu"},
+		{"a crash keeps what was answered and finishes on the CPU", "gpu-crash-midway", "gpu gpu cpu cpu cpu"},
+		{"after that it goes straight to the CPU", "serve", "cpu cpu cpu cpu cpu"},
+	} {
+		t.Setenv("TAXFOLD_FAKE_LLAMA", c.fake)
+		got, err := Decide(context.Background(), "d", qs)
+		var on []string
+		for _, p := range got {
+			on = append(on, p.Option)
+		}
+		if err != nil || strings.Join(on, " ") != c.want {
+			t.Fatalf("%s: got %v, %v", c.name, on, err)
+		}
 	}
 }
