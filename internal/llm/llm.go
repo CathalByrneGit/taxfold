@@ -53,6 +53,9 @@ type Request struct {
 	System string
 	User   string
 	Images []Image
+	// Tools the model may call. A call comes back from Complete as a reply
+	// that ParseToolCall recognises.
+	Tools []Tool
 }
 
 // Image is one picture sent with a prompt.
@@ -164,6 +167,9 @@ func (c *client) Complete(ctx context.Context, r Request) (string, error) {
 	msgs := []map[string]any{{"role": "system", "content": r.System}, {"role": "user", "content": content}}
 	path := "/v1/chat/completions"
 	body := map[string]any{"model": c.model, "messages": msgs, "temperature": 0}
+	if len(r.Tools) > 0 {
+		body["tools"] = toolSpecs(r.Tools)
+	}
 	if c.noThink {
 		body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
 	}
@@ -194,7 +200,10 @@ func (c *client) Complete(ctx context.Context, r Request) (string, error) {
 	var out struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content   string `json:"content"`
+				ToolCalls []struct {
+					Function ToolCall `json:"function"`
+				} `json:"tool_calls"`
 			} `json:"message"`
 		} `json:"choices"`
 	}
@@ -203,7 +212,12 @@ func (c *client) Complete(ctx context.Context, r Request) (string, error) {
 	}
 	text := ""
 	if len(out.Choices) > 0 {
-		text = out.Choices[0].Message.Content
+		m := out.Choices[0].Message
+		if len(r.Tools) > 0 && len(m.ToolCalls) > 0 {
+			return encodeToolCall(m.ToolCalls[0].Function), nil
+		}
+		// Only a real tool call may look like one.
+		text = strings.TrimLeft(m.Content, "\x00")
 	}
 	if strings.TrimSpace(text) == "" {
 		return "", fmt.Errorf("model at %s: empty reply", c.endpoint)

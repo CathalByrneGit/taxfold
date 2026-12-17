@@ -1,12 +1,22 @@
 <script lang="ts">
   import { Button, DetailDrawer, Disclosure, Markdown, Notice, SelectDropdown, Spinner, TextInput } from "@kenn-io/kit-ui";
   import { Sparkles } from "@lucide/svelte";
+  import QueryCard from "./QueryCard.svelte";
+  import type { ChartType } from "../lib/chart";
   import { get, post } from "../lib/api";
   import { navigate } from "../lib/router.svelte";
 
   let { year, page }: { year: number; page: string } = $props();
 
+  interface AskCard {
+    title: string;
+    sql: string;
+    chart: ChartType;
+    x: string;
+    y: string;
+  }
   interface Result {
+    card?: AskCard;
     model: string;
     endpoint: string;
     local: boolean;
@@ -19,6 +29,7 @@
   }
   interface Turn {
     question: string;
+    card?: AskCard;
     answer: string;
     unverified: string[];
   }
@@ -65,7 +76,7 @@
     income: ["How does my pay affect the tax on my dividends?"],
     plan: ["Do I have any gains or losses so far this year?"],
   };
-  const suggestions = $derived(figure ? ["Explain this number", "Which payments or trades is this from?"] : (byPage[page] ?? ["Summarise my tax for this year"]));
+  const suggestions = $derived(figure ? ["Explain this number", "Which payments or trades is this from?"] : [...(byPage[page] ?? ["Summarise my tax for this year"]), "Chart my dividends by month"]);
   const options = $derived([{ value: "", label: `My ${year} tax overall` }, ...figures.map((f) => ({ value: f.id, label: `${f.label} (${f.amount})` }))]);
 
   async function send(q: string, confirm = "") {
@@ -89,7 +100,9 @@
       if (res.blocked) blocked = res.blocked;
       else if (res.needs_confirm) pending = { question: q, result: res };
       else {
-        turns.push({ question: q, answer: res.answer ?? "", unverified: res.unverified });
+        // A follow-up such as "make that a pie" needs the query that was shown.
+        const answer = res.card ? `(Showed "${res.card.title}" as ${res.card.chart} using: ${res.card.sql})` : (res.answer ?? "");
+        turns.push({ question: q, answer, card: res.card, unverified: res.unverified });
         conversation = res.conversation ?? "";
         question = "";
       }
@@ -105,7 +118,7 @@
     <Button tone="info" surface="solid" onclick={() => (open = true)}><Sparkles size={16} /> Ask</Button>
   </div>
 {:else}
-  <DetailDrawer title="Ask about your tax" width="min(440px, 100vw)" onclose={() => (open = false)}>
+  <DetailDrawer title="Ask about your tax" width="min(520px, 100vw)" onclose={() => (open = false)}>
     <div class="ask">
       <label class="about">
         <span class="muted small">About</span>
@@ -114,7 +127,11 @@
 
       {#each turns as t, i (i)}
         <p class="question">{t.question}</p>
-        <div class="answer"><Markdown source={t.answer} /></div>
+        {#if t.card}
+          <QueryCard title={t.card.title} chart={t.card.chart} x={t.card.x} y={t.card.y} sql={t.card.sql} />
+        {:else}
+          <div class="answer"><Markdown source={t.answer} /></div>
+        {/if}
         {#if t.unverified.length > 0}
           <Notice tone="warning" variant="inline" message={`Check this: ${t.unverified.join(", ")} is not a number taxfold gave the model.`} />
         {/if}
@@ -139,7 +156,7 @@
         <Notice tone="info" variant="inline" message={`The assistant needs a model. ${blocked}`} />
         <div class="row"><Button onclick={() => { open = false; navigate(`/settings?year=${year}`); }}>Open Settings</Button></div>
       {:else if turns.length === 0}
-        <p class="muted small">It explains the numbers taxfold has worked out. It can't change anything, and it can get things wrong.</p>
+        <p class="muted small">It explains the numbers taxfold has worked out, and can make tables and charts of your payments and trades. It can't change anything, and it can get things wrong, so check the query behind a chart.</p>
         <div class="suggestions">
           {#each suggestions as s (s)}
             <Button size="sm" onclick={() => send(s)}>{s}</Button>

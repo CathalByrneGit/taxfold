@@ -11,6 +11,8 @@ import (
 
 	"github.com/CathalByrneGit/taxfold/internal/assist"
 	"github.com/CathalByrneGit/taxfold/internal/llm"
+	"github.com/CathalByrneGit/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/query"
 	"github.com/CathalByrneGit/taxfold/internal/report"
 )
 
@@ -39,6 +41,8 @@ type AskResult struct {
 	NeedsConfirm bool           `json:"needs_confirm"`
 	Conversation string         `json:"conversation,omitempty"`
 	Answer       string         `json:"answer,omitempty"`
+	// Card is set instead of Answer when the assistant wrote a query.
+	Card *AskCard `json:"card,omitempty"`
 	// Unverified lists numbers in the answer that taxfold did not give the model.
 	Unverified []string `json:"unverified"`
 }
@@ -71,6 +75,13 @@ func (a *App) Ask(ctx context.Context, in AskInput) (*AskResult, error) {
 		history = history[len(history)-maxAskTurns:]
 	}
 	res := &AskResult{Destination: a.destination(), Prompt: assist.AskPrompt(facts, history, in.Question), Unverified: []string{}}
+	// Questions about one figure stay with that figure's facts. Questions
+	// about the year can also look through payments and trades.
+	var tools []llm.Tool
+	if in.Figure == "" {
+		res.Prompt = assist.WithExplore(res.Prompt, query.Describe(), in.Year, a.now().Format(model.DateLayout))
+		tools = []llm.Tool{showTool}
+	}
 	if res.Blocked != "" {
 		return res, nil
 	}
@@ -82,12 +93,14 @@ func (a *App) Ask(ctx context.Context, in AskInput) (*AskResult, error) {
 		res.NeedsConfirm = true
 		return res, nil
 	}
-	answer, err := a.callModel(ctx, purposeAsk, res.Prompt, "", nil)
-	if err != nil {
-		return res, err
+	var err2 error
+	res.Answer, res.Card, err2 = a.answer(ctx, res.Prompt, tools)
+	if err2 != nil {
+		return res, err2
 	}
-	res.Answer = strings.TrimSpace(answer)
-	res.Unverified = assist.UnknownNumbers(res.Prompt, res.Answer)
+	if res.Card == nil {
+		res.Unverified = assist.UnknownNumbers(res.Prompt, res.Answer)
+	}
 	if res.Local {
 		res.Conversation = in.Conversation
 		if !agreed {

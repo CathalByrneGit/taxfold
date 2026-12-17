@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/CathalByrneGit/taxfold/internal/money"
+	"go.kenn.io/kit/tui/termtext"
 	"io"
 	"os"
 	"path/filepath"
@@ -1899,6 +1900,12 @@ func cmdAsk(out io.Writer, a *app.App, c common, question, figure string, send b
 	}
 	if res.NeedsConfirm {
 		fmt.Fprintf(out, "Would send this to %s at %s:\n\n%s\nRun again with --send to ask.\n", res.Model, res.Endpoint, res.Prompt.User)
+		return nil
+	}
+	if res.Card != nil {
+		fmt.Fprintf(out, "%s\n\n", termtext.SanitizeLine(res.Card.Title))
+		printResult(out, res.Card.Result)
+		fmt.Fprintf(out, "\nQuery: %s\n", termtext.SanitizeLine(res.Card.SQL))
 		return nil
 	}
 	fmt.Fprintln(out, res.Answer)

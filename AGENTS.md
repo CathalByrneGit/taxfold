@@ -180,7 +180,11 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
      at the user's request on 2026-12-17 and any other endpoint is refused. Before each call taxfold shows what
      will be sent, with one exception (approved by the user 2026-12-17): in the
      Ask assistant, the model is confirmed once per chat. The assistant only
-     reads, and answers from figures taxfold computed. It sends the fewest rows needed, redacts IBANs, PPSNs and
+     reads, and answers from figures taxfold computed. For questions about the
+     year it may also write a read-only SELECT over payments and trades
+     (approved by the user 2026-12-17): taxfold runs it through
+     `internal/query` and shows the rows to the person with the query; the
+     rows are not sent back to the model and are never tax figures. It sends the fewest rows needed, redacts IBANs, PPSNs and
      card numbers with `model.Redact`, and records the model, endpoint and a
      SHA-256 of the prompt as evidence. A model's output is only ever a
      proposal (a mapping, a queued suggestion, a flag) that deterministic code
