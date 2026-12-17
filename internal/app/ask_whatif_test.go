@@ -75,11 +75,12 @@ func TestAskWhatIf(t *testing.T) {
 				// An answer is not something the person typed: a price in it must not count.
 				in.History = append(in.History, assist.AskTurn{Question: q, Answer: "Try 999."})
 			}
+			in.Preview = true
 			first, err := a.Ask(context.Background(), in)
-			if err != nil || !first.NeedsConfirm {
+			if err != nil || first.Answer != "" {
 				t.Fatalf("must confirm first: %+v %v", first, err)
 			}
-			in.Confirm = first.Prompt.SHA256
+			in.Preview = false
 			res, err := a.Ask(context.Background(), in)
 			if err != nil {
 				t.Fatal(err)

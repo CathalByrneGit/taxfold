@@ -1889,7 +1889,7 @@ func cmdAsk(out io.Writer, a *app.App, c common, question, figure string, send b
 	if question == "" {
 		return errors.New("usage: taxfold ask QUESTION [--figure ID] [--year Y] [--send]")
 	}
-	in := app.AskInput{Year: c.year, Figure: figure, Question: question}
+	in := app.AskInput{Year: c.year, Figure: figure, Question: question, Preview: !send}
 	res, err := a.Ask(context.Background(), in)
 	if err != nil {
 		return err
@@ -1897,16 +1897,10 @@ func cmdAsk(out io.Writer, a *app.App, c common, question, figure string, send b
 	if res.Blocked != "" {
 		return fmt.Errorf("not sent: %s", res.Blocked)
 	}
-	if send {
-		in.Confirm = res.Prompt.SHA256
-		if res, err = a.Ask(context.Background(), in); err != nil {
-			return err
-		}
-	}
 	if c.json {
 		return writeJSON(out, res)
 	}
-	if res.NeedsConfirm {
+	if !send {
 		fmt.Fprintf(out, "Would send this to %s at %s:\n\n%s\nRun again with --send to ask.\n", res.Model, res.Endpoint, res.Prompt.User)
 		return nil
 	}

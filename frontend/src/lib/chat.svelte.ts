@@ -12,12 +12,15 @@ export interface AskCard {
   y: string;
 }
 
+export interface Prompt {
+  system: string;
+  user: string;
+}
+
 export interface Result {
   model: string;
   blocked?: string;
-  prompt: { system: string; user: string; sha256: string };
-  needs_confirm: boolean;
-  conversation?: string;
+  prompt: Prompt;
   answer?: string;
   unverified: string[];
   card?: AskCard;
@@ -36,13 +39,16 @@ export interface Step {
 
 export interface Turn {
   question: string;
-  status: "running" | "confirm" | "done" | "stopped" | "failed";
+  status: "running" | "done" | "stopped" | "failed";
   steps: Step[];
+  /** Every prompt that went to the model for this question, retries included. */
+  sent: Prompt[];
   result?: Result;
   error?: string;
 }
 
 type Event =
+  | { type: "prompt"; prompt: Prompt }
   | { type: "tool_call"; id: number; name: string; request: unknown }
   | { type: "tool_result"; id: number; response?: unknown; error?: string }
   | { type: "done"; result: Result }
@@ -52,11 +58,12 @@ export const chat = $state({
   year: 0,
   figure: "",
   draft: "",
-  conversation: "",
   model: "",
   turns: [] as Turn[],
   /** Index of the turn whose result is open in the side panel, or -1. */
   panel: -1,
+  /** The prompt sidebar: null is closed, -1 follows the draft, otherwise a turn. */
+  prompt: null as number | null,
 });
 
 let controller: AbortController | null = null;
@@ -64,7 +71,7 @@ let controller: AbortController | null = null;
 export function reset(): void {
   controller?.abort();
   controller = null;
-  Object.assign(chat, { figure: "", draft: "", conversation: "", turns: [], panel: -1 });
+  Object.assign(chat, { figure: "", draft: "", turns: [], panel: -1, prompt: null });
 }
 
 export function busy(): boolean {
@@ -75,13 +82,6 @@ export function stop(): void {
   controller?.abort();
 }
 
-export function cancel(): void {
-  const t = chat.turns.at(-1);
-  if (t?.status !== "confirm") return;
-  chat.draft = t.question;
-  chat.turns.pop();
-}
-
 /** What a later question is told about an earlier turn. */
 function summary(r: Result): string {
   if (r.card) return `(Showed "${r.card.title}" as ${r.card.chart} using: ${r.card.sql})`;
@@ -90,23 +90,36 @@ function summary(r: Result): string {
   return r.answer ?? "";
 }
 
-export function send(question: string): void {
-  question = question.trim();
-  if (!question || busy() || chat.turns.at(-1)?.status === "confirm") return;
-  chat.draft = "";
-  chat.turns.push({ question, status: "running", steps: [] });
-  void run("");
+function history(): { question: string; answer: string }[] {
+  return chat.turns.filter((x) => x.status === "done" && x.result).map((x) => ({ question: x.question, answer: summary(x.result!) }));
 }
 
-export function confirm(): void {
-  const t = chat.turns.at(-1);
-  if (t?.status !== "confirm" || !t.result) return;
-  t.status = "running";
-  void run(t.result.prompt.sha256);
+/** preview asks taxfold what it would send for a question, without sending it. */
+export async function preview(question: string, signal: AbortSignal): Promise<Prompt> {
+  const res = await fetch("/api/ask", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ year: chat.year, figure: chat.figure, question, history: history(), preview: true }),
+    signal,
+  });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body?.error ?? `${res.status} ${res.statusText}`);
+  return (body as Result).prompt;
+}
+
+export function send(question: string): void {
+  question = question.trim();
+  if (!question || busy()) return;
+  chat.draft = "";
+  chat.turns.push({ question, status: "running", steps: [], sent: [] });
+  void run();
 }
 
 function apply(t: Turn, e: Event): void {
   switch (e.type) {
+    case "prompt":
+      t.sent.push(e.prompt);
+      break;
     case "tool_call":
       t.steps.push({ id: e.id, name: e.name, request: e.request, status: "running" });
       break;
@@ -122,23 +135,18 @@ function apply(t: Turn, e: Event): void {
       t.result = e.result;
       if (e.result.model) chat.model = e.result.model;
       if (e.result.blocked) Object.assign(t, { status: "failed", error: `The assistant needs a model. ${e.result.blocked}` });
-      else if (e.result.needs_confirm) t.status = "confirm";
-      else {
-        t.status = "done";
-        chat.conversation = e.result.conversation ?? "";
-      }
+      else t.status = "done";
   }
 }
 
-async function run(confirmed: string): Promise<void> {
+async function run(): Promise<void> {
   const t = chat.turns.at(-1)!;
   const mine = (controller = new AbortController());
-  const history = chat.turns.filter((x) => x.status === "done" && x.result).map((x) => ({ question: x.question, answer: summary(x.result!) }));
   try {
     const res = await fetch("/api/ask/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ year: chat.year, figure: chat.figure, question: t.question, conversation: chat.conversation, confirm: confirmed, history }),
+      body: JSON.stringify({ year: chat.year, figure: chat.figure, question: t.question, history: history() }),
       signal: mine.signal,
     });
     if (res.status === 401) throw new Error("Your session has ended. Open the link `taxfold serve` printed.");

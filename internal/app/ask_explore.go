@@ -71,6 +71,7 @@ func (a *App) answer(ctx context.Context, p *assist.Prompt, tools []llm.Tool, sa
 		emit(e)
 	}
 	for attempt := 0; ; attempt++ {
+		emit(AskEvent{Type: "prompt", Prompt: p})
 		reply, err := a.callModelTools(ctx, purposeAsk, p, "", nil, tools)
 		if err != nil {
 			return outcome{}, err
