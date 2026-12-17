@@ -36,6 +36,9 @@ type LocalModel struct {
 type Llama struct {
 	Binary string // llama-server or llama, or "" if not found
 	Models []LocalModel
+	// Decision models answer multiple-choice questions and cannot chat. They
+	// are looked for in their own folder, ~/models/decision.
+	Decision []LocalModel
 }
 
 // DetectLlama looks for llama-server and downloaded models. Tests replace it.
@@ -51,6 +54,7 @@ var DetectLlama = func() Llama {
 		filepath.Join(home, ".lmstudio", "models"),
 	)}
 	l.Binary = findBinary(home)
+	l.Decision = findModels(filepath.Join(home, "models", "decision"))
 	return l
 }
 
@@ -246,7 +250,7 @@ func startServer(bin string, m LocalModel, cpu bool) (*server, error) {
 	// programs can read. It stops anything else using the server.
 	s := &server{bin: bin, path: m.Path, cpu: cpu, key: rand.Text(), endpoint: "http://127.0.0.1:" + port,
 		exited: make(chan struct{}), stderr: &tail{}}
-	args := append(serveArgs(bin), "-m", m.Path, "--host", "127.0.0.1", "--port", port, "-c", "8192")
+	args := append(serveArgs(bin), "-m", m.Path, "--host", "127.0.0.1", "--port", port, "-c", "8192", "-b", "2048", "-ub", "2048")
 	if m.MMProj != "" {
 		args = append(args, "--mmproj", m.MMProj)
 	}

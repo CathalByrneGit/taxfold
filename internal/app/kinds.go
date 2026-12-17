@@ -29,7 +29,8 @@ type KindRun struct {
 	Invalid string                  `json:"invalid,omitempty"`
 	Reply   string                  `json:"reply,omitempty"` // raw reply, only when unusable
 
-	ids []string // the records the prompt includes
+	ids  []string       // the records the prompt includes
+	sort []model.Record // the records for a decision model, if one is set
 }
 
 // kindCandidates are a year's unknown records that nobody has queued a change
@@ -55,6 +56,9 @@ func (a *App) PrepareKindSuggestions(year int) (*KindRun, error) {
 	if len(cands) == 0 {
 		return nil, fmt.Errorf("no unclassified records in %d that are not already queued", year)
 	}
+	if a.S.Settings().Model.SortName != "" {
+		return a.prepareSort(year, cands), nil
+	}
 	p, ids, err := assist.KindsPrompt(cands)
 	if err != nil {
 		return nil, err
@@ -70,6 +74,9 @@ func (a *App) SendKindSuggestions(ctx context.Context, year int) (*KindRun, erro
 	run, err := a.PrepareKindSuggestions(year)
 	if err != nil {
 		return nil, err
+	}
+	if run.sort != nil {
+		return a.sendSort(ctx, run)
 	}
 	reply, err := a.callModel(ctx, purposeSuggestKinds, run.Prompt, "", nil)
 	if err != nil {

@@ -165,18 +165,22 @@ type ModelStatus struct {
 	Local            bool   `json:"local"`
 	Blocked          string `json:"blocked,omitempty"`
 	// What is on this computer: names only, never paths.
-	LlamaFound  bool     `json:"llama_found"`
-	LlamaModels []string `json:"llama_models"`
+	LlamaFound     bool     `json:"llama_found"`
+	LlamaModels    []string `json:"llama_models"`
+	DecisionModels []string `json:"decision_models"`
 }
 
 // ModelStatus reports the model settings and whether they allow a call.
 func (a *App) ModelStatus() ModelStatus {
 	cfg := a.S.Settings().Model
-	st := ModelStatus{ModelSettings: cfg, LlamaModels: []string{}}
+	st := ModelStatus{ModelSettings: cfg, LlamaModels: []string{}, DecisionModels: []string{}}
 	found := llm.DetectLlama()
 	if st.LlamaFound = found.Binary != ""; st.LlamaFound {
 		for _, m := range found.Models {
 			st.LlamaModels = append(st.LlamaModels, m.Name)
+		}
+		for _, m := range found.Decision {
+			st.DecisionModels = append(st.DecisionModels, m.Name)
 		}
 	}
 	ep, err := llm.Resolve(cfg)
@@ -203,6 +207,7 @@ func (a *App) SetModel(m model.ModelSettings) error {
 	m.Provider = strings.ToLower(strings.TrimSpace(m.Provider))
 	m.Endpoint, m.Name = strings.TrimSpace(m.Endpoint), strings.TrimSpace(m.Name)
 	m.CloudProvider, m.KeyEnv = strings.TrimSpace(m.CloudProvider), strings.TrimSpace(m.KeyEnv)
+	m.SortName = strings.TrimSpace(m.SortName)
 	if m.Provider == "" {
 		m.Provider = "openai"
 	}

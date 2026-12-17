@@ -344,6 +344,8 @@ export interface ModelStatus {
   resolved_endpoint?: string;
   llama_found: boolean;
   llama_models: string[];
+  decision_models: string[];
+  sort_name?: string;
   local: boolean;
   blocked?: string;
 }

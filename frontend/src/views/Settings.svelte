@@ -12,7 +12,7 @@
   let dirt = $state<Record<string, string>>({});
   let wht = $state<Record<string, string>>({});
 
-  let model = $state({ enabled: false, provider: "openai", endpoint: "", name: "", cloud_provider: "", key_env: "" });
+  let model = $state({ enabled: false, provider: "openai", endpoint: "", name: "", cloud_provider: "", key_env: "", sort_name: "" });
   let ratesFile = $state<FileList | null>(null);
   let fxBusy = $state(false);
   // Later answers to "was tax taken abroad?", by first tax year.
@@ -65,7 +65,7 @@
     dirt = Object.fromEntries(v.institutions.map((i) => [i.name, i.value]));
     wht = Object.fromEntries(v.dividend_insts.map((i) => [i.name, i.value || "unknown"]));
     const m = v.model;
-    model = { enabled: m.enabled, provider: "openai", endpoint: m.endpoint ?? "", name: m.name ?? "", cloud_provider: m.cloud_provider ?? "", key_env: m.key_env ?? "" };
+    model = { enabled: m.enabled, provider: "openai", endpoint: m.endpoint ?? "", name: m.name ?? "", cloud_provider: m.cloud_provider ?? "", key_env: m.key_env ?? "", sort_name: m.sort_name ?? "" };
   }
 
   $effect(() => {
@@ -259,6 +259,11 @@
       {#if view.model.llama_models.length > 0}
         <label>Models on this computer <span class="muted small">taxfold starts llama.cpp when you ask for a suggestion, and stops it after</span>
           <SelectDropdown title="Models on this computer" options={[{ value: "", label: "Choose a model" }, ...view.model.llama_models.map((n) => ({ value: n, label: n }))]} value={view.model.llama_models.includes(model.name) ? model.name : ""} onchange={(v: string) => { if (v) { model.name = v; model.endpoint = ""; model.cloud_provider = ""; model.key_env = ""; } }} />
+        </label>
+      {/if}
+      {#if view.model.decision_models.length > 0}
+        <label>Model for sorting payments <span class="muted small">a decision model, such as Kev-4B, for suggestions on the Review page</span>
+          <SelectDropdown title="Model for sorting payments" options={[{ value: "", label: "Same as above" }, ...view.model.decision_models.map((n) => ({ value: n, label: n }))]} value={model.sort_name} onchange={(v: string) => (model.sort_name = v)} />
         </label>
       {/if}
       <label>Endpoint <span class="muted small">empty: llama.cpp on this computer. Any OpenAI-compatible server works</span><TextInput bind:value={model.endpoint} placeholder="http://127.0.0.1:8080" /></label>

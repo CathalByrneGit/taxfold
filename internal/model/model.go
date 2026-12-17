@@ -348,6 +348,9 @@ type ModelSettings struct {
 	Name          string `json:"name,omitempty"`     // model name, e.g. "qwen3-4b"
 	CloudProvider string `json:"cloud_provider,omitempty"`
 	KeyEnv        string `json:"key_env,omitempty"`
+	// SortName is a decision model on this computer used to suggest kinds for
+	// unclassified records. Empty means Name does that too.
+	SortName string `json:"sort_name,omitempty"`
 }
 
 // DefaultSettings returns settings with sensible, explicitly unknown values.

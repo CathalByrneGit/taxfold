@@ -210,7 +210,11 @@ taxfold model-calls                                   # every call: when, where,
 Two more things a model can do, each previewed before anything is sent:
 
 - **Suggest kinds** for unclassified records (`taxfold review suggest`, or the
-  Review page). At most 40 records go, with descriptions redacted. Each
+  Review page). Keyword rules go first; this is for what they leave. It works
+  best with a decision model such as
+  [Kev-4B](https://huggingface.co/ggml-org/Kev-4B-GGUF) saved in
+  `~/models/decision` and chosen as the model for sorting payments
+  (`testdata/eval` compares models). With a chat model: At most 40 records go, with descriptions redacted. Each
   suggestion is queued with the model's name and reason; only you apply it,
   and a change you queued yourself is never replaced.
 - **Read a PDF statement** (`taxfold extract FILE.pdf --pages 1-3`, or the Import
