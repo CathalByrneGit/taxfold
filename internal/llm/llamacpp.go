@@ -32,7 +32,7 @@ type LocalModel struct {
 
 // Llama is what taxfold found on this computer. It never downloads anything.
 type Llama struct {
-	Binary string // llama-server, or "" if not found
+	Binary string // llama-server or llama, or "" if not found
 	Models []LocalModel
 }
 
@@ -48,20 +48,33 @@ var DetectLlama = func() Llama {
 		filepath.Join(home, ".cache", "huggingface", "hub"),
 		filepath.Join(home, ".lmstudio", "models"),
 	)}
-	if p, err := exec.LookPath("llama-server"); err == nil {
-		l.Binary = p
-		return l
-	}
-	for _, p := range []string{
-		filepath.Join(home, ".unsloth", "llama.cpp", "build", "bin", "llama-server"),
+	l.Binary = findBinary(home)
+	return l
+}
+
+// findBinary prefers a llama.cpp the person installed or built themselves;
+// the copy Unsloth builds for its own use is the last resort.
+func findBinary(home string) string {
+	for _, c := range []string{
+		"llama-server",
+		"llama", // what https://llama.app installs; serves with "llama serve"
 		filepath.Join(home, "llama.cpp", "build", "bin", "llama-server"),
+		filepath.Join(home, "llama.cpp", "build", "bin", "llama"),
+		filepath.Join(home, ".unsloth", "llama.cpp", "build", "bin", "llama-server"),
 	} {
-		if p, err := exec.LookPath(p); err == nil {
-			l.Binary = p
-			break
+		if p, err := exec.LookPath(c); err == nil {
+			return p
 		}
 	}
-	return l
+	return ""
+}
+
+// serveArgs is what comes before the server's own flags.
+func serveArgs(bin string) []string {
+	if strings.TrimSuffix(filepath.Base(bin), ".exe") == "llama" {
+		return []string{"serve"}
+	}
+	return nil
 }
 
 func findModels(roots ...string) []LocalModel {
@@ -161,7 +174,7 @@ func (c *managedClient) run(ctx context.Context, r Request, extra ...string) (re
 	// The key goes in the environment, not the arguments, which other
 	// programs can read. It stops anything else using the server.
 	key := rand.Text()
-	args := []string{"-m", c.m.Path, "--host", "127.0.0.1", "--port", port, "-c", "8192"}
+	args := append(serveArgs(c.bin), "-m", c.m.Path, "--host", "127.0.0.1", "--port", port, "-c", "8192")
 	if c.m.MMProj != "" {
 		args = append(args, "--mmproj", c.m.MMProj)
 	}

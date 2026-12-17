@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -54,6 +55,34 @@ func TestFindModels(t *testing.T) {
 	}
 	if filepath.Base(got[0].MMProj) != "org_OCR-GGUF_mmproj-OCR-Q8.gguf" || got[1].MMProj != "" {
 		t.Fatalf("projectors = %+v", got)
+	}
+}
+
+func TestFindBinaryOrder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("executable bits")
+	}
+	home := t.TempDir()
+	t.Setenv("PATH", filepath.Join(home, "path"))
+	add := func(rel string) string {
+		p := filepath.Join(home, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	// Each one added should win over everything added before it.
+	for _, rel := range []string{".unsloth/llama.cpp/build/bin/llama-server", "llama.cpp/build/bin/llama", "llama.cpp/build/bin/llama-server", "path/llama", "path/llama-server"} {
+		want := add(rel)
+		if got := findBinary(home); got != want {
+			t.Fatalf("after adding %s: found %q", rel, got)
+		}
+	}
+	if len(serveArgs("/x/llama-server")) != 0 || len(serveArgs("/x/llama")) != 1 {
+		t.Fatal("only the llama command takes the serve subcommand")
 	}
 }
 

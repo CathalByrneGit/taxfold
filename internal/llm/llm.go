@@ -23,7 +23,25 @@ import (
 
 // Providers taxfold can call, with their local default endpoints.
 var defaultEndpoints = map[string]string{
-	"openai": "http://127.0.0.1:8080", // llama.cpp server's default; LM Studio uses 1234
+	"openai": "http://127.0.0.1:8080", // llama-server's default; LM Studio uses 1234
+}
+
+// llamaServeEndpoint is where `llama serve` listens by default. It is used
+// instead of the address above when a server there says it is ready.
+const llamaServeEndpoint = "http://127.0.0.1:9931"
+
+// llamaServeRunning asks that address for /health. It sends nothing else.
+// Tests replace it.
+var llamaServeRunning = func() bool {
+	hc := &http.Client{Timeout: 300 * time.Millisecond, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := hc.Get(llamaServeEndpoint + "/health")
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }
 
 const (
@@ -68,6 +86,9 @@ func Resolve(cfg model.ModelSettings) (string, error) {
 	ep := strings.TrimRight(strings.TrimSpace(cfg.Endpoint), "/")
 	if ep == "" {
 		ep = def
+		if llamaServeRunning() {
+			ep = llamaServeEndpoint
+		}
 	}
 	u, err := url.Parse(ep)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {

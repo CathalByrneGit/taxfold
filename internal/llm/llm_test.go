@@ -13,7 +13,25 @@ import (
 	"github.com/CathalByrneGit/taxfold/internal/model"
 )
 
+func TestDefaultEndpoint(t *testing.T) {
+	old := llamaServeRunning
+	defer func() { llamaServeRunning = old }()
+	for running, want := range map[bool]string{false: "http://127.0.0.1:8080", true: "http://127.0.0.1:9931"} {
+		llamaServeRunning = func() bool { return running }
+		if got, err := Resolve(model.ModelSettings{Enabled: true, Provider: "openai", Name: "m"}); err != nil || got != want {
+			t.Errorf("llama serve running=%v: got %q, %v; want %q", running, got, err, want)
+		}
+		own := "http://127.0.0.1:1234"
+		if got, _ := Resolve(model.ModelSettings{Enabled: true, Provider: "openai", Name: "m", Endpoint: own}); got != own {
+			t.Errorf("an endpoint the person set must win, got %q", got)
+		}
+	}
+}
+
 func TestResolvePolicy(t *testing.T) {
+	old := llamaServeRunning
+	defer func() { llamaServeRunning = old }()
+	llamaServeRunning = func() bool { return false }
 	on := func(m model.ModelSettings) model.ModelSettings { m.Enabled = true; return m }
 	for _, c := range []struct {
 		name    string

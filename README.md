@@ -193,7 +193,8 @@ For a bank taxfold does not read, a language model can propose the mapping.
 Use a model on your own computer (llama.cpp, Unsloth Studio, LM Studio) or, with a
 separate opt-in that names the provider, a cloud API.
 
-If llama.cpp is installed and you have already downloaded a model, you do not
+If llama.cpp is installed (`llama-server`, or the `llama` command from
+[llama.app](https://llama.app)) and you have already downloaded a model, you do not
 need to start anything: pick the model in Settings (or use its name from
 `taxfold settings`) and taxfold starts llama.cpp for each suggestion and stops
 it after.
