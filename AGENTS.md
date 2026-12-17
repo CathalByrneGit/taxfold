@@ -127,7 +127,7 @@ internal/report/      Markdown and JSON rendering of a computed result.
 internal/web/         Local web app: the JSON API (api.go) and serving the embedded Svelte app.
 internal/tui/         `taxfold tui`: Bubble Tea + kit/tui keyboard interface over internal/app.
 internal/mcp/         `taxfold mcp`: MCP server (JSON-RPC over stdio) for AI agents.
-internal/llm/         Opt-in model client (Ollama, OpenAI-compatible); enforces #8 before any request.
+internal/llm/         Opt-in model client (OpenAI-compatible); enforces #8 before any request.
 internal/assist/      Builds the redacted prompt for a model; no calls, no tax logic.
 internal/fx/          ECB euro reference rates: parse the historical file, look up a date's rate, fetch on request.
 internal/pdf/         Reads page images (and whether pages have text) from PDFs; stdlib only. pdftest writes synthetic PDFs.
@@ -174,8 +174,8 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
      the person's coins. For display on the Plan and filling in a what-if
      only; no report or figure may read them (`TestLivePrices`).
    - **Model calls** (AI plan A3 to A5; approved by the user 2026-12-01). Off
-     by default, enabled per profile in settings. A local model (Ollama or
-     llama.cpp on 127.0.0.1) is the default; a cloud model needs its own,
+     by default, enabled per profile in settings. A local model (for
+     example llama.cpp on 127.0.0.1) is the default; a cloud model needs its own,
      separate opt-in naming the provider. Before each call taxfold shows what
      will be sent. It sends the fewest rows needed, redacts IBANs, PPSNs and
      card numbers with `model.Redact`, and records the model, endpoint and a

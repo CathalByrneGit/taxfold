@@ -119,7 +119,7 @@
   <section>
     <h2>Scanned PDF statement <span class="muted small">read by a model on this computer, then checked against the statement's balances</span></h2>
     {#if !info.model.enabled}
-      <p class="small muted">To read a scanned PDF statement, turn on model suggestions in Settings with a vision model on this computer (e.g. llava or llama3.2-vision in Ollama). A bank's CSV export is always better if you can get one.</p>
+      <p class="small muted">To read a scanned PDF statement, turn on model suggestions in Settings with a vision model on this computer (for example one running in llama.cpp). A bank's CSV export is always better if you can get one.</p>
     {:else}
       <div class="row">
         <label class="file"><span>Scanned PDF</span><input type="file" accept=".pdf" bind:files={pdf} /></label>

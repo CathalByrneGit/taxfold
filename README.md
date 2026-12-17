@@ -190,11 +190,11 @@ descriptions are sent as they are. Use a local model if that matters to you.
 ## Model suggestions (optional, off by default)
 
 For a bank taxfold does not read, a language model can propose the mapping.
-Use a model on your own computer (Ollama, llama.cpp, LM Studio) or, with a
+Use a model on your own computer (llama.cpp, Unsloth Studio, LM Studio) or, with a
 separate opt-in that names the provider, a cloud API.
 
 ```sh
-taxfold settings --model on --model-provider ollama --model-name llama3.1:8b
+taxfold settings --model on --model-name qwen3-4b
 taxfold mapping suggest export.csv                    # shows exactly what would be sent; sends nothing
 taxfold mapping suggest export.csv --send --out mybank.json
 taxfold mapping add mybank.json export.csv            # you save it, after checking

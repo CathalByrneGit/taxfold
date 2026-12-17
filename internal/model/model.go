@@ -343,9 +343,9 @@ type FXSettings struct {
 // are never stored: KeyEnv names the environment variable that holds one.
 type ModelSettings struct {
 	Enabled       bool   `json:"enabled"`
-	Provider      string `json:"provider,omitempty"` // "ollama" or "openai" (any OpenAI-compatible server)
+	Provider      string `json:"provider,omitempty"` // "openai": any OpenAI-compatible server
 	Endpoint      string `json:"endpoint,omitempty"` // base URL; empty means the provider's local default
-	Name          string `json:"name,omitempty"`     // model name, e.g. "llama3.1:8b"
+	Name          string `json:"name,omitempty"`     // model name, e.g. "qwen3-4b"
 	CloudProvider string `json:"cloud_provider,omitempty"`
 	KeyEnv        string `json:"key_env,omitempty"`
 }

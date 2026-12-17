@@ -294,9 +294,9 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&rewards, "rewards-income", "", "yes|no|unknown: count crypto staking rewards as income at their value")
 		fs.StringVar(&wht, "wht", "", "INSTITUTION=US|none|unknown: tax withheld abroad on its foreign dividends (US: 15% under the treaty); add @YEAR for an answer from that year on, e.g. DEGIRO=US@2025")
 		fs.StringVar(&mf.on, "model", "", "on or off: allow model suggestions (off by default)")
-		fs.StringVar(&mf.provider, "model-provider", "", "ollama or openai (any OpenAI-compatible server)")
+		fs.StringVar(&mf.provider, "model-provider", "", "openai: any OpenAI-compatible server, such as llama.cpp (the default)")
 		fs.StringVar(&mf.endpoint, "model-endpoint", "", "base URL; 'default' for the provider's local address")
-		fs.StringVar(&mf.name, "model-name", "", "model name, e.g. llama3.1:8b")
+		fs.StringVar(&mf.name, "model-name", "", "model name, e.g. qwen3-4b")
 		fs.StringVar(&mf.cloud, "model-cloud", "", "opt in to a model not on this computer by naming its provider; 'none' to opt out")
 		fs.StringVar(&mf.keyEnv, "model-key-env", "", "name of the environment variable holding an API key; 'none' to clear")
 	case "extract":
@@ -1292,7 +1292,7 @@ func cmdSuggest(out io.Writer, a *app.App, c common, pos []string, send bool, ou
 func printSuggestionPreview(out io.Writer, sg *app.Suggestion) {
 	if sg.Blocked != "" {
 		fmt.Fprintf(out, "Cannot send: %s\n", sg.Blocked)
-		fmt.Fprintln(out, "Turn model suggestions on with e.g.: taxfold settings --model on --model-provider ollama --model-name llama3.1:8b")
+		fmt.Fprintln(out, "Turn model suggestions on with e.g.: taxfold settings --model on --model-name qwen3-4b")
 		fmt.Fprintln(out, "\nThis is what would be sent:")
 	} else {
 		where := "on this computer"

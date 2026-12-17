@@ -66,7 +66,7 @@ func TestExtractStatement(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(f.requests) != 1 || !strings.Contains(f.requests[0], `"images"`) {
+			if len(f.requests) != 1 || !strings.Contains(f.requests[0], `"image_url"`) {
 				t.Fatal("expected one request carrying the page images")
 			}
 			if e.OK != c.ok || len(e.Rows) != c.rows || len(e.RowProblems) != c.rowProbs {

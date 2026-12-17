@@ -189,10 +189,10 @@ func (a *App) SetModel(m model.ModelSettings) error {
 	m.Endpoint, m.Name = strings.TrimSpace(m.Endpoint), strings.TrimSpace(m.Name)
 	m.CloudProvider, m.KeyEnv = strings.TrimSpace(m.CloudProvider), strings.TrimSpace(m.KeyEnv)
 	if m.Provider == "" {
-		m.Provider = "ollama"
+		m.Provider = "openai"
 	}
-	if m.Provider != "ollama" && m.Provider != "openai" {
-		return fmt.Errorf("model provider must be ollama or openai, got %q", m.Provider)
+	if m.Provider != "openai" {
+		return fmt.Errorf("model provider must be openai (any OpenAI-compatible server), got %q", m.Provider)
 	}
 	if m.KeyEnv != "" && !envName.MatchString(m.KeyEnv) {
 		return fmt.Errorf("key variable must be an environment variable name such as MODEL_API_KEY, got %q (never the key itself)", m.KeyEnv)

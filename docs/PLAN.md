@@ -37,8 +37,8 @@ compute and report, from both the CLI and the web app.
   images sent only to a local model, rows checked and reconciled against the
   statement's balances, written as an `extracted` CSV the person imports
   (`taxfold extract`, Import page).
-- Model-suggested mappings (AI step A3): opt-in model settings (Ollama or
-  OpenAI-compatible; local by default, cloud only with a named opt-in, keys from
+- Model-suggested mappings (AI step A3): opt-in model settings (any
+  OpenAI-compatible server; local by default, cloud only with a named opt-in, keys from
   the environment), a redacted 8-row prompt shown before sending, every call
   logged in `model_calls` (migration 0003), proposals tested like any mapping and
   never saved automatically (`taxfold mapping suggest`, Formats and Settings pages).
@@ -68,8 +68,8 @@ State:
   servers only; no real model was run. A4 keeps page and PDF hash per row but
   not bounding boxes (vision models place them unreliably).
 
-First task for the next session: try A3 to A5 with real local models (Ollama:
-a text model, and a vision model such as llama3.2-vision on a synthetic scan
+First task for the next session: try A3 to A5 with real local models (llama.cpp:
+a text model, and a vision model on a synthetic scan
 with legible text) and tune the prompts. Then a text-PDF reader (Next #5), so
 text PDFs need no model. Other candidates are the
 running-balance check, XLSX ingest, or moving built-in cash profiles onto their
@@ -228,7 +228,7 @@ flag. It never becomes a tax figure or an applied change. Invariants #2
 | A5 (**done**) | Model suggestions for leftover `unknown` records, as `KindBy: "llm:<model>"` entries in the review queue only | Opt-in | Suggestions never apply without `review apply` |
 
 **Model provider (A3 to A5):** one small interface with a local backend
-(Ollama or llama.cpp, the default) and an opt-in cloud backend. Each call
+(such as llama.cpp, the default) and an opt-in cloud backend. Each call
 shows what will be sent, redacts IBANs, PPSNs and card numbers with
 `model.Redact`, and records the model name and a prompt hash as evidence.
 AGENTS.md invariant #8 was changed on 2026-12-01 (user's decision) to allow

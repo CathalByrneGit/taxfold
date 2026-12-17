@@ -12,7 +12,7 @@ import (
 	"github.com/CathalByrneGit/taxfold/internal/model"
 )
 
-// fakeModel is an Ollama-compatible server that replies with reply and
+// fakeModel is an OpenAI-compatible server that replies with reply and
 // remembers what it was sent.
 type fakeModel struct {
 	srv      *httptest.Server
@@ -27,7 +27,7 @@ func newFakeModel(t *testing.T) *fakeModel {
 		b, _ := io.ReadAll(r.Body)
 		f.requests = append(f.requests, string(b))
 		w.WriteHeader(f.status)
-		out, _ := json.Marshal(map[string]any{"message": map[string]string{"role": "assistant", "content": f.reply}})
+		out, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": f.reply}}}})
 		w.Write(out)
 	}))
 	t.Cleanup(f.srv.Close)
@@ -43,7 +43,7 @@ func suggestApp(t *testing.T, endpoint string, enabled bool) *App {
 	t.Cleanup(func() { a.Close() })
 	a.Now = at("2026-12-01")
 	set := a.S.Settings()
-	set.Model = model.ModelSettings{Enabled: enabled, Provider: "ollama", Name: "fake-model", Endpoint: endpoint}
+	set.Model = model.ModelSettings{Enabled: enabled, Provider: "openai", Name: "fake-model", Endpoint: endpoint}
 	if err := a.S.UpdateSettings(set); err != nil {
 		t.Fatal(err)
 	}
@@ -149,11 +149,11 @@ func TestSetModelAndStatus(t *testing.T) {
 	if st := a.ModelStatus(); st.Blocked == "" || st.Enabled {
 		t.Fatalf("default status = %+v", st)
 	}
-	if err := a.SetModel(model.ModelSettings{Enabled: true, Provider: "Ollama", Name: " llama3.1:8b "}); err != nil {
+	if err := a.SetModel(model.ModelSettings{Enabled: true, Provider: "OpenAI", Name: " qwen3-4b "}); err != nil {
 		t.Fatal(err)
 	}
 	st := a.ModelStatus()
-	if st.Blocked != "" || !st.Local || st.ResolvedEndpoint != "http://127.0.0.1:11434" || st.Name != "llama3.1:8b" || st.Provider != "ollama" {
+	if st.Blocked != "" || !st.Local || st.ResolvedEndpoint != "http://127.0.0.1:8080" || st.Name != "qwen3-4b" || st.Provider != "openai" {
 		t.Fatalf("status = %+v", st)
 	}
 	// A remote endpoint without opt-in is saved but blocked, with the reason.
@@ -169,7 +169,7 @@ func TestSetModelAndStatus(t *testing.T) {
 	if st := a.ModelStatus(); st.Blocked != "" || st.Local {
 		t.Fatalf("remote with opt-in: %+v", st)
 	}
-	for _, bad := range []model.ModelSettings{{Provider: "acme"}, {Provider: "ollama", KeyEnv: "sk-live-123 456"}} {
+	for _, bad := range []model.ModelSettings{{Provider: "acme"}, {Provider: "openai", KeyEnv: "sk-live-123 456"}} {
 		if err := a.SetModel(bad); err == nil {
 			t.Errorf("SetModel(%+v) should fail", bad)
 		}

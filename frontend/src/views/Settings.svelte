@@ -12,7 +12,7 @@
   let dirt = $state<Record<string, string>>({});
   let wht = $state<Record<string, string>>({});
 
-  let model = $state({ enabled: false, provider: "ollama", endpoint: "", name: "", cloud_provider: "", key_env: "" });
+  let model = $state({ enabled: false, provider: "openai", endpoint: "", name: "", cloud_provider: "", key_env: "" });
   let ratesFile = $state<FileList | null>(null);
   let fxBusy = $state(false);
   // Later answers to "was tax taken abroad?", by first tax year.
@@ -65,7 +65,7 @@
     dirt = Object.fromEntries(v.institutions.map((i) => [i.name, i.value]));
     wht = Object.fromEntries(v.dividend_insts.map((i) => [i.name, i.value || "unknown"]));
     const m = v.model;
-    model = { enabled: m.enabled, provider: m.provider || "ollama", endpoint: m.endpoint ?? "", name: m.name ?? "", cloud_provider: m.cloud_provider ?? "", key_env: m.key_env ?? "" };
+    model = { enabled: m.enabled, provider: "openai", endpoint: m.endpoint ?? "", name: m.name ?? "", cloud_provider: m.cloud_provider ?? "", key_env: m.key_env ?? "" };
   }
 
   $effect(() => {
@@ -256,11 +256,8 @@
     {/if}
     <div class="fields">
       <Toggle bind:checked={model.enabled} label="Allow model suggestions" />
-      <label>Provider
-        <SelectDropdown title="Provider" options={[{ value: "ollama", label: "Ollama" }, { value: "openai", label: "OpenAI-compatible server" }]} value={model.provider} onchange={(v: string) => (model.provider = v)} />
-      </label>
-      <label>Endpoint <span class="muted small">empty: the provider's address on this computer</span><TextInput bind:value={model.endpoint} placeholder="http://127.0.0.1:11434" /></label>
-      <label>Model name<TextInput bind:value={model.name} placeholder="llama3.1:8b" /></label>
+      <label>Endpoint <span class="muted small">empty: llama.cpp on this computer. Any OpenAI-compatible server works</span><TextInput bind:value={model.endpoint} placeholder="http://127.0.0.1:8080" /></label>
+      <label>Model name<TextInput bind:value={model.name} placeholder="qwen3-4b" /></label>
       <label>Cloud provider <span class="muted small">only to allow a model not on this computer; names where your data goes</span><TextInput bind:value={model.cloud_provider} /></label>
       <label>API key variable <span class="muted small">the name of an environment variable, never the key</span><TextInput bind:value={model.key_env} placeholder="MODEL_API_KEY" /></label>
     </div>

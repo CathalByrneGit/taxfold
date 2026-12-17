@@ -618,7 +618,7 @@ func Run(t *testing.T, open Opener) {
 		if s.ModelCalls() == nil || len(s.ModelCalls()) != 0 {
 			t.Fatal("no calls must be [], not nil")
 		}
-		ok := store.ModelCall{Purpose: "suggest_mapping", Provider: "ollama", Endpoint: "http://127.0.0.1:11434", Model: "m",
+		ok := store.ModelCall{Purpose: "suggest_mapping", Provider: "openai", Endpoint: "http://127.0.0.1:8080", Model: "m",
 			PromptSHA256: "p1", ReplySHA256: "r1", FileSHA256: "f1", RowsSent: 8, Outcome: "ok"}
 		failed := ok
 		failed.PromptSHA256, failed.ReplySHA256, failed.Outcome, failed.At = "p2", "", "connection refused", "2026-12-01T10:00:00Z"
