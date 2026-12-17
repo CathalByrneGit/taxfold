@@ -91,7 +91,8 @@ func TestFindBinaryOrder(t *testing.T) {
 		return p
 	}
 	// Each one added should win over everything added before it.
-	for _, rel := range []string{".unsloth/llama.cpp/build/bin/llama-server", "llama.cpp/build/bin/llama", "llama.cpp/build/bin/llama-server", "path/llama", "path/llama-server"} {
+	for _, rel := range []string{".unsloth/llama.cpp/build/bin/llama-server", "llama.cpp/build/bin/llama", "llama.cpp/build/bin/llama-server",
+		".local/bin/llama", ".local/bin/llama-server", "path/llama", "path/llama-server"} {
 		want := add(rel)
 		if got := findBinary(home); got != want {
 			t.Fatalf("after adding %s: found %q", rel, got)
@@ -99,6 +100,30 @@ func TestFindBinaryOrder(t *testing.T) {
 	}
 	if len(serveArgs("/x/llama-server")) != 0 || len(serveArgs("/x/llama")) != 1 {
 		t.Fatal("only the llama command takes the serve subcommand")
+	}
+}
+
+// TestFindBinaryPrefersLocalBinWrappers: with ~/.local/bin off PATH (taxfold
+// started from a desktop launcher or a service), the wrapper scripts there
+// still win over an older ~/llama.cpp build. On some GPUs only the wrapper
+// picks a working build and sets the environment it needs.
+func TestFindBinaryPrefersLocalBinWrappers(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("executable bits")
+	}
+	home := t.TempDir()
+	t.Setenv("PATH", filepath.Join(home, "empty")) // neither command on PATH
+	for _, rel := range []string{".local/bin/llama-server", "llama.cpp/build/bin/llama-server"} {
+		p := filepath.Join(home, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := findBinary(home), filepath.Join(home, ".local", "bin", "llama-server"); got != want {
+		t.Fatalf("found %q, want %q", got, want)
 	}
 }
 
