@@ -104,3 +104,41 @@ func TestLivePrices(t *testing.T) {
 		t.Fatalf("a price the person entered must win: %+v", h)
 	}
 }
+
+func TestOldPriceFilesMoveIntoTheDatabase(t *testing.T) {
+	dir := t.TempDir()
+	live := `{"enabled":true,"fetched":"2026-12-17T02:49:44Z","prices":{"BTC":"61234.5"}}`
+	shares := `{"enabled":true,"fetched":"2026-12-17T02:49:44Z","prices":{"US4592001014":{"eur":"250.6036","symbol":"IBM"}},"missed":["X"]}`
+	os.WriteFile(dir+"/live-prices.json", []byte(live), 0o600)
+	os.WriteFile(dir+"/share-prices.json", []byte(shares), 0o600)
+	a, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetLivePrices(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetSharePrices(true); err != nil {
+		t.Fatal(err)
+	}
+	if p := a.LivePrices(); p.Prices["BTC"] != "61234.5" || p.Fetched != "2026-12-17T02:49:44Z" {
+		t.Fatalf("live = %+v", p)
+	}
+	if p := a.SharePrices(); p.Prices["US4592001014"].Symbol != "IBM" || len(p.Missed) != 1 {
+		t.Fatalf("shares = %+v", p)
+	}
+	for _, f := range []string{"live-prices.json", "share-prices.json"} {
+		if _, err := os.Stat(dir + "/" + f); !os.IsNotExist(err) {
+			t.Fatalf("%s was not removed after moving: %v", f, err)
+		}
+	}
+	a.Close()
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if p := b.LivePrices(); p.Prices["BTC"] != "61234.5" {
+		t.Fatalf("prices did not survive a restart: %+v", p)
+	}
+}

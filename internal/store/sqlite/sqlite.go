@@ -963,3 +963,76 @@ func loadEdits(ctx context.Context, q querier, table string) ([]store.Edit, erro
 	}
 	return out, rows.Err()
 }
+
+// keepFetches is how many refreshes per source stay as history.
+const keepFetches = 20
+
+// SavePrices stores a refresh in one transaction and trims old ones. Prices
+// are not part of the records cache, so nothing is reloaded.
+func (s *Store) SavePrices(p store.PriceSnapshot) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p.Source == "" || p.Fetched == "" {
+		return fmt.Errorf("save prices: source and time are required")
+	}
+	missed, _ := json.Marshal(append([]string{}, p.Missed...))
+	ctx := context.Background()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, "INSERT INTO price_fetches (source, fetched_at, missed) VALUES (?, ?, ?)", p.Source, p.Fetched, string(missed))
+	if err != nil {
+		return err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return err
+	}
+	ins, err := tx.PrepareContext(ctx, "INSERT INTO prices (fetch_id, asset, eur, symbol) VALUES (?, ?, ?, ?)")
+	if err != nil {
+		return err
+	}
+	defer ins.Close()
+	for asset, q := range p.Prices {
+		if _, err := ins.ExecContext(ctx, id, asset, q.EUR, q.Symbol); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM price_fetches WHERE source = ? AND id NOT IN
+		(SELECT id FROM price_fetches WHERE source = ? ORDER BY id DESC LIMIT ?)`, p.Source, p.Source, keepFetches); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// LatestPrices returns the most recent refresh from a source.
+func (s *Store) LatestPrices(source string) (store.PriceSnapshot, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := store.PriceSnapshot{Source: source, Prices: map[string]store.PriceQuote{}, Missed: []string{}}
+	var id int64
+	var missed string
+	err := s.db.QueryRow("SELECT id, fetched_at, missed FROM price_fetches WHERE source = ? ORDER BY id DESC LIMIT 1", source).Scan(&id, &out.Fetched, &missed)
+	if err != nil {
+		return out, false
+	}
+	_ = json.Unmarshal([]byte(missed), &out.Missed)
+	if out.Missed == nil {
+		out.Missed = []string{}
+	}
+	rows, err := s.db.Query("SELECT asset, eur, symbol FROM prices WHERE fetch_id = ?", id)
+	if err != nil {
+		return out, false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var asset string
+		var q store.PriceQuote
+		if rows.Scan(&asset, &q.EUR, &q.Symbol) == nil {
+			out.Prices[asset] = q
+		}
+	}
+	return out, true
+}

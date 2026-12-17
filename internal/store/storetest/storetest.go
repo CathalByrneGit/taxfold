@@ -5,6 +5,7 @@ package storetest
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -111,6 +112,36 @@ func Run(t *testing.T, open Opener) {
 		t.Cleanup(func() { s.Close() })
 		return s, dir
 	}
+
+	t.Run("Prices", func(t *testing.T) {
+		s, dir := fresh(t)
+		if _, ok := s.LatestPrices(store.SourceKraken); ok {
+			t.Fatal("prices in an empty store")
+		}
+		snap := func(at, eur string) store.PriceSnapshot {
+			return store.PriceSnapshot{Source: store.SourceKraken, Fetched: at, Prices: map[string]store.PriceQuote{"BTC": {EUR: eur}}, Missed: []string{"X"}}
+		}
+		for i := 0; i < 25; i++ {
+			if err := s.SavePrices(snap(fmt.Sprintf("2026-12-17T00:%02d:00Z", i), fmt.Sprint(i))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.SavePrices(store.PriceSnapshot{Source: store.SourceYahoo, Fetched: "2026-12-17T01:00:00Z",
+			Prices: map[string]store.PriceQuote{"US4592001014": {EUR: "250.6036", Symbol: "IBM"}}}); err != nil {
+			t.Fatal(err)
+		}
+		s = reopen(t, s, dir)
+		got, ok := s.LatestPrices(store.SourceKraken)
+		if !ok || got.Fetched != "2026-12-17T00:24:00Z" || got.Prices["BTC"].EUR != "24" || len(got.Missed) != 1 {
+			t.Fatalf("latest kraken = %+v", got)
+		}
+		if y, _ := s.LatestPrices(store.SourceYahoo); y.Prices["US4592001014"].Symbol != "IBM" || len(y.Missed) != 0 {
+			t.Fatalf("yahoo = %+v", y)
+		}
+		if err := s.SavePrices(store.PriceSnapshot{}); err == nil {
+			t.Fatal("an empty snapshot was saved")
+		}
+	})
 
 	t.Run("EmptyStore", func(t *testing.T) {
 		s, _ := fresh(t)

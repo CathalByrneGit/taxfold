@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/CathalByrneGit/taxfold/internal/prices"
+	"github.com/CathalByrneGit/taxfold/internal/store"
 )
 
 // Live prices are for display on the Plan and to fill in a what-if. They are
@@ -18,6 +19,8 @@ import (
 // because entered prices value staking rewards and so feed tax figures. No
 // report or figure may read them.
 
+// The JSON files are what earlier versions cached prices in; they are only
+// read to move them into the database.
 const livePricesFile = "live-prices.json"
 
 // LivePrices is whether live prices are on, and the last ones fetched.
@@ -27,17 +30,17 @@ type LivePrices struct {
 	Prices  map[string]string `json:"prices"`            // coin -> euro per unit
 }
 
-// LivePrices reads the cache. It never goes online.
+// LivePrices reads the last fetch. It never goes online.
 func (a *App) LivePrices() LivePrices {
-	out := LivePrices{}
-	if raw, err := os.ReadFile(filepath.Join(a.Dir, livePricesFile)); err == nil {
-		if json.Unmarshal(raw, &out) != nil {
-			out = LivePrices{} // a damaged cache is the same as none
-		}
+	out := LivePrices{Prices: map[string]string{}, Enabled: a.S.Settings().LivePrices}
+	a.importOldPrices()
+	snap, ok := a.S.LatestPrices(store.SourceKraken)
+	if !ok || !out.Enabled {
+		return out
 	}
-	out.Enabled = a.S.Settings().LivePrices
-	if out.Prices == nil || !out.Enabled {
-		out.Prices = map[string]string{}
+	out.Fetched = snap.Fetched
+	for coin, q := range snap.Prices {
+		out.Prices[coin] = q.EUR
 	}
 	return out
 }
@@ -69,24 +72,46 @@ func (a *App) UpdateLivePrices(ctx context.Context) (LivePrices, error) {
 		return a.LivePrices(), err
 	}
 	out := LivePrices{Enabled: true, Fetched: a.now().UTC().Format(time.RFC3339), Prices: got}
-	raw, err := json.Marshal(out)
-	if err != nil {
-		return a.LivePrices(), err
+	snap := store.PriceSnapshot{Source: store.SourceKraken, Fetched: out.Fetched, Prices: map[string]store.PriceQuote{}}
+	for coin, eur := range got {
+		snap.Prices[coin] = store.PriceQuote{EUR: eur}
 	}
-	tmp, err := os.CreateTemp(a.Dir, livePricesFile+"-*")
-	if err != nil {
-		return a.LivePrices(), fmt.Errorf("save prices: %w", err)
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(raw)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), filepath.Join(a.Dir, livePricesFile))
-	}
-	if err != nil {
+	if err := a.S.SavePrices(snap); err != nil {
 		return a.LivePrices(), fmt.Errorf("save prices: %w", err)
 	}
 	return out, nil
+}
+
+// importOldPrices moves prices cached in JSON files, as earlier versions
+// kept them, into the database, once. A file that cannot be read is left alone.
+func (a *App) importOldPrices() {
+	if _, ok := a.S.LatestPrices(store.SourceKraken); !ok {
+		var old LivePrices
+		if readJSON(filepath.Join(a.Dir, livePricesFile), &old) && old.Fetched != "" {
+			snap := store.PriceSnapshot{Source: store.SourceKraken, Fetched: old.Fetched, Prices: map[string]store.PriceQuote{}}
+			for coin, eur := range old.Prices {
+				snap.Prices[coin] = store.PriceQuote{EUR: eur}
+			}
+			if a.S.SavePrices(snap) == nil {
+				os.Remove(filepath.Join(a.Dir, livePricesFile))
+			}
+		}
+	}
+	if _, ok := a.S.LatestPrices(store.SourceYahoo); !ok {
+		var old SharePrices
+		if readJSON(filepath.Join(a.Dir, sharePricesFile), &old) && old.Fetched != "" {
+			snap := store.PriceSnapshot{Source: store.SourceYahoo, Fetched: old.Fetched, Prices: map[string]store.PriceQuote{}, Missed: old.Missed}
+			for asset, p := range old.Prices {
+				snap.Prices[asset] = store.PriceQuote{EUR: p.EUR, Symbol: p.Symbol}
+			}
+			if a.S.SavePrices(snap) == nil {
+				os.Remove(filepath.Join(a.Dir, sharePricesFile))
+			}
+		}
+	}
+}
+
+func readJSON(path string, into any) bool {
+	raw, err := os.ReadFile(path)
+	return err == nil && json.Unmarshal(raw, into) == nil
 }

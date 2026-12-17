@@ -69,6 +69,11 @@ type Store interface {
 	AddInput(in Input) (Input, error)
 	// RemoveInput marks a value removed; it stays on file.
 	RemoveInput(id string) error
+	// SavePrices stores one refresh of online prices. The latest per source
+	// is what LatestPrices returns; a few older ones are kept as history.
+	SavePrices(PriceSnapshot) error
+	// LatestPrices returns the most recent refresh from a source, if any.
+	LatestPrices(source string) (PriceSnapshot, bool)
 	// RecordModelCall appends evidence of a model call (AGENTS.md #8).
 	RecordModelCall(c ModelCall) error
 	// ModelCalls lists every model call, oldest first.
@@ -119,6 +124,26 @@ type Mapping struct {
 	Signature string          `json:"signature"` // header signature of the file it was checked on
 	Spec      json.RawMessage `json:"spec"`
 	CreatedAt string          `json:"created_at"`
+}
+
+// Price sources.
+const (
+	SourceKraken = "kraken"
+	SourceYahoo  = "yahoo"
+)
+
+// PriceQuote is one asset's price in euro per unit, as text, never a float.
+type PriceQuote struct {
+	EUR    string `json:"eur"`
+	Symbol string `json:"symbol,omitempty"`
+}
+
+// PriceSnapshot is one refresh of online prices from a source.
+type PriceSnapshot struct {
+	Source  string
+	Fetched string // RFC 3339
+	Prices  map[string]PriceQuote
+	Missed  []string // held assets the refresh found no price for
 }
 
 // ModelCall is evidence that taxfold sent something to a model.

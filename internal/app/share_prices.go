@@ -2,12 +2,9 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -15,6 +12,7 @@ import (
 	"github.com/CathalByrneGit/taxfold/internal/model"
 	"github.com/CathalByrneGit/taxfold/internal/money"
 	"github.com/CathalByrneGit/taxfold/internal/prices"
+	"github.com/CathalByrneGit/taxfold/internal/store"
 )
 
 // Share prices work like live crypto prices (live.go): off until turned on,
@@ -31,21 +29,19 @@ type SharePrices struct {
 	Missed []string `json:"missed"`
 }
 
-// SharePrices reads the cache. It never goes online.
+// SharePrices reads the last fetch. It never goes online.
 func (a *App) SharePrices() SharePrices {
-	out := SharePrices{}
-	if raw, err := os.ReadFile(filepath.Join(a.Dir, sharePricesFile)); err == nil {
-		if json.Unmarshal(raw, &out) != nil {
-			out = SharePrices{}
-		}
+	out := SharePrices{Prices: map[string]prices.SharePrice{}, Missed: []string{}, Enabled: a.S.Settings().LiveSharePrices}
+	a.importOldPrices()
+	snap, ok := a.S.LatestPrices(store.SourceYahoo)
+	if !ok || !out.Enabled {
+		return out
 	}
-	out.Enabled = a.S.Settings().LiveSharePrices
-	if out.Prices == nil || !out.Enabled {
-		out.Prices = map[string]prices.SharePrice{}
+	out.Fetched = snap.Fetched
+	for asset, q := range snap.Prices {
+		out.Prices[asset] = prices.SharePrice{EUR: q.EUR, Symbol: q.Symbol}
 	}
-	if out.Missed == nil {
-		out.Missed = []string{}
-	}
+	out.Missed = snap.Missed
 	return out
 }
 
@@ -109,23 +105,11 @@ func (a *App) UpdateSharePrices(ctx context.Context) (SharePrices, error) {
 		}
 		sort.Strings(out.Missed)
 	}
-	raw, err := json.Marshal(out)
-	if err != nil {
-		return a.SharePrices(), err
+	snap := store.PriceSnapshot{Source: store.SourceYahoo, Fetched: out.Fetched, Prices: map[string]store.PriceQuote{}, Missed: out.Missed}
+	for asset, p := range out.Prices {
+		snap.Prices[asset] = store.PriceQuote{EUR: p.EUR, Symbol: p.Symbol}
 	}
-	tmp, err := os.CreateTemp(a.Dir, sharePricesFile+"-*")
-	if err != nil {
-		return a.SharePrices(), fmt.Errorf("save prices: %w", err)
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(raw)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), filepath.Join(a.Dir, sharePricesFile))
-	}
-	if err != nil {
+	if err := a.S.SavePrices(snap); err != nil {
 		return a.SharePrices(), fmt.Errorf("save prices: %w", err)
 	}
 	return out, nil
