@@ -3,6 +3,7 @@
 
   python3 testdata/eval/run.py rules                  taxfold's keyword rules (bin/taxfold)
   python3 testdata/eval/run.py gguf MODEL.gguf        a chat model, on the CPU, via llama-server
+  python3 testdata/eval/run.py decide MODEL.gguf      a decision model (Laya, Kev), via /v1/systemone
   python3 testdata/eval/run.py gguf MODEL.gguf --llama ~/llama.cpp/build/bin
 
 A chat model answers each line with one letter, and the probability it gave
@@ -46,10 +47,10 @@ def rules():
         if missing: sys.exit(f"{len(missing)} lines did not import, e.g. {missing[:3]}")
     return [(by[r["description"]], None) for r in rows]
 
-def gguf(model, bindir):
+def gguf(model, bindir, decide=False):
     s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
     env = {**os.environ, "LD_LIBRARY_PATH": bindir}
-    p = subprocess.Popen([bindir + "/llama-server", "-m", model, "--host", "127.0.0.1", "--port", str(port), "-c", "4096", "-np", "1", "--device", "none"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    p = subprocess.Popen([bindir + "/llama-server", "-m", model, "--host", "127.0.0.1", "--port", str(port), "-c", "4096", "-b", "2048", "-ub", "2048", "-np", "1", "--device", "none"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{port}"
     system = "You classify one line from an Irish bank or broker statement. Answer with the letter only.\n" + "\n".join(f"{l}. {n}: {KINDS[n]}" for l, n in zip(letters, names))
     res = []
@@ -60,7 +61,17 @@ def gguf(model, bindir):
                 if urllib.request.urlopen(url + "/health", timeout=2).status == 200: break
             except OSError: pass
             time.sleep(.3)
-        for r in rows:
+        for r in rows if decide else []:
+            body = {"state": f'{r["institution"]} | {r["description"]} | {r["amount"]} EUR',
+                    "questions": {"kind": {"type": "choice", "criteria": KINDS,
+                        "instructions": "This is one line from an Irish bank or broker statement. Money in is positive, money out negative. What kind of line is it?"}}}
+            req = urllib.request.Request(url + "/v1/systemone", json.dumps(body).encode(), {"Content-Type": "application/json"})
+            try:
+                a = json.load(urllib.request.urlopen(req, timeout=120))["answers"]["kind"]
+            except urllib.error.HTTPError as e:
+                sys.exit(f"/v1/systemone said {e.code}: {e.read()[:400].decode()}")
+            res.append((a["choice"], a["probabilities"][a["choice"]]))
+        for r in [] if decide else rows:
             body = {"messages": [{"role": "system", "content": system},
                     {"role": "user", "content": f'{r["institution"]} | {r["description"]} | {r["amount"]} EUR'}],
                     "temperature": 0, "max_tokens": 1, "logprobs": True, "top_logprobs": 20,
@@ -81,9 +92,9 @@ def gguf(model, bindir):
 mode = sys.argv[1] if len(sys.argv) > 1 else ""
 t0 = time.time()
 if mode == "rules": got = rules()
-elif mode == "gguf" and len(sys.argv) > 2:
+elif mode in ("gguf", "decide") and len(sys.argv) > 2:
     b = sys.argv[sys.argv.index("--llama") + 1] if "--llama" in sys.argv else os.path.expanduser("~/llama.cpp/build/bin")
-    got = gguf(sys.argv[2], os.path.expanduser(b))
+    got = gguf(sys.argv[2], os.path.expanduser(b), mode == "decide")
 else: sys.exit(__doc__)
 secs = time.time() - t0
 n = len(rows)
