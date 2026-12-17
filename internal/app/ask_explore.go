@@ -36,18 +36,22 @@ var showTool = llm.Tool{
 
 // answer sends an agreed prompt. A tool call is run here; a query that fails
 // is given back to the model once to correct.
-func (a *App) answer(ctx context.Context, p *assist.Prompt, tools []llm.Tool) (string, *AskCard, error) {
+func (a *App) answer(ctx context.Context, p *assist.Prompt, tools []llm.Tool, said []string) (string, *AskCard, *WhatIf, error) {
 	for attempt := 0; ; attempt++ {
 		reply, err := a.callModelTools(ctx, purposeAsk, p, "", nil, tools)
 		if err != nil {
-			return "", nil, err
+			return "", nil, nil, err
 		}
 		call, ok := llm.ParseToolCall(reply)
 		if !ok {
-			return strings.TrimSpace(reply), nil, nil
+			return strings.TrimSpace(reply), nil, nil, nil
+		}
+		if len(tools) > 0 && call.Name == whatIfTool.Name {
+			say, w, err := a.askWhatIf(call, said)
+			return say, nil, w, err
 		}
 		if len(tools) == 0 || call.Name != showTool.Name {
-			return "", nil, fmt.Errorf("the model tried to use %q, which it was not offered", call.Name)
+			return "", nil, nil, fmt.Errorf("the model tried to use %q, which it was not offered", call.Name)
 		}
 		card := &AskCard{}
 		err = json.Unmarshal([]byte(call.Arguments), card)
@@ -60,10 +64,10 @@ func (a *App) answer(ctx context.Context, p *assist.Prompt, tools []llm.Tool) (s
 			default:
 				card.Chart = "table"
 			}
-			return "", card, nil
+			return "", card, nil, nil
 		}
 		if attempt > 0 {
-			return "", nil, fmt.Errorf("the model could not write a query that runs for this. Try wording it differently, or use the Explore page. (%w)", err)
+			return "", nil, nil, fmt.Errorf("the model could not write a query that runs for this. Try wording it differently, or use the Explore page. (%w)", err)
 		}
 		p = assist.Retry(p, card.SQL, err.Error())
 	}

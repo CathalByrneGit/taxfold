@@ -43,6 +43,9 @@ type AskResult struct {
 	Answer       string         `json:"answer,omitempty"`
 	// Card is set instead of Answer when the assistant wrote a query.
 	Card *AskCard `json:"card,omitempty"`
+	// WhatIf is set instead of Answer when the assistant asked taxfold to
+	// work out a sale.
+	WhatIf *WhatIf `json:"whatif,omitempty"`
 	// Unverified lists numbers in the answer that taxfold did not give the model.
 	Unverified []string `json:"unverified"`
 }
@@ -80,7 +83,7 @@ func (a *App) Ask(ctx context.Context, in AskInput) (*AskResult, error) {
 	var tools []llm.Tool
 	if in.Figure == "" {
 		res.Prompt = assist.WithExplore(res.Prompt, query.Describe(), in.Year, a.now().Format(model.DateLayout))
-		tools = []llm.Tool{showTool}
+		tools = []llm.Tool{showTool, whatIfTool}
 	}
 	if res.Blocked != "" {
 		return res, nil
@@ -93,12 +96,16 @@ func (a *App) Ask(ctx context.Context, in AskInput) (*AskResult, error) {
 		res.NeedsConfirm = true
 		return res, nil
 	}
+	said := []string{in.Question}
+	for _, t := range history {
+		said = append(said, t.Question)
+	}
 	var err2 error
-	res.Answer, res.Card, err2 = a.answer(ctx, res.Prompt, tools)
+	res.Answer, res.Card, res.WhatIf, err2 = a.answer(ctx, res.Prompt, tools, said)
 	if err2 != nil {
 		return res, err2
 	}
-	if res.Card == nil {
+	if res.Card == nil && res.WhatIf == nil && !strings.HasPrefix(res.Answer, "What price") {
 		res.Unverified = assist.UnknownNumbers(res.Prompt, res.Answer)
 	}
 	if res.Local {

@@ -2,6 +2,7 @@
   import { Button, DetailDrawer, Disclosure, Markdown, Notice, SelectDropdown, Spinner, TextInput } from "@kenn-io/kit-ui";
   import { Sparkles } from "@lucide/svelte";
   import QueryCard from "./QueryCard.svelte";
+  import WhatIfCard, { type AskWhatIf } from "./WhatIfCard.svelte";
   import type { ChartType } from "../lib/chart";
   import { get, post } from "../lib/api";
   import { navigate } from "../lib/router.svelte";
@@ -17,6 +18,7 @@
   }
   interface Result {
     card?: AskCard;
+    whatif?: AskWhatIf;
     model: string;
     endpoint: string;
     local: boolean;
@@ -30,6 +32,7 @@
   interface Turn {
     question: string;
     card?: AskCard;
+    whatif?: AskWhatIf;
     answer: string;
     unverified: string[];
   }
@@ -101,8 +104,10 @@
       else if (res.needs_confirm) pending = { question: q, result: res };
       else {
         // A follow-up such as "make that a pie" needs the query that was shown.
-        const answer = res.card ? `(Showed "${res.card.title}" as ${res.card.chart} using: ${res.card.sql})` : (res.answer ?? "");
-        turns.push({ question: q, answer, card: res.card, unverified: res.unverified });
+        let answer = res.answer ?? "";
+        if (res.card) answer = `(Showed "${res.card.title}" as ${res.card.chart} using: ${res.card.sql})`;
+        else if (res.whatif) answer = `(Showed the tax on selling some ${res.whatif.asset}.)`;
+        turns.push({ question: q, answer, card: res.card, whatif: res.whatif, unverified: res.unverified });
         conversation = res.conversation ?? "";
         question = "";
       }
@@ -129,6 +134,8 @@
         <p class="question">{t.question}</p>
         {#if t.card}
           <QueryCard title={t.card.title} chart={t.card.chart} x={t.card.x} y={t.card.y} sql={t.card.sql} />
+        {:else if t.whatif}
+          <WhatIfCard sale={t.whatif} />
         {:else}
           <div class="answer"><Markdown source={t.answer} /></div>
         {/if}

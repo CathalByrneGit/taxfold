@@ -29,6 +29,7 @@ type WhatIf struct {
 	Year     int              `json:"year"`
 	Date     string           `json:"date"`
 	Asset    string           `json:"asset"`
+	Name     string           `json:"name,omitempty"` // the broker's name for it, when Asset is an ISIN
 	Class    model.AssetClass `json:"class"`
 	Regime   string           `json:"regime"` // "cgt" or "exit_tax"
 	Qty      int64            `json:"qty"`

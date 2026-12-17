@@ -184,7 +184,10 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
      year it may also write a read-only SELECT over payments and trades
      (approved by the user 2026-12-17): taxfold runs it through
      `internal/query` and shows the rows to the person with the query; the
-     rows are not sent back to the model and are never tax figures. It sends the fewest rows needed, redacts IBANs, PPSNs and
+     rows are not sent back to the model and are never tax figures. It may also
+     ask for a what-if sale (approved by the user 2026-12-17): the model only
+     names the holding, amount and price, `App.WhatIf` does the computation,
+     and a price or number of units is used only if the person typed it. It sends the fewest rows needed, redacts IBANs, PPSNs and
      card numbers with `model.Redact`, and records the model, endpoint and a
      SHA-256 of the prompt as evidence. A model's output is only ever a
      proposal (a mapping, a queued suggestion, a flag) that deterministic code

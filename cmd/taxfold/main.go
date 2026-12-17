@@ -1063,6 +1063,11 @@ func cmdWhatIf(out io.Writer, a *app.App, c common, f app.SaleForm) error {
 	if c.json {
 		return writeJSON(out, w)
 	}
+	printWhatIf(out, w)
+	return nil
+}
+
+func printWhatIf(out io.Writer, w *app.WhatIf) {
 	regime := "CGT"
 	if w.Regime == "exit_tax" {
 		regime = "exit tax"
@@ -1088,7 +1093,6 @@ func cmdWhatIf(out io.Writer, a *app.App, c common, f app.SaleForm) error {
 		fmt.Fprintf(out, "  - %s\n", n)
 	}
 	fmt.Fprintf(out, "\n%s\n", w.Notice)
-	return nil
 }
 
 // cmdDocuments lists the year-end documents to download and keep.
@@ -1900,6 +1904,10 @@ func cmdAsk(out io.Writer, a *app.App, c common, question, figure string, send b
 	}
 	if res.NeedsConfirm {
 		fmt.Fprintf(out, "Would send this to %s at %s:\n\n%s\nRun again with --send to ask.\n", res.Model, res.Endpoint, res.Prompt.User)
+		return nil
+	}
+	if res.WhatIf != nil {
+		printWhatIf(out, res.WhatIf)
 		return nil
 	}
 	if res.Card != nil {
