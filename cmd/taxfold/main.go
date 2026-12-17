@@ -722,6 +722,40 @@ func cmdImport(out io.Writer, a *app.App, c common, files []string, profile stri
 	return nil
 }
 
+// cmdPricesMetals proposes a cost for each metals purchase that has none, from
+// Yahoo's close on the purchase date; "apply" saves them as trade edits.
+func cmdPricesMetals(out io.Writer, a *app.App, c common, pos []string) error {
+	if len(pos) > 1 || len(pos) == 1 && pos[0] != "apply" {
+		return errors.New("usage: taxfold prices metals [apply]")
+	}
+	var est []app.CostEstimate
+	var err error
+	if len(pos) == 1 {
+		est, err = a.ApplyMetalCosts(context.Background())
+	} else {
+		est, err = a.EstimateMetalCosts(context.Background())
+	}
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, est)
+	}
+	if len(est) == 0 {
+		fmt.Fprintln(out, "No metals purchase is missing a cost.")
+		return nil
+	}
+	for _, e := range est {
+		fmt.Fprintf(out, "%s  %s oz %s  close of %s on %s: $%s per oz at %s USD/EUR  ->  %s\n", e.Date, e.Ounces, e.Asset, e.Symbol, e.PriceDate, e.USDPerOz, e.Rate, e.Total)
+	}
+	if len(pos) == 1 {
+		fmt.Fprintf(out, "Saved %d estimates as edits to those trades. They are estimates, not what you paid; remove an edit to undo it.\n", len(est))
+	} else {
+		fmt.Fprintln(out, "Estimates only, nothing saved. Run `taxfold prices metals apply` to save them as edits to those trades.")
+	}
+	return nil
+}
+
 func cmdPrices(out io.Writer, a *app.App, c common, pos []string) error {
 	switch {
 	case len(pos) == 3 && pos[0] == "set":
@@ -734,6 +768,8 @@ func cmdPrices(out io.Writer, a *app.App, c common, pos []string) error {
 		}
 		fmt.Fprintln(out, "Saved. It shows on the Plan and changes no tax figures.")
 		return nil
+	case len(pos) >= 1 && pos[0] == "metals":
+		return cmdPricesMetals(out, a, c, pos[1:])
 	case len(pos) == 2 && pos[0] == "shares":
 		var err error
 		switch pos[1] {
@@ -764,7 +800,7 @@ func cmdPrices(out io.Writer, a *app.App, c common, pos []string) error {
 	case len(pos) == 1 && pos[0] == "update":
 		_, err = a.UpdateLivePrices(context.Background())
 	default:
-		return errors.New("usage: taxfold prices [on | off | update | shares on|off|update | set ASSET EUROS|clear]")
+		return errors.New("usage: taxfold prices [on | off | update | shares on|off|update | metals [apply] | set ASSET EUROS|clear]")
 	}
 	if err != nil {
 		return err

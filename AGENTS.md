@@ -167,7 +167,14 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
    - **FX rates**: ECB reference-rate fetches, cached and recorded as evidence.
    - **Live share prices** (approved by the user 2026-12-17): Yahoo Finance's
      public API, off by default, only when the person presses Refresh. The
-     requests name the shares held (never quantities). Display only: no
+     requests name the shares held (never quantities); a held metal is
+       priced from Yahoo's front-month futures (`GC=F`, `SI=F`, `PL=F`, `PA=F`,
+       US dollars per troy ounce, converted to euro; no spot quotes exist
+       there), which names the metal. For a metals purchase with no cost
+       (approved by the user 2026-12-17) `taxfold prices metals` also asks
+       for Yahoo's daily closes on the purchase dates and proposes a cost; it
+       is saved only when the person applies it, as a trade edit with a note
+       that it is an estimate (`internal/app/metal_costs.go`). Otherwise display only: no
      report or figure may read them.
    - **Live crypto prices** (approved by the user 2026-12-17): Kraken's public
      ticker, off by default, fetched only when the person presses Refresh or

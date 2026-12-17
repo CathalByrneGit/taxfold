@@ -27,6 +27,31 @@ or rows look wrong, describe the file with a [mapping](#your-own-formats-mapping
 or use the `generic` template, and open an issue describing the header row
 (never attach the real file).
 
+## Revolut metals (gold, silver)
+
+The Revolut account statement (the `revolut` format) also carries a metals
+account, with the metal as the row's currency: XAU gold, XAG silver, XPT
+platinum, XPD palladium, in troy ounces. Those rows become `commodity` trades
+(CGT, like crypto: no 4-week share matching). The fee is in the metal and comes
+out of the quantity, so the quantity held is the amount less the fee, which
+matches the Balance column. A balance migration between Revolut companies is
+skipped (the same quantity leaves and comes back). The export has **no euro
+amounts** for metals, so each purchase has a cost of nothing and is flagged in
+the report: edit the trade and enter what you paid, or a sale is taxed on its
+whole price. Prices (for display only) come from Yahoo's futures, `GC=F`,
+`SI=F`, `PL=F` and `PA=F`, if you turn on share prices.
+
+To fill the cost in, `taxfold prices metals` (or the button on the Records
+page) proposes one for each purchase: the ounces bought, fee included, at
+Yahoo's closing price for the futures contract on the purchase date (the
+nearest earlier trading day for a weekend), converted at the ECB rate for that
+day (run `taxfold fx update` first). It is an **estimate, not what you paid**:
+the close is not the price at the minute you bought, and Revolut adds a
+spread. Nothing is saved until you run `taxfold prices metals apply` or press
+Save; each saved estimate is an edit to its trade, with a note saying where it
+came from, and removing the edit puts the trade back as imported. If you know
+what you paid, enter that instead.
+
 ## Revolut stocks (trading account)
 
 In the Revolut app, export the trading account statement as **CSV** (Excel),

@@ -126,6 +126,7 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/prices/shares", s.apiSharePricesSet)
 	mux.HandleFunc("POST /api/prices/shares/update", s.apiSharePricesUpdate)
 	mux.HandleFunc("POST /api/prices/manual", s.apiManualPrice)
+	mux.HandleFunc("POST /api/metals/costs", s.apiMetalCosts)
 	mux.HandleFunc("GET /api/files", s.apiFileView)
 	mux.HandleFunc("POST /api/income", s.apiIncome)
 	mux.HandleFunc("GET /api/values", s.apiValues)
@@ -259,6 +260,27 @@ func (s *Server) apiSharePricesUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	sp, err := s.a.UpdateSharePrices(r.Context())
 	writeAPI(w, sp, err)
+}
+
+// apiMetalCosts proposes a cost for each metals purchase with none, from
+// Yahoo's closes on the purchase dates; with apply it also saves them as trade
+// edits, each with a note saying it is an estimate.
+func (s *Server) apiMetalCosts(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Apply bool `json:"apply"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	var est []app.CostEstimate
+	var err error
+	if in.Apply {
+		est, err = s.a.ApplyMetalCosts(r.Context())
+	} else {
+		est, err = s.a.EstimateMetalCosts(r.Context())
+	}
+	writeAPI(w, map[string]any{"estimates": est, "applied": in.Apply && err == nil}, err)
 }
 
 func (s *Server) apiManualPrice(w http.ResponseWriter, r *http.Request) {

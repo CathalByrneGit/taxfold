@@ -78,6 +78,9 @@ func (a *App) UpdateSharePrices(ctx context.Context) (SharePrices, error) {
 		if isins[h.Asset] != "" {
 			q = isins[h.Asset]
 		}
+		if sym, ok := prices.MetalSymbol(h.Asset); ok && h.Class == model.ClassCommodity {
+			q = sym
+		}
 		query[h.Asset] = q
 		queries = append(queries, q)
 	}

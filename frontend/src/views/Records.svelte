@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Checkbox, Chip, EmptyState, Notice, SearchInput, SelectDropdown, Spinner, Table, TableHeaderCell, TableSort, Tabs, TextInput } from "@kenn-io/kit-ui";
-  import { get, money, post, qty, type RecordsView, type TaxRecord, type Trade } from "../lib/api";
+  import { get, money, post, qty, type Amount, type RecordsView, type TaxRecord, type Trade } from "../lib/api";
   import { param, setParam } from "../lib/router.svelte";
 
   let { years, onqueued }: { years: number[]; onqueued: () => void } = $props();
@@ -77,10 +77,11 @@
     return tradeSorter.sort(rows);
   });
   const classOptions = [
-    { value: "", label: "Shares, funds and crypto" },
+    { value: "", label: "Shares, funds, crypto and metals" },
     { value: "share", label: "Shares" },
     { value: "fund", label: "Funds and ETFs" },
     { value: "crypto", label: "Crypto" },
+    { value: "commodity", label: "Gold and other metals" },
   ];
   const sideOptions = $derived([
     { value: "", label: "Buys and sells" },
@@ -161,6 +162,28 @@
     } catch (err) {
       tradeMsg = { ok: false, text: (err as Error).message };
     }
+  }
+  // Metals purchases from Revolut have no euro amount. Yahoo's close on the
+  // purchase date gives an estimate, shown first and saved only if you say so.
+  interface Estimate { trade_id: string; asset: string; date: string; ounces: string; symbol: string; price_date: string; usd_per_oz: string; rate: string; total: Amount }
+  const noCost = $derived((view?.trades ?? []).filter((t) => t.class === "commodity" && t.side === "buy" && t.total.Minor === 0 && !view?.edits[t.id]).length);
+  let estimates = $state<Estimate[] | null>(null);
+  let estimating = $state(false);
+  let estimateMsg = $state<{ ok: boolean; text: string } | null>(null);
+  async function estimateCosts(apply: boolean) {
+    estimating = true;
+    estimateMsg = null;
+    try {
+      const r = await post<{ estimates: Estimate[]; applied: boolean }>("/api/metals/costs", { apply });
+      estimates = apply ? null : r.estimates;
+      if (apply) {
+        estimateMsg = { ok: true, text: `Saved ${r.estimates.length} estimates. Each is an edit you can remove by selecting the trade.` };
+        reloadTrade();
+      }
+    } catch (e) {
+      estimateMsg = { ok: false, text: (e as Error).message };
+    }
+    estimating = false;
   }
   function reloadTrade() {
     get<RecordsView>(`/api/records?year=${year}${kind ? `&kind=${kind}` : ""}`)
@@ -254,7 +277,28 @@
       {/if}
 
       {:else}
-      <p class="muted small">Shares, funds and crypto you bought or sold.</p>
+      <p class="muted small">Shares, funds, crypto and metals you bought or sold.</p>
+      {#if noCost > 0 || estimates}
+        <Notice tone="warning" variant="inline" title={`${noCost} metals ${noCost === 1 ? "purchase has" : "purchases have"} no cost`}
+          message="Revolut's export has no euro amounts for gold or silver, so these count as free until you enter what you paid. You can estimate each from Yahoo's closing price on the purchase day and the ECB rate for that day. It is an estimate, not what you paid." />
+        {#if estimates}
+          <Table ariaLabel="Estimated costs">
+            {#snippet header()}
+              <TableHeaderCell label="Bought" />
+              <TableHeaderCell label="Ounces" numeric />
+              <TableHeaderCell label="Close (USD per oz)" numeric />
+              <TableHeaderCell label="Estimated cost" numeric />
+            {/snippet}
+            {#each estimates as e (e.trade_id)}
+              <tr><td>{e.date} {e.asset}</td><td class="num">{e.ounces}</td><td class="num">{e.usd_per_oz} on {e.price_date} ({e.symbol})</td><td class="num">{money(e.total)}</td></tr>
+            {/each}
+          </Table>
+          <div><Button tone="info" surface="solid" busy={estimating} label="Save these estimates" onclick={() => estimateCosts(true)} /></div>
+        {:else}
+          <div><Button busy={estimating} label="Estimate costs from Yahoo prices" onclick={() => estimateCosts(false)} /></div>
+        {/if}
+      {/if}
+      {#if estimateMsg}<Notice tone={estimateMsg.ok ? "success" : "error"} variant="inline" message={estimateMsg.text} />{/if}
       <div class="filters">
         <SearchInput bind:value={tradeQuery} placeholder="Search by name, ticker or ISIN" />
         <SelectDropdown title="Year" options={yearFilter} value={year} onchange={(v: string) => setParam("in", v === "all" ? null : v)} />

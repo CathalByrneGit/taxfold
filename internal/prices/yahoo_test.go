@@ -59,3 +59,30 @@ func TestFetchShares(t *testing.T) {
 		t.Errorf("offline error = %v", err)
 	}
 }
+
+func TestMetalPricedFromFutures(t *testing.T) {
+	sym, ok := MetalSymbol("xau")
+	if !ok || sym != "GC=F" {
+		t.Fatalf("MetalSymbol(xau) = %q, %v", sym, ok)
+	}
+	if _, ok := MetalSymbol("BTC"); ok {
+		t.Fatal("a coin has no metal symbol")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/finance/search" {
+			t.Errorf("a futures symbol is quoted directly, not searched for")
+		}
+		quotes := map[string][2]string{"GC=F": {"USD", "3300"}, "EURUSD=X": {"USD", "1.10"}}
+		q, ok := quotes[strings.TrimPrefix(r.URL.Path, "/v8/finance/chart/")]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprintf(w, `{"chart":{"result":[{"meta":{"currency":%q,"regularMarketPrice":%s}}]}}`, q[0], q[1])
+	}))
+	defer srv.Close()
+	got, err := FetchShares(context.Background(), srv.Client(), srv.URL, []string{"GC=F"})
+	if err != nil || got["GC=F"].EUR != "3000" || got["GC=F"].Symbol != "GC=F" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}

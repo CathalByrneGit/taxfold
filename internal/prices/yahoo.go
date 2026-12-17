@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // ShareSource is Yahoo Finance's public API. It needs no key, but unlike the
@@ -21,6 +22,30 @@ const ShareSource = "https://query1.finance.yahoo.com"
 type SharePrice struct {
 	EUR    string `json:"eur"`
 	Symbol string `json:"symbol"`
+}
+
+// metalFutures are Yahoo's front-month futures for metals, in US dollars per
+// troy ounce, which is how Revolut counts XAU, XAG, XPT and XPD. Yahoo has no
+// spot quotes for them. A futures price runs close to spot; it is shown as a
+// guide and the symbol is kept so it can be seen.
+var metalFutures = map[string]string{"XAU": "GC=F", "XAG": "SI=F", "XPT": "PL=F", "XPD": "PA=F"}
+
+// MetalSymbol returns the Yahoo symbol that prices a metal held as code (XAU,
+// XAG, XPT or XPD), if there is one.
+func MetalSymbol(code string) (string, bool) {
+	s, ok := metalFutures[strings.ToUpper(strings.TrimSpace(code))]
+	return s, ok
+}
+
+// isSymbol reports whether a query is already a Yahoo futures symbol, which
+// is quoted directly instead of being searched for.
+func isSymbol(q string) bool {
+	for _, s := range metalFutures {
+		if q == s {
+			return true
+		}
+	}
+	return false
 }
 
 // FetchShares looks up each query (an ISIN, or a ticker) and returns the last
@@ -46,6 +71,9 @@ func FetchShares(ctx context.Context, client *http.Client, base string, queries 
 }
 
 func fetchShare(ctx context.Context, client *http.Client, base, query string, rates map[string]*big.Rat) (SharePrice, error) {
+	if isSymbol(query) {
+		return quoteSymbol(ctx, client, base, query, query, rates)
+	}
 	var found struct {
 		Quotes []struct {
 			Symbol string `json:"symbol"`
@@ -65,6 +93,12 @@ func fetchShare(ctx context.Context, client *http.Client, base, query string, ra
 	if symbol == "" {
 		return SharePrice{}, fmt.Errorf("fetch share prices: no listing found for %s", query)
 	}
+	return quoteSymbol(ctx, client, base, symbol, query, rates)
+}
+
+// quoteSymbol prices one symbol in euro. query is what the person's holding
+// was looked up as, for messages.
+func quoteSymbol(ctx context.Context, client *http.Client, base, symbol, query string, rates map[string]*big.Rat) (SharePrice, error) {
 	price, currency, err := quote(ctx, client, base, symbol)
 	if err != nil {
 		return SharePrice{}, err
@@ -100,6 +134,60 @@ func fetchShare(ctx context.Context, client *http.Client, base, query string, ra
 		return SharePrice{}, fmt.Errorf("fetch share prices: no usable price for %s", query)
 	}
 	return SharePrice{EUR: s, Symbol: symbol}, nil
+}
+
+// CloseOn returns the daily close of a symbol in its own currency on date
+// (YYYY-MM-DD), or on the nearest earlier trading day within a week (for a
+// weekend or holiday), and the day it is from. It is the close of the day,
+// not the price at the moment of a purchase.
+func CloseOn(ctx context.Context, client *http.Client, base, symbol, date string) (price, currency, on string, err error) {
+	day, perr := time.Parse("2006-01-02", date)
+	if perr != nil {
+		return "", "", "", fmt.Errorf("date %q", date)
+	}
+	from, to := day.AddDate(0, 0, -7), day.AddDate(0, 0, 2)
+	var body struct {
+		Chart struct {
+			Result []struct {
+				Meta struct {
+					Currency  string `json:"currency"`
+					GMTOffset int64  `json:"gmtoffset"`
+				} `json:"meta"`
+				Timestamp  []int64 `json:"timestamp"`
+				Indicators struct {
+					Quote []struct {
+						Close []*json.Number `json:"close"`
+					} `json:"quote"`
+				} `json:"indicators"`
+			} `json:"result"`
+		} `json:"chart"`
+	}
+	u := fmt.Sprintf("%s/v8/finance/chart/%s?period1=%d&period2=%d&interval=1d", base, url.PathEscape(symbol), from.Unix(), to.Unix())
+	if err := getYahoo(ctx, client, u, &body); err != nil {
+		return "", "", "", err
+	}
+	if len(body.Chart.Result) == 0 || len(body.Chart.Result[0].Indicators.Quote) == 0 {
+		return "", "", "", fmt.Errorf("fetch prices: no history for %s around %s", symbol, date)
+	}
+	r := body.Chart.Result[0]
+	closes := r.Indicators.Quote[0].Close
+	for i := len(r.Timestamp) - 1; i >= 0; i-- {
+		if i >= len(closes) || closes[i] == nil {
+			continue
+		}
+		d := time.Unix(r.Timestamp[i]+r.Meta.GMTOffset, 0).UTC().Format("2006-01-02")
+		if d > date {
+			continue
+		}
+		v, ok := new(big.Rat).SetString(closes[i].String())
+		if !ok || v.Sign() <= 0 {
+			continue
+		}
+		// Yahoo's floats carry noise from single precision (1846.0999755...).
+		p := strings.TrimRight(strings.TrimRight(v.FloatString(4), "0"), ".")
+		return p, r.Meta.Currency, d, nil
+	}
+	return "", "", "", fmt.Errorf("fetch prices: no close for %s on or just before %s", symbol, date)
 }
 
 func quote(ctx context.Context, client *http.Client, base, symbol string) (*big.Rat, string, error) {
