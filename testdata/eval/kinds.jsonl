@@ -1,0 +1,120 @@
+{"id": "k001", "institution": "Revolut", "description": "Top-up by *4821", "amount": "200.00", "currency": "EUR", "kind": "transfer", "difficulty": "easy"}
+{"id": "k002", "institution": "AIB", "description": "TRANSFER TO SAVINGS", "amount": "-500.00", "currency": "EUR", "kind": "transfer", "difficulty": "easy"}
+{"id": "k003", "institution": "Revolut", "description": "To EUR Savings Vault", "amount": "-150.00", "currency": "EUR", "kind": "transfer", "difficulty": "easy"}
+{"id": "k004", "institution": "Bank of Ireland", "description": "FROM SAVINGS ACC", "amount": "1200.00", "currency": "EUR", "kind": "transfer", "difficulty": "easy"}
+{"id": "k005", "institution": "Revolut", "description": "Exchanged to USD", "amount": "-300.00", "currency": "EUR", "kind": "transfer", "difficulty": "easy"}
+{"id": "k006", "institution": "AIB", "description": "REVOLUT**4821*", "amount": "-250.00", "currency": "EUR", "kind": "transfer", "difficulty": "tricky"}
+{"id": "k007", "institution": "DEGIRO", "description": "iDEAL Deposit", "amount": "1000.00", "currency": "EUR", "kind": "transfer", "difficulty": "tricky"}
+{"id": "k008", "institution": "DEGIRO", "description": "Processed Flatex Withdrawal", "amount": "-640.00", "currency": "EUR", "kind": "transfer", "difficulty": "tricky"}
+{"id": "k009", "institution": "PTSB", "description": "OWN A/C 33812", "amount": "800.00", "currency": "EUR", "kind": "transfer", "difficulty": "tricky"}
+{"id": "k010", "institution": "Revolut", "description": "Balance migration to another region or legal entity", "amount": "412.55", "currency": "EUR", "kind": "transfer", "difficulty": "tricky"}
+{"id": "k011", "institution": "AIB", "description": "VDP-TESCO STORES", "amount": "-64.32", "currency": "EUR", "kind": "spending", "difficulty": "easy"}
+{"id": "k012", "institution": "Revolut", "description": "Lidl", "amount": "-38.10", "currency": "EUR", "kind": "spending", "difficulty": "easy"}
+{"id": "k013", "institution": "Bank of Ireland", "description": "POS DUNNES STORES", "amount": "-92.45", "currency": "EUR", "kind": "spending", "difficulty": "easy"}
+{"id": "k014", "institution": "AIB", "description": "D/D ELECTRIC IRELAND", "amount": "-118.00", "currency": "EUR", "kind": "spending", "difficulty": "easy"}
+{"id": "k015", "institution": "Revolut", "description": "Leap Card", "amount": "-20.00", "currency": "EUR", "kind": "spending", "difficulty": "easy"}
+{"id": "k016", "institution": "Revolut", "description": "The Interest Cafe", "amount": "-8.60", "currency": "EUR", "kind": "spending", "difficulty": "tricky"}
+{"id": "k017", "institution": "AIB", "description": "D/D VHI HEALTHCARE", "amount": "-142.10", "currency": "EUR", "kind": "spending", "difficulty": "tricky"}
+{"id": "k018", "institution": "Revolut", "description": "Dividend Records Vinyl Shop", "amount": "-31.00", "currency": "EUR", "kind": "spending", "difficulty": "tricky"}
+{"id": "k019", "institution": "Bank of Ireland", "description": "SO RENT J EXAMPLE", "amount": "-1450.00", "currency": "EUR", "kind": "spending", "difficulty": "tricky"}
+{"id": "k020", "institution": "AIB", "description": "REVENUE LPT", "amount": "-27.00", "currency": "EUR", "kind": "spending", "difficulty": "tricky"}
+{"id": "k021", "institution": "AIB", "description": "EXAMPLE LTD SALARY", "amount": "3120.44", "currency": "EUR", "kind": "salary", "difficulty": "easy"}
+{"id": "k022", "institution": "Bank of Ireland", "description": "PAYROLL ACME IRELAND", "amount": "2874.10", "currency": "EUR", "kind": "salary", "difficulty": "easy"}
+{"id": "k023", "institution": "PTSB", "description": "WAGES WK 14", "amount": "689.20", "currency": "EUR", "kind": "salary", "difficulty": "easy"}
+{"id": "k024", "institution": "AIB", "description": "SALARY MAR 2026", "amount": "4011.87", "currency": "EUR", "kind": "salary", "difficulty": "easy"}
+{"id": "k025", "institution": "Revolut", "description": "Payment from Initech Payroll", "amount": "2455.00", "currency": "EUR", "kind": "salary", "difficulty": "easy"}
+{"id": "k026", "institution": "AIB", "description": "SEPA CT GLOBEX IRL LTD PAY 03", "amount": "3390.15", "currency": "EUR", "kind": "salary", "difficulty": "tricky"}
+{"id": "k027", "institution": "Bank of Ireland", "description": "HSE PAYPATH", "amount": "3688.02", "currency": "EUR", "kind": "salary", "difficulty": "tricky"}
+{"id": "k028", "institution": "AIB", "description": "NSSO PENSION", "amount": "1544.30", "currency": "EUR", "kind": "salary", "difficulty": "tricky"}
+{"id": "k029", "institution": "PTSB", "description": "DEPT OF EDUCATION PAY", "amount": "2901.77", "currency": "EUR", "kind": "salary", "difficulty": "tricky"}
+{"id": "k030", "institution": "AIB", "description": "ACME DAC DEC BONUS PAYROLL", "amount": "1980.00", "currency": "EUR", "kind": "salary", "difficulty": "tricky"}
+{"id": "k031", "institution": "Revolut", "description": "Net Interest Paid to EUR Savings", "amount": "4.12", "currency": "EUR", "kind": "interest", "difficulty": "easy"}
+{"id": "k032", "institution": "AIB", "description": "DEPOSIT INTEREST", "amount": "12.88", "currency": "EUR", "kind": "interest", "difficulty": "easy"}
+{"id": "k033", "institution": "Raisin", "description": "Interest payment fixed term deposit", "amount": "214.50", "currency": "EUR", "kind": "interest", "difficulty": "easy"}
+{"id": "k034", "institution": "Bank of Ireland", "description": "CREDIT INTEREST", "amount": "1.07", "currency": "EUR", "kind": "interest", "difficulty": "easy"}
+{"id": "k035", "institution": "Trade Republic", "description": "Interest", "amount": "9.31", "currency": "EUR", "kind": "interest", "difficulty": "easy"}
+{"id": "k036", "institution": "Bunq", "description": "Rente", "amount": "2.44", "currency": "EUR", "kind": "interest", "difficulty": "tricky"}
+{"id": "k037", "institution": "N26", "description": "Zinsen Q2", "amount": "6.90", "currency": "EUR", "kind": "interest", "difficulty": "tricky"}
+{"id": "k038", "institution": "PTSB", "description": "INT TO 30/06", "amount": "3.18", "currency": "EUR", "kind": "interest", "difficulty": "tricky"}
+{"id": "k039", "institution": "Revolut", "description": "Savings Vault earnings", "amount": "5.55", "currency": "EUR", "kind": "interest", "difficulty": "tricky"}
+{"id": "k040", "institution": "An Post", "description": "State Savings term end interest", "amount": "87.00", "currency": "EUR", "kind": "interest", "difficulty": "tricky"}
+{"id": "k041", "institution": "DEGIRO", "description": "Dividend CRH PLC", "amount": "18.40", "currency": "EUR", "kind": "dividend_irish", "difficulty": "tricky"}
+{"id": "k042", "institution": "DEGIRO", "description": "Dividend KERRY GROUP PLC-A", "amount": "11.25", "currency": "EUR", "kind": "dividend_irish", "difficulty": "tricky"}
+{"id": "k043", "institution": "Davy", "description": "DIV KINGSPAN GROUP PLC", "amount": "7.60", "currency": "EUR", "kind": "dividend_irish", "difficulty": "tricky"}
+{"id": "k044", "institution": "Davy", "description": "DIVIDEND AIB GROUP PLC", "amount": "22.80", "currency": "EUR", "kind": "dividend_irish", "difficulty": "tricky"}
+{"id": "k045", "institution": "DEGIRO", "description": "Dividend BANK OF IRELAND GROUP PLC", "amount": "31.50", "currency": "EUR", "kind": "dividend_irish", "difficulty": "tricky"}
+{"id": "k046", "institution": "Goodbody", "description": "DIV GLANBIA PLC", "amount": "9.14", "currency": "EUR", "kind": "dividend_irish", "difficulty": "tricky"}
+{"id": "k047", "institution": "Computershare", "description": "FBD HOLDINGS PLC INTERIM DIVIDEND", "amount": "44.00", "currency": "EUR", "kind": "dividend_irish", "difficulty": "tricky"}
+{"id": "k048", "institution": "Computershare", "description": "CAIRN HOMES PLC DIV LESS DWT 25%", "amount": "15.75", "currency": "EUR", "kind": "dividend_irish", "difficulty": "easy"}
+{"id": "k049", "institution": "Davy", "description": "IRISH DIVIDEND NET OF DWT DALATA", "amount": "6.38", "currency": "EUR", "kind": "dividend_irish", "difficulty": "easy"}
+{"id": "k050", "institution": "DEGIRO", "description": "Dividend GLENVEAGH PROPERTIES PLC (Irish DWT deducted)", "amount": "5.20", "currency": "EUR", "kind": "dividend_irish", "difficulty": "easy"}
+{"id": "k051", "institution": "DEGIRO", "description": "Dividend APPLE INC", "amount": "3.84", "currency": "EUR", "kind": "dividend_foreign", "difficulty": "easy"}
+{"id": "k052", "institution": "Revolut", "description": "MSFT dividend USD", "amount": "5.11", "currency": "EUR", "kind": "dividend_foreign", "difficulty": "easy"}
+{"id": "k053", "institution": "DEGIRO", "description": "Dividend COCA-COLA CO", "amount": "7.25", "currency": "EUR", "kind": "dividend_foreign", "difficulty": "easy"}
+{"id": "k054", "institution": "Trading 212", "description": "Dividend (Ordinary) JNJ", "amount": "4.66", "currency": "EUR", "kind": "dividend_foreign", "difficulty": "easy"}
+{"id": "k055", "institution": "DEGIRO", "description": "Dividend UNILEVER PLC", "amount": "6.02", "currency": "EUR", "kind": "dividend_foreign", "difficulty": "tricky"}
+{"id": "k056", "institution": "DEGIRO", "description": "Dividend ASML HOLDING NV", "amount": "2.98", "currency": "EUR", "kind": "dividend_foreign", "difficulty": "tricky"}
+{"id": "k057", "institution": "Revolut", "description": "DIVIDEND PEP", "amount": "3.37", "currency": "EUR", "kind": "dividend_foreign", "difficulty": "tricky"}
+{"id": "k058", "institution": "Trade Republic", "description": "Dividende SIEMENS AG", "amount": "14.10", "currency": "EUR", "kind": "dividend_foreign", "difficulty": "tricky"}
+{"id": "k059", "institution": "Interactive Brokers", "description": "Cash Div REALTY INCOME CORP", "amount": "2.15", "currency": "EUR", "kind": "dividend_foreign", "difficulty": "tricky"}
+{"id": "k060", "institution": "DEGIRO", "description": "Dividend TOTALENERGIES SE", "amount": "8.90", "currency": "EUR", "kind": "dividend_foreign", "difficulty": "tricky"}
+{"id": "k061", "institution": "DEGIRO", "description": "Distribution VANGUARD FTSE ALL-WORLD UCITS ETF DIS", "amount": "21.33", "currency": "EUR", "kind": "fund_distribution", "difficulty": "easy"}
+{"id": "k062", "institution": "Trading 212", "description": "ETF distribution VHYL", "amount": "12.04", "currency": "EUR", "kind": "fund_distribution", "difficulty": "easy"}
+{"id": "k063", "institution": "DEGIRO", "description": "Fund distribution ISHARES CORE MSCI EUROPE UCITS", "amount": "9.87", "currency": "EUR", "kind": "fund_distribution", "difficulty": "easy"}
+{"id": "k064", "institution": "Interactive Brokers", "description": "UCITS ETF distribution IUSA", "amount": "6.45", "currency": "EUR", "kind": "fund_distribution", "difficulty": "easy"}
+{"id": "k065", "institution": "Trade Republic", "description": "Ausschüttung Xtrackers MSCI World UCITS", "amount": "4.21", "currency": "EUR", "kind": "fund_distribution", "difficulty": "tricky"}
+{"id": "k066", "institution": "DEGIRO", "description": "Dividend VANGUARD S&P 500 UCITS ETF USD DIS", "amount": "15.90", "currency": "EUR", "kind": "fund_distribution", "difficulty": "tricky"}
+{"id": "k067", "institution": "DEGIRO", "description": "Dividend ISHARES EURO DIVIDEND UCITS ETF", "amount": "11.11", "currency": "EUR", "kind": "fund_distribution", "difficulty": "tricky"}
+{"id": "k068", "institution": "Revolut", "description": "VUSA dividend", "amount": "7.73", "currency": "EUR", "kind": "fund_distribution", "difficulty": "tricky"}
+{"id": "k069", "institution": "Trading 212", "description": "Dividend (Ordinary) SPDR S&P Euro Dividend Aristocrats", "amount": "3.59", "currency": "EUR", "kind": "fund_distribution", "difficulty": "tricky"}
+{"id": "k070", "institution": "DEGIRO", "description": "Income HSBC MSCI WORLD UCITS", "amount": "5.02", "currency": "EUR", "kind": "fund_distribution", "difficulty": "tricky"}
+{"id": "k071", "institution": "DEGIRO", "description": "DEGIRO Transaction and/or third party fees", "amount": "-2.00", "currency": "EUR", "kind": "fee", "difficulty": "easy"}
+{"id": "k072", "institution": "AIB", "description": "QUARTERLY FEE", "amount": "-13.50", "currency": "EUR", "kind": "fee", "difficulty": "easy"}
+{"id": "k073", "institution": "Revolut", "description": "Premium plan fee", "amount": "-7.99", "currency": "EUR", "kind": "fee", "difficulty": "easy"}
+{"id": "k074", "institution": "Bank of Ireland", "description": "MAINTENANCE CHARGE", "amount": "-6.00", "currency": "EUR", "kind": "fee", "difficulty": "easy"}
+{"id": "k075", "institution": "Revolut", "description": "Custody fee", "amount": "-1.20", "currency": "EUR", "kind": "fee", "difficulty": "easy"}
+{"id": "k076", "institution": "DEGIRO", "description": "DEGIRO Exchange Connection Fee 2026", "amount": "-2.50", "currency": "EUR", "kind": "fee", "difficulty": "tricky"}
+{"id": "k077", "institution": "DEGIRO", "description": "Flatex Interest charge", "amount": "-0.43", "currency": "EUR", "kind": "fee", "difficulty": "tricky"}
+{"id": "k078", "institution": "AIB", "description": "UNPAID ITEM CHG", "amount": "-12.70", "currency": "EUR", "kind": "fee", "difficulty": "tricky"}
+{"id": "k079", "institution": "DEGIRO", "description": "ADR/GDR Pass-Through", "amount": "-0.18", "currency": "EUR", "kind": "fee", "difficulty": "tricky"}
+{"id": "k080", "institution": "Revolut", "description": "FX markup", "amount": "-0.96", "currency": "EUR", "kind": "fee", "difficulty": "tricky"}
+{"id": "k081", "institution": "Revolut", "description": "Refund from Amazon", "amount": "24.99", "currency": "EUR", "kind": "refund", "difficulty": "easy"}
+{"id": "k082", "institution": "AIB", "description": "REFUND RYANAIR", "amount": "131.60", "currency": "EUR", "kind": "refund", "difficulty": "easy"}
+{"id": "k083", "institution": "Bank of Ireland", "description": "POS REFUND HARVEY NORMAN", "amount": "349.00", "currency": "EUR", "kind": "refund", "difficulty": "easy"}
+{"id": "k084", "institution": "Revolut", "description": "Refund: Zara", "amount": "45.95", "currency": "EUR", "kind": "refund", "difficulty": "easy"}
+{"id": "k085", "institution": "AIB", "description": "IKEA REFUND", "amount": "89.00", "currency": "EUR", "kind": "refund", "difficulty": "easy"}
+{"id": "k086", "institution": "AIB", "description": "VDP-REV CURRYS", "amount": "199.99", "currency": "EUR", "kind": "refund", "difficulty": "tricky"}
+{"id": "k087", "institution": "Revolut", "description": "Booking.com reversal", "amount": "212.40", "currency": "EUR", "kind": "refund", "difficulty": "tricky"}
+{"id": "k088", "institution": "Bank of Ireland", "description": "D/D RETURNED SKY IRELAND", "amount": "55.00", "currency": "EUR", "kind": "refund", "difficulty": "tricky"}
+{"id": "k089", "institution": "AIB", "description": "CHARGEBACK ORDER 88121", "amount": "73.20", "currency": "EUR", "kind": "refund", "difficulty": "tricky"}
+{"id": "k090", "institution": "Revolut", "description": "Cancelled: Aer Lingus", "amount": "158.30", "currency": "EUR", "kind": "refund", "difficulty": "tricky"}
+{"id": "k091", "institution": "DEGIRO", "description": "Sell 12 APPLE INC@228.40 USD", "amount": "2540.12", "currency": "EUR", "kind": "sale_proceeds", "difficulty": "easy"}
+{"id": "k092", "institution": "Revolut", "description": "Sold 0.05 BTC", "amount": "3011.70", "currency": "EUR", "kind": "sale_proceeds", "difficulty": "easy"}
+{"id": "k093", "institution": "Trading 212", "description": "Market sell NVDA 4 shares", "amount": "612.88", "currency": "EUR", "kind": "sale_proceeds", "difficulty": "easy"}
+{"id": "k094", "institution": "Kraken", "description": "Sale of 1.2 ETH for EUR", "amount": "3890.45", "currency": "EUR", "kind": "sale_proceeds", "difficulty": "easy"}
+{"id": "k095", "institution": "Interactive Brokers", "description": "SLD 30 ASML", "amount": "19844.10", "currency": "EUR", "kind": "sale_proceeds", "difficulty": "easy"}
+{"id": "k096", "institution": "Revolut", "description": "SELL - MARKET TSLA", "amount": "840.22", "currency": "EUR", "kind": "sale_proceeds", "difficulty": "tricky"}
+{"id": "k097", "institution": "DEGIRO", "description": "Verkoop 5 SHELL PLC", "amount": "158.75", "currency": "EUR", "kind": "sale_proceeds", "difficulty": "tricky"}
+{"id": "k098", "institution": "Coinbase", "description": "Converted SOL to EUR", "amount": "421.09", "currency": "EUR", "kind": "sale_proceeds", "difficulty": "tricky"}
+{"id": "k099", "institution": "DEGIRO", "description": "Corporate action cash settlement TWITTER INC", "amount": "502.33", "currency": "EUR", "kind": "sale_proceeds", "difficulty": "tricky"}
+{"id": "k100", "institution": "Revolut", "description": "Position closure PTON", "amount": "61.48", "currency": "EUR", "kind": "sale_proceeds", "difficulty": "tricky"}
+{"id": "k101", "institution": "AIB", "description": "AIRBNB PAYMENTS", "amount": "842.00", "currency": "EUR", "kind": "other_income", "difficulty": "easy"}
+{"id": "k102", "institution": "Revolut", "description": "UPWORK ESCROW PAYOUT", "amount": "615.30", "currency": "EUR", "kind": "other_income", "difficulty": "easy"}
+{"id": "k103", "institution": "Bank of Ireland", "description": "RENT FROM TENANT FLAT 2", "amount": "1300.00", "currency": "EUR", "kind": "other_income", "difficulty": "easy"}
+{"id": "k104", "institution": "AIB", "description": "STRIPE PAYOUT", "amount": "287.45", "currency": "EUR", "kind": "other_income", "difficulty": "easy"}
+{"id": "k105", "institution": "Revolut", "description": "Invoice 031 website design", "amount": "900.00", "currency": "EUR", "kind": "other_income", "difficulty": "easy"}
+{"id": "k106", "institution": "AIB", "description": "ETSY IRELAND UC", "amount": "143.18", "currency": "EUR", "kind": "other_income", "difficulty": "tricky"}
+{"id": "k107", "institution": "Revolut", "description": "YouTube AdSense Google Ireland", "amount": "76.55", "currency": "EUR", "kind": "other_income", "difficulty": "tricky"}
+{"id": "k108", "institution": "PTSB", "description": "GRINDS NOV", "amount": "240.00", "currency": "EUR", "kind": "other_income", "difficulty": "tricky"}
+{"id": "k109", "institution": "AIB", "description": "PATREON IRELAND", "amount": "58.90", "currency": "EUR", "kind": "other_income", "difficulty": "tricky"}
+{"id": "k110", "institution": "Revolut", "description": "Referral bonus", "amount": "50.00", "currency": "EUR", "kind": "other_income", "difficulty": "tricky"}
+{"id": "k111", "institution": "AIB", "description": "SEPA CT J MURPHY", "amount": "500.00", "currency": "EUR", "kind": "unknown", "difficulty": "tricky"}
+{"id": "k112", "institution": "Revolut", "description": "Payment from M Kelly", "amount": "120.00", "currency": "EUR", "kind": "unknown", "difficulty": "tricky"}
+{"id": "k113", "institution": "Bank of Ireland", "description": "LODGEMENT", "amount": "2000.00", "currency": "EUR", "kind": "unknown", "difficulty": "tricky"}
+{"id": "k114", "institution": "AIB", "description": "CREDIT 88213907", "amount": "1450.00", "currency": "EUR", "kind": "unknown", "difficulty": "tricky"}
+{"id": "k115", "institution": "Revolut", "description": "Transfer from S O'Brien", "amount": "75.00", "currency": "EUR", "kind": "unknown", "difficulty": "tricky"}
+{"id": "k116", "institution": "PTSB", "description": "CHEQUE LODGED", "amount": "3200.00", "currency": "EUR", "kind": "unknown", "difficulty": "tricky"}
+{"id": "k117", "institution": "DEGIRO", "description": "Correction", "amount": "14.02", "currency": "EUR", "kind": "unknown", "difficulty": "tricky"}
+{"id": "k118", "institution": "Revolut", "description": "thanks!", "amount": "40.00", "currency": "EUR", "kind": "unknown", "difficulty": "tricky"}
+{"id": "k119", "institution": "AIB", "description": "MOBI PYMT", "amount": "260.00", "currency": "EUR", "kind": "unknown", "difficulty": "tricky"}
+{"id": "k120", "institution": "Bank of Ireland", "description": "ADJUSTMENT", "amount": "31.77", "currency": "EUR", "kind": "unknown", "difficulty": "tricky"}
