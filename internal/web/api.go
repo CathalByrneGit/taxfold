@@ -108,6 +108,8 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/settings/withholding-from", s.apiWithholdingFrom)
 	mux.HandleFunc("POST /api/trades/edit", s.apiTradeEdit)
 	mux.HandleFunc("GET /api/warnings", s.apiWarnings)
+	mux.HandleFunc("GET /api/warnings/done", s.apiWarningsDone)
+	mux.HandleFunc("POST /api/warnings/done", s.apiWarningsDoneSet)
 	mux.HandleFunc("POST /api/warnings", s.apiWarningsSet)
 	mux.HandleFunc("GET /api/prices", s.apiPrices)
 	mux.HandleFunc("POST /api/prices", s.apiPricesSet)
@@ -141,6 +143,29 @@ func (s *Server) apiTradeEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := s.a.EditTrade(in)
 	writeAPI(w, v, err)
+}
+
+func (s *Server) apiWarningsDone(w http.ResponseWriter, r *http.Request) {
+	done, err := s.a.DoneWarnings(s.year(r))
+	writeAPI(w, done, err)
+}
+
+func (s *Server) apiWarningsDoneSet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Year int    `json:"year"`
+		ID   string `json:"id"`
+		Done bool   `json:"done"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	if err := s.a.SetWarningDone(in.Year, in.ID, in.Done); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	done, err := s.a.DoneWarnings(in.Year)
+	writeAPI(w, done, err)
 }
 
 func (s *Server) apiWarnings(w http.ResponseWriter, r *http.Request) {

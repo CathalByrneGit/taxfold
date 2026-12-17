@@ -234,6 +234,9 @@ type Settings struct {
 	// HiddenWarnings are warning IDs (or kinds, "kind.*") the person hid from
 	// the Checklist. Display only: reports keep every warning.
 	HiddenWarnings []string `json:"hidden_warnings,omitempty"`
+	// DoneWarnings are warnings the person checked off: ID -> fingerprint of
+	// the text they checked. Display only.
+	DoneWarnings map[string]string `json:"done_warnings,omitempty"`
 	// LivePrices allows fetching current crypto prices when the person asks
 	// (AGENTS.md #8). For display only; off unless set.
 	LivePrices bool `json:"live_prices,omitempty"`

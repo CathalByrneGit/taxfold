@@ -112,6 +112,22 @@ func TestAPITradeEdit(t *testing.T) {
 	}
 }
 
+func TestAPIWarningDone(t *testing.T) {
+	s, h := setup(t)
+	if _, err := s.a.Import("aib.csv", mustRead(t, "aib_2026.csv"), ""); err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{"year": 2026, "id": "dividends.check-origin", "done": true}
+	if w := postJSON(t, s, h, "/api/warnings/done", body); w.Code != http.StatusOK {
+		t.Fatalf("done: %d %s", w.Code, w.Body.String())
+	}
+	var done []string
+	getAPI(t, s, h, "/api/warnings/done?year=2026", &done)
+	if !slices.Equal(done, []string{"dividends.check-origin"}) {
+		t.Fatalf("done = %v", done)
+	}
+}
+
 func TestAPIHideWarning(t *testing.T) {
 	s, h := setup(t)
 	if w := postJSON(t, s, h, "/api/warnings", map[string]any{"id": "cgt.4week-crypto.a", "hidden": true}); w.Code != http.StatusOK {

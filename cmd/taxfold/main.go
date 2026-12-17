@@ -77,8 +77,8 @@ Commands:
                         or a CSV from the ECB Data Portal (data.ecb.europa.eu)
   prices [on|off|update]  current crypto prices for the Plan, from Kraken. Off by
                         default; "update" is the only one that goes online
-  warnings [hide|show ID]  list, hide or show again warnings on the Checklist
-                        (display only: reports keep every warning)
+  warnings [hide|show|done|undo ID]  hide a warning on the Checklist, or check it
+                        off as fine (display only: reports keep every warning)
   trade edit ID [--side buy|sell|reward|action|exclude] [--qty N] [--total EUR]
                         [--class share|fund|crypto] [--note N]
                         correct an imported trade; undo with "value remove"
@@ -695,12 +695,25 @@ func cmdPrices(out io.Writer, a *app.App, c common, pos []string) error {
 func cmdWarnings(out io.Writer, a *app.App, c common, pos []string) error {
 	switch {
 	case len(pos) == 0:
+	case len(pos) == 2 && (pos[0] == "done" || pos[0] == "undo"):
+		if err := a.SetWarningDone(c.year, pos[1], pos[0] == "done"); err != nil {
+			return err
+		}
+		done, err := a.DoneWarnings(c.year)
+		if err != nil {
+			return err
+		}
+		if c.json {
+			return writeJSON(out, done)
+		}
+		fmt.Fprintf(out, "%d warning(s) checked off for %d.\n", len(done), c.year)
+		return nil
 	case len(pos) == 2 && (pos[0] == "hide" || pos[0] == "show"):
 		if err := a.SetWarningHidden(pos[1], pos[0] == "hide"); err != nil {
 			return err
 		}
 	default:
-		return errors.New("usage: taxfold warnings [hide ID | show ID]")
+		return errors.New("usage: taxfold warnings [hide ID | show ID | done ID | undo ID]")
 	}
 	hidden := a.HiddenWarnings()
 	if c.json {

@@ -50,6 +50,23 @@
   getHidden<string[]>("/api/warnings")
     .then((h) => (hidden = h))
     .catch((e: Error) => (hideError = e.message));
+  // Checked-off warnings: looked at and fine. They come back if their text changes.
+  let done = $state<string[]>([]);
+  let showDone = $state(false);
+  $effect(() => {
+    if (!year) return;
+    getHidden<string[]>(`/api/warnings/done?year=${year}`)
+      .then((d) => (done = d))
+      .catch((e: Error) => (hideError = e.message));
+  });
+  async function setDone(id: string, on: boolean) {
+    hideError = "";
+    try {
+      done = await postHidden<string[]>("/api/warnings/done", { year, id, done: on });
+    } catch (e) {
+      hideError = (e as Error).message;
+    }
+  }
   const kindOf = (id: string) => (id.startsWith("cgt.4week-crypto.") ? "cgt.4week-crypto.*" : "");
   const isHidden = (id: string) => hidden.includes(id) || (!!kindOf(id) && hidden.includes(kindOf(id)));
   async function setHidden(ids: string[], on: boolean) {
@@ -81,24 +98,29 @@
       </section>
 
       {#if report.flags.length}
-        {@const open = report.flags.filter((f) => !isHidden(f.id))}
-        {@const folded = report.flags.filter((f) => isHidden(f.id))}
+        {@const open = report.flags.filter((f) => !done.includes(f.id) && !isHidden(f.id))}
+        {@const ticked = report.flags.filter((f) => done.includes(f.id))}
+        {@const folded = report.flags.filter((f) => !done.includes(f.id) && isHidden(f.id))}
         <section>
           <h2>Needs your decision <Chip tone="warning" size="sm">{open.length}</Chip></h2>
           {#if hideError}<Notice tone="error" variant="inline" message={hideError} />{/if}
           <div class="flags">
-            {#each showHidden ? [...open, ...folded] : open as f (f.id)}
+            {#each [...open, ...(showDone ? ticked : []), ...(showHidden ? folded : [])] as f (f.id)}
               {@const fixes = fixesFor(f, report.year)}
               {@const off = isHidden(f.id)}
-              <Notice tone={off ? "info" : "warning"} variant="inline">
+              {@const ok = done.includes(f.id)}
+              <Notice tone={ok ? "success" : off ? "info" : "warning"} title={ok ? "Done" : undefined} variant="inline">
                 <div><Glossed text={f.message} /></div>
                 <div class="fixes">
                   {#each fixes as fix (fix.href)}<a href={fix.href}>{fix.label} →</a>{/each}
-                  {#if off}
+                  {#if ok}
+                    <button type="button" onclick={() => setDone(f.id, false)}>Not done after all</button>
+                  {:else if off}
                     <button type="button" onclick={() => setHidden([f.id, kindOf(f.id)].filter((id) => hidden.includes(id)), false)}>
                       {hidden.includes(kindOf(f.id)) ? "Show all like this again" : "Show again"}
                     </button>
                   {:else}
+                    <button type="button" onclick={() => setDone(f.id, true)}>✓ Looks right</button>
                     <button type="button" onclick={() => setHidden([f.id], true)}>Hide</button>
                     {#if kindOf(f.id)}<button type="button" onclick={() => setHidden([kindOf(f.id)], true)}>Hide all like this</button>{/if}
                   {/if}
@@ -106,9 +128,14 @@
               </Notice>
             {/each}
           </div>
-          {#if folded.length}
+          {#if ticked.length || folded.length}
             <div class="fixes">
+              {#if ticked.length}
+                <button type="button" onclick={() => (showDone = !showDone)}>{showDone ? "Fold away" : "Show"} {ticked.length} done</button>
+              {/if}
+              {#if folded.length}
               <button type="button" onclick={() => (showHidden = !showHidden)}>{showHidden ? "Fold away" : "Show"} {folded.length} hidden</button>
+              {/if}
             </div>
           {/if}
         </section>
