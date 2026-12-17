@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fixesFor } from "../lib/fixes";
   import Glossed from "../components/Glossed.svelte";
   import { Card, Chip, EmptyState, Notice, Spinner, Table, TableHeaderCell, TableSort } from "@kenn-io/kit-ui";
   import { get, money, qty, ruleValue, type Disposal, type Explanation, type Report } from "../lib/api";
@@ -65,7 +66,15 @@
           <h2>Needs your decision <Chip tone="warning" size="sm">{report.flags.length}</Chip></h2>
           <div class="flags">
             {#each report.flags as f (f.id)}
-              <Notice tone="warning" variant="inline"><div><Glossed text={f.message} /></div></Notice>
+              {@const fixes = fixesFor(f, report.year)}
+              <Notice tone="warning" variant="inline">
+                <div><Glossed text={f.message} /></div>
+                {#if fixes.length}
+                  <div class="fixes">
+                    {#each fixes as fix (fix.href)}<a href={fix.href}>{fix.label} →</a>{/each}
+                  </div>
+                {/if}
+              </Notice>
             {/each}
           </div>
         </section>
@@ -197,6 +206,15 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
     gap: var(--space-4);
+  }
+  .fixes {
+    display: flex;
+    gap: var(--space-6);
+    margin-top: var(--space-2);
+    font-weight: var(--font-weight-semibold);
+  }
+  .fixes a {
+    color: var(--accent-blue);
   }
   .flags {
     display: flex;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { focusable } from "../lib/focus";
   import { Button, Notice, SelectDropdown, SettingsSection, Spinner, TextInput, Toggle } from "@kenn-io/kit-ui";
   import { download, get, post, ruleValue, upload, type FXStatus, type LivePrices, type ModelStatus, type SettingsView } from "../lib/api";
 
@@ -118,13 +119,13 @@
   <SettingsSection title="About you">
     <div class="fields">
       <Toggle bind:checked={paye} label="I'm a PAYE employee or pensioner" />
-      <label>Marginal income tax rate
+      <label {@attach focusable("marginal")}>Marginal income tax rate
         <SelectDropdown title="Marginal rate" options={[{ value: "", label: "Not set" }, { value: "20", label: "20%" }, { value: "40", label: "40%" }]} value={marginal} onchange={(v: string) => (marginal = v)} />
       </label>
-      <label>Gross pay and pensions this year (€) <span class="muted small">before tax; puts USC on dividends in the right band</span>
+      <label {@attach focusable("paye-income")}>Gross pay and pensions this year (€) <span class="muted small">before tax; puts USC on dividends in the right band</span>
         <TextInput bind:value={payeIncome} placeholder="55000" />
       </label>
-      <label>Count crypto staking rewards as income <span class="muted small">Revenue's guidance does not say; at their value when received</span>
+      <label {@attach focusable("rewards")}>Count crypto staking rewards as income <span class="muted small">Revenue's guidance does not say; at their value when received</span>
         <SelectDropdown title="Rewards as income" options={[{ value: "", label: "Not decided" }, { value: "yes", label: "Yes" }, { value: "no", label: "No" }]} value={rewards} onchange={(v: string) => (rewards = v)} />
       </label>
       <label>Exit tax rate override (%) <span class="muted small">empty: the rate in law ({view.law_rates.map((r) => `${ruleValue(r)} ${r.label}`).join(", ")})</span>
@@ -134,7 +135,7 @@
   </SettingsSection>
 
   {#if view.institutions.length}
-    <SettingsSection title="Does each institution deduct DIRT from your interest?" description="Irish banks normally deduct DIRT. If you're not sure, taxfold treats interest as untaxed so the estimate errs on the safe side.">
+    <div {@attach focusable("dirt")}><SettingsSection title="Does each institution deduct DIRT from your interest?" description="Irish banks normally deduct DIRT. If you're not sure, taxfold treats interest as untaxed so the estimate errs on the safe side.">
       <div class="fields">
         {#each view.institutions as inst (inst.name)}
           <label>{inst.name}{#if inst.assume_dirt} <span class="muted small">(Irish bank: assumed deducted if not sure)</span>{/if}
@@ -142,11 +143,11 @@
           </label>
         {/each}
       </div>
-    </SettingsSection>
+    </SettingsSection></div>
   {/if}
 
   {#if view.dividend_insts.length}
-    <SettingsSection title="Foreign dividends: was tax taken abroad?" description="US companies usually withhold 15% when you have given your broker a W-8BEN form. Ireland taxes the full dividend and gives you a credit for that 15%. If you're not sure, taxfold counts the amount received and gives no credit.">
+    <div {@attach focusable("wht")}><SettingsSection title="Foreign dividends: was tax taken abroad?" description="US companies usually withhold 15% when you have given your broker a W-8BEN form. Ireland taxes the full dividend and gives you a credit for that 15%. If you're not sure, taxfold counts the amount received and gives no credit.">
       <div class="fields">
         {#each view.dividend_insts as inst (inst.name)}
           <label>{inst.name}
@@ -159,11 +160,11 @@
           </label>
         {/each}
       </div>
-    </SettingsSection>
+    </SettingsSection></div>
   {/if}
   <div><Button tone="info" surface="solid" label="Save" onclick={save} /></div>
 
-  <SettingsSection title="Exchange rates" description="For trades and payments not in euro: each is converted at the ECB reference rate for its date, or the last day before it with a rate.">
+  <div {@attach focusable("fx")}><SettingsSection title="Exchange rates" description="For trades and payments not in euro: each is converted at the ECB reference rate for its date, or the last day before it with a rate.">
     {#if view.fx.loaded}
       <Notice tone="success" variant="inline" message={`ECB reference rates ${view.fx.first} to ${view.fx.last}, from ${view.fx.source} (${view.fx.fetched}). File SHA-256 ${view.fx.sha256}.`} />
     {:else}
@@ -177,7 +178,7 @@
       <Button tone="info" surface="solid" busy={fxBusy} label={ratesFile?.length ? "Use this file" : view.fx.loaded ? "Update rates from the ECB" : "Fetch rates from the ECB"} onclick={updateRates} />
     </div>
     <p class="small muted">Fetches {view.fx.url}. With a file chosen, that file is used instead and nothing is fetched.</p>
-  </SettingsSection>
+  </SettingsSection></div>
 
   {#if live}
     <SettingsSection title="Live crypto prices" description="Show what your crypto is worth now on the Plan page. Off unless you turn it on.">

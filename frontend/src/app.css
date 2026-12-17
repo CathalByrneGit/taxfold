@@ -37,3 +37,10 @@ a {
 .small {
   font-size: var(--font-size-sm);
 }
+
+/* Where a "fix this" link from a warning lands. */
+.fix-target {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 4px;
+  border-radius: var(--radius-md);
+}

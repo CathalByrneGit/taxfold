@@ -87,6 +87,22 @@
     ...[...new Set((view?.trades ?? []).map((t) => t.side))].filter((s) => s !== "reward" || showRewards).sort().map((s) => ({ value: s, label: s })),
   ]);
 
+  // A warning about one trade links here: show that asset, with the trade marked.
+  const linked = $derived(param("trade"));
+  let shownLink = "";
+  $effect(() => {
+    const t = view?.trades.find((x) => x.id === linked);
+    if (!t || t.id === shownLink) return;
+    shownLink = t.id;
+    tradeQuery = t.asset;
+    assetClass = "";
+    side = "";
+    if (t.side === "reward") showRewards = true;
+  });
+  const reveal = (id: string) => (el: HTMLElement) => {
+    if (id === linked) requestAnimationFrame(() => el.scrollIntoView({ block: "center" }));
+  };
+
   function select(r: TaxRecord) {
     selected = selected?.id === r.id ? null : r;
     newKind = selected ? (view?.queued[selected.id] ?? selected.kind) : "";
@@ -177,7 +193,7 @@
             <TableHeaderCell label="Total" numeric sort={tradeSorter} column="total" />
           {/snippet}
           {#each visibleTrades as t (t.id)}
-            <tr>
+            <tr class:selected={t.id === linked} {@attach reveal(t.id)}>
               <td class="nowrap">{t.date}</td>
               <td>
                 {name(t.asset) + (t.from ? ` (from ${t.from})` : "")}
