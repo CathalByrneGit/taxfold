@@ -1,0 +1,95 @@
+package llm
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/CathalByrneGit/taxfold/internal/model"
+)
+
+// TestMain doubles as a fake llama-server when re-run by the tests below.
+func TestMain(m *testing.M) {
+	switch os.Getenv("TAXFOLD_FAKE_LLAMA") {
+	case "":
+		os.Exit(m.Run())
+	case "crash":
+		os.Exit(3)
+	}
+	port := ""
+	for i, a := range os.Args {
+		if a == "--port" {
+			port = os.Args[i+1]
+		}
+	}
+	http.ListenAndServe(net.JoinHostPort("127.0.0.1", port), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer "+os.Getenv("LLAMA_API_KEY") {
+			http.Error(w, "no key", http.StatusUnauthorized)
+			return
+		}
+		if os.Getenv("TAXFOLD_FAKE_LLAMA") == "gpu-crash" && !strings.Contains(strings.Join(os.Args, " "), "--device none") {
+			os.Exit(4)
+		}
+		w.Write([]byte(`{"choices":[{"message":{"content":"{\"ok\":1}"}}]}`))
+	}))
+}
+
+func TestFindModels(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"org_OCR-GGUF_OCR-Q8.gguf", "org_OCR-GGUF_mmproj-OCR-Q8.gguf", "text-Q4.gguf", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, f), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := findModels(dir, filepath.Join(dir, "missing"))
+	if len(got) != 2 || got[0].Name != "org_OCR-GGUF_OCR-Q8" || got[1].Name != "text-Q4" {
+		t.Fatalf("models = %+v", got)
+	}
+	if filepath.Base(got[0].MMProj) != "org_OCR-GGUF_mmproj-OCR-Q8.gguf" || got[1].MMProj != "" {
+		t.Fatalf("projectors = %+v", got)
+	}
+}
+
+func TestManagedOnlyWhenAsked(t *testing.T) {
+	old := DetectLlama
+	defer func() { DetectLlama = old }()
+	DetectLlama = func() Llama { return Llama{Binary: "x", Models: []LocalModel{{Name: "m"}}} }
+	for _, c := range []struct {
+		name, endpoint, model string
+		want                  bool
+	}{
+		{"on disk, no endpoint", "", "m", true},
+		{"own endpoint wins", "http://127.0.0.1:9999", "m", false},
+		{"not on disk", "", "other", false},
+	} {
+		if _, _, ok := Managed(model.ModelSettings{Provider: "openai", Name: c.model, Endpoint: c.endpoint}); ok != c.want {
+			t.Errorf("%s: managed = %v", c.name, ok)
+		}
+	}
+}
+
+func TestManagedClient(t *testing.T) {
+	c := &managedClient{bin: os.Args[0], m: LocalModel{Name: "m", Path: "m.gguf"}}
+	t.Setenv("TAXFOLD_FAKE_LLAMA", "serve")
+	if got, err := c.Complete(context.Background(), Request{User: "hi"}); err != nil || got != `{"ok":1}` {
+		t.Fatalf("%q, %v", got, err)
+	}
+	if _, err := c.Complete(context.Background(), Request{Images: []Image{{}}}); err == nil || !strings.Contains(err.Error(), "cannot read images") {
+		t.Fatalf("images without a projector: %v", err)
+	}
+	t.Setenv("TAXFOLD_FAKE_LLAMA", "gpu-crash")
+	if got, err := c.Complete(context.Background(), Request{}); err != nil || got != `{"ok":1}` {
+		t.Fatalf("should retry on the CPU after a crash: %q, %v", got, err)
+	}
+	t.Setenv("TAXFOLD_FAKE_LLAMA", "crash")
+	if _, err := c.Complete(context.Background(), Request{}); err == nil || !strings.Contains(err.Error(), "stopped before it was ready") {
+		t.Fatalf("crash: %v", err)
+	}
+}

@@ -342,6 +342,8 @@ export interface ModelStatus {
   cloud_provider?: string;
   key_env?: string;
   resolved_endpoint?: string;
+  llama_found: boolean;
+  llama_models: string[];
   local: boolean;
   blocked?: string;
 }

@@ -69,6 +69,9 @@ func (a *App) destination() Destination {
 	if u, err := url.Parse(ep); err == nil && llm.IsLocal(u) {
 		d.Local, d.Cloud = true, ""
 	}
+	if _, _, ok := llm.Managed(cfg); ok {
+		d.Endpoint = llm.ManagedEndpoint
+	}
 	return d
 }
 
@@ -161,12 +164,21 @@ type ModelStatus struct {
 	ResolvedEndpoint string `json:"resolved_endpoint,omitempty"`
 	Local            bool   `json:"local"`
 	Blocked          string `json:"blocked,omitempty"`
+	// What is on this computer: names only, never paths.
+	LlamaFound  bool     `json:"llama_found"`
+	LlamaModels []string `json:"llama_models"`
 }
 
 // ModelStatus reports the model settings and whether they allow a call.
 func (a *App) ModelStatus() ModelStatus {
 	cfg := a.S.Settings().Model
-	st := ModelStatus{ModelSettings: cfg}
+	st := ModelStatus{ModelSettings: cfg, LlamaModels: []string{}}
+	found := llm.DetectLlama()
+	if st.LlamaFound = found.Binary != ""; st.LlamaFound {
+		for _, m := range found.Models {
+			st.LlamaModels = append(st.LlamaModels, m.Name)
+		}
+	}
 	ep, err := llm.Resolve(cfg)
 	if err != nil {
 		st.Blocked = err.Error()
@@ -175,6 +187,9 @@ func (a *App) ModelStatus() ModelStatus {
 	st.ResolvedEndpoint = ep
 	if u, err := url.Parse(ep); err == nil {
 		st.Local = llm.IsLocal(u)
+	}
+	if _, _, ok := llm.Managed(cfg); ok {
+		st.ResolvedEndpoint = llm.ManagedEndpoint
 	}
 	return st
 }

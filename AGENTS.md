@@ -185,7 +185,10 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
      (scanned pages) cannot be redacted, so they are only ever sent to a model
      on this computer, even with a cloud opt-in. Tests use a fake model and
      make no network calls. Providers use `net/http` from the
-     standard library; an SDK module still needs approval.
+     standard library; an SDK module still needs approval. If no endpoint is
+     set and the model name is a GGUF already on this computer, taxfold starts
+     the installed `llama-server` for that one call and stops it after. It
+     never downloads a model or a binary.
 9. **Agent-native.** Every CLI command supports `--json` with a stable schema.
    Agents and humans use the same commands. Lists are `[]`, never `null`.
 10. **The web app is local-only.** It binds to 127.0.0.1, requires the random

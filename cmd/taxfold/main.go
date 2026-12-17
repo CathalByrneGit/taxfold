@@ -1750,6 +1750,12 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, band string,
 	default:
 		fmt.Fprintf(out, "Model suggestions: on, %s at %s (%s, not this computer)\n", st.Name, st.ResolvedEndpoint, st.CloudProvider)
 	}
+	if st.LlamaFound && len(st.LlamaModels) > 0 {
+		fmt.Fprintln(out, "llama.cpp found. Use one of these as --model-name and taxfold starts it for you:")
+		for _, name := range st.LlamaModels {
+			fmt.Fprintf(out, "  %s\n", name)
+		}
+	}
 	if insts := a.DividendInstitutions(); len(insts) > 0 {
 		fmt.Fprintln(out, "Tax withheld abroad on foreign dividends:")
 		for _, inst := range insts {

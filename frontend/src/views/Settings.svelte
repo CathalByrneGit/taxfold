@@ -256,6 +256,11 @@
     {/if}
     <div class="fields">
       <Toggle bind:checked={model.enabled} label="Allow model suggestions" />
+      {#if view.model.llama_models.length > 0}
+        <label>Models on this computer <span class="muted small">taxfold starts llama.cpp when you ask for a suggestion, and stops it after</span>
+          <SelectDropdown title="Models on this computer" options={[{ value: "", label: "Choose a model" }, ...view.model.llama_models.map((n) => ({ value: n, label: n }))]} value={view.model.llama_models.includes(model.name) ? model.name : ""} onchange={(v: string) => { if (v) { model.name = v; model.endpoint = ""; model.cloud_provider = ""; model.key_env = ""; } }} />
+        </label>
+      {/if}
       <label>Endpoint <span class="muted small">empty: llama.cpp on this computer. Any OpenAI-compatible server works</span><TextInput bind:value={model.endpoint} placeholder="http://127.0.0.1:8080" /></label>
       <label>Model name<TextInput bind:value={model.name} placeholder="qwen3-4b" /></label>
       <label>Cloud provider <span class="muted small">only to allow a model not on this computer; names where your data goes</span><TextInput bind:value={model.cloud_provider} /></label>

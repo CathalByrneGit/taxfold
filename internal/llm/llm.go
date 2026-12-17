@@ -106,6 +106,9 @@ func New(cfg model.ModelSettings, getenv func(string) string, hc *http.Client) (
 	if err != nil {
 		return nil, err
 	}
+	if bin, m, ok := Managed(cfg); ok {
+		return &managedClient{bin: bin, m: m}, nil
+	}
 	key := ""
 	if cfg.KeyEnv != "" {
 		if key = getenv(cfg.KeyEnv); key == "" {
