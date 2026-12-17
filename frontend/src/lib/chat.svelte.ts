@@ -87,7 +87,7 @@ export function stop(): void {
 
 /** What a later question is told about an earlier turn. */
 function summary(r: Result): string {
-  if (r.card) return `(Showed "${r.card.title}" as ${r.card.chart} using: ${r.card.sql})`;
+  if (r.card) return [`(Showed "${r.card.title}" as ${r.card.chart} using: ${r.card.sql})`, r.answer].filter(Boolean).join(" ");
   if (r.whatif) return `(Showed the tax on selling some ${r.whatif.asset}.)`;
   if (r.whatif_many) return `(Showed the tax on selling ${r.whatif_many.sales.map((s) => s.asset).join(" and ")} together.)`;
   return r.answer ?? "";

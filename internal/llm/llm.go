@@ -69,6 +69,9 @@ type Request struct {
 type Step struct {
 	Calls   []ToolCall
 	Results []string
+	// Say and Nudge are a step with no tool call: something the model wrote
+	// instead of calling a tool, and what it was told in reply.
+	Say, Nudge string
 }
 
 // Image is one picture sent with a prompt.
@@ -179,6 +182,10 @@ func (c *client) Complete(ctx context.Context, r Request) (string, error) {
 	}
 	msgs := []map[string]any{{"role": "system", "content": r.System}, {"role": "user", "content": content}}
 	for n, st := range r.Steps {
+		if len(st.Calls) == 0 {
+			msgs = append(msgs, map[string]any{"role": "assistant", "content": st.Say}, map[string]any{"role": "user", "content": st.Nudge})
+			continue
+		}
 		calls := make([]map[string]any, len(st.Calls))
 		for i, c := range st.Calls {
 			calls[i] = map[string]any{"id": fmt.Sprintf("call_%d_%d", n, i), "type": "function",

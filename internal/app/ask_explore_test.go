@@ -214,3 +214,30 @@ func TestFallbackChart(t *testing.T) {
 		t.Error("wantsChart misreads the question")
 	}
 }
+
+func TestAskNudgesAfterAFailedQueryAndATextReply(t *testing.T) {
+	show := func(sql string) string {
+		args, _ := json.Marshal(map[string]string{"title": "T", "sql": sql, "display": "user"})
+		b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]any{
+			"tool_calls": []any{map[string]any{"function": map[string]any{"name": "show", "arguments": string(args)}}}}}}})
+		return string(b)
+	}
+	talk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": "I will try again with the trades table."}}}})
+	script := []string{show("SELECT nope FROM trades"), string(talk), show("SELECT count(*) AS n FROM trades")}
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var raw json.RawMessage
+		json.NewDecoder(r.Body).Decode(&raw)
+		bodies = append(bodies, string(raw))
+		w.Write([]byte(script[min(len(bodies), len(script))-1]))
+	}))
+	defer srv.Close()
+	a := suggestApp(t, srv.URL, true)
+	res, err := a.Ask(context.Background(), AskInput{Year: 2026, Question: "how many trades?"})
+	if err != nil || res.Card == nil || len(bodies) != 3 {
+		t.Fatalf("card = %+v, calls = %d, err = %v", res.Card, len(bodies), err)
+	}
+	if !strings.Contains(bodies[2], "Call show now with a corrected query") {
+		t.Fatalf("the nudge was not sent: %s", bodies[2])
+	}
+}

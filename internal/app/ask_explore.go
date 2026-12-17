@@ -195,6 +195,7 @@ func (a *App) answer(ctx context.Context, p *assist.Prompt, tools []llm.Tool, lo
 	var steps []llm.Step
 	var seen []string
 	failed := 0
+	nudged := false
 	var shown *AskCard // a result the person can see and the model has read
 	readRows := false
 	emit(AskEvent{Type: "prompt", Prompt: p})
@@ -205,6 +206,13 @@ func (a *App) answer(ctx context.Context, p *assist.Prompt, tools []llm.Tool, lo
 		}
 		calls, ok := llm.ParseToolCalls(reply)
 		if !ok {
+			// A model that answers a failed query by saying what it will do,
+			// instead of doing it, is asked once to call show again.
+			if failed > 0 && shown == nil && !nudged && round < maxAskSteps-1 && len(tools) > 0 {
+				nudged = true
+				steps = append(steps, llm.Step{Say: strings.TrimSpace(reply), Nudge: "Do not describe what you will do. Call show now with a corrected query, using only the columns describe_table lists."})
+				continue
+			}
 			return outcome{Answer: strings.TrimSpace(reply), Card: shown, Seen: seen}, nil
 		}
 		readRows = false
