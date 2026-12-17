@@ -182,7 +182,12 @@ func (a *App) Years() []int {
 		}
 	}
 	if len(out) == 0 {
-		out = append(out, ys[0])
+		// Nothing imported: the current tax year, or the newest with rules.
+		y := a.now().Year()
+		if _, err := ie.For(y); err != nil {
+			y = ys[len(ys)-1]
+		}
+		out = append(out, y)
 	}
 	return out
 }

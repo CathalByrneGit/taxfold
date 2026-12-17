@@ -25,6 +25,7 @@ export function fixesFor(flag: { id: string; refs?: string[] }, year: number): F
   if (is("records.unknown-income")) return [to("Classify them", "/review")];
   if (is("crypto.rewards")) return [value("Add a coin price", "price"), settings("Decide if they're income", "rewards")];
   if (is("usc-prsi.no-rates")) return [value("Add the year's rates", "rates")];
+  if (is("usc-prsi.no-prsi")) return [value("Add the year's rates", "rates")];
   if (is("savings.estimated")) return [value("See savings accounts", "savings")];
   if (is("cgt.reorg")) return [value("Enter the values", "reorg")];
   if (is("cgt.unmatched", "fund.unmatched")) return [trade("See the sale"), to("Import the missing purchase", "/import")];

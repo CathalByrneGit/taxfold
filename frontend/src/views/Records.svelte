@@ -173,6 +173,16 @@
       .catch((e: Error) => (error = e.message));
   }
 
+  // A finding about one payment links here: open that payment.
+  let shownRecord = "";
+  $effect(() => {
+    const r = view?.records.find((x) => x.id === param("record"));
+    if (!r || r.id === shownRecord) return;
+    shownRecord = r.id;
+    selected = r;
+    newKind = view?.queued[r.id] ?? r.kind;
+  });
+
   function select(r: TaxRecord) {
     selected = selected?.id === r.id ? null : r;
     newKind = selected ? (view?.queued[selected.id] ?? selected.kind) : "";

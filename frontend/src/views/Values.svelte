@@ -1,6 +1,7 @@
 <script lang="ts">
   import { focusable } from "../lib/focus";
-  import { Button, Chip, EmptyState, Notice, SelectDropdown, SettingsSection, Spinner, Table, TableHeaderCell, TextInput } from "@kenn-io/kit-ui";
+  import { param } from "../lib/router.svelte";
+  import { Button, Chip, Disclosure, EmptyState, Notice, SelectDropdown, SettingsSection, Spinner, Table, TableHeaderCell, TextInput } from "@kenn-io/kit-ui";
   import { get, post, type Value } from "../lib/api";
 
   let values = $state<Value[] | null>(null);
@@ -76,7 +77,8 @@
     {/if}
   </section>
 
-  <div {@attach focusable("price")}><SettingsSection title="Add a coin price" description="Values rewards on those dates that came with no value. Ranges for one coin may not overlap.">
+  <div {@attach focusable("price")}><Disclosure title="Add a price for an old crypto reward" open={param("focus") === "price"}>
+    <p class="muted small">Only needed if a reward came with no value. Today's prices come from live prices in Settings. Ranges for one coin may not overlap.</p>
     <div class="grid">
       <label>Coin<TextInput bind:value={price.asset} placeholder="DOT" /></label>
       <label>Price in euro, per coin<TextInput bind:value={price.eur} placeholder="5.53" /></label>
@@ -85,7 +87,7 @@
       <label class="wide">Where the price came from<TextInput bind:value={price.note} placeholder="Revolut app, monthly average" /></label>
     </div>
     <Button tone="info" surface="solid" label="Add price" onclick={() => add("/api/values/price", price, () => (price = { asset: "", eur: "", from: "", to: "", note: "" }))} />
-  </SettingsSection></div>
+  </Disclosure></div>
 
   <div {@attach focusable("savings")}><SettingsSection
     title="Add a savings account"

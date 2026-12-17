@@ -119,6 +119,14 @@ func TestAPIWhatIfMany(t *testing.T) {
 	}
 }
 
+func TestAPIFindingDoneUnknown(t *testing.T) {
+	s, h := setup(t)
+	body := map[string]any{"year": 2026, "ids": []string{"no.such"}, "done": true}
+	if w := postJSON(t, s, h, "/api/checks/done", body); w.Code == http.StatusOK {
+		t.Fatalf("marked a finding that does not exist: %s", w.Body.String())
+	}
+}
+
 func TestAPIWarningDone(t *testing.T) {
 	s, h := setup(t)
 	if _, err := s.a.Import("aib.csv", mustRead(t, "aib_2026.csv"), ""); err != nil {

@@ -88,6 +88,8 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/evidence.zip", s.evidenceZip)
 	mux.HandleFunc("POST /api/backup", s.apiBackup)
 	mux.HandleFunc("GET /api/checks", s.apiChecks)
+	mux.HandleFunc("GET /api/checks/done", s.apiChecksDone)
+	mux.HandleFunc("POST /api/checks/done", s.apiChecksDoneSet)
 	mux.HandleFunc("GET /api/documents", s.apiDocuments)
 	mux.HandleFunc("GET /api/sheet", s.apiSheet)
 	mux.HandleFunc("POST /api/whatif", s.apiWhatIf)
@@ -369,6 +371,29 @@ func (s *Server) apiReliefsAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := s.a.AddRelief(f, receipts)
 	writeAPI(w, v, err)
+}
+
+func (s *Server) apiChecksDone(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, s.a.DoneFindings(s.year(r)), nil)
+}
+
+func (s *Server) apiChecksDoneSet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Year int      `json:"year"`
+		IDs  []string `json:"ids"`
+		Done bool     `json:"done"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	for _, id := range in.IDs {
+		if err := s.a.SetFindingDone(in.Year, id, in.Done); err != nil {
+			writeAPI(w, nil, err)
+			return
+		}
+	}
+	writeAPI(w, s.a.DoneFindings(in.Year), nil)
 }
 
 func (s *Server) apiChecks(w http.ResponseWriter, r *http.Request) {

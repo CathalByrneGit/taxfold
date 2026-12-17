@@ -355,6 +355,7 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 				at = fmt.Sprintf("at 20%% on %s and 40%% on %s", eur(lo), eur(hi))
 			}
 			ruleIDs = []string{cutoff.ID, rules.Bands.Standard.ID, rules.Bands.Higher.ID}
+			res.Rules = append(res.Rules, cutoff, rules.Bands.Standard, rules.Bands.Higher)
 			note = "Worked out from your gross pay, with dividends counted on top. It does not allow for pension contributions, or for tax credits you have left unused. The credit limit for foreign tax is their share of this tax."
 		case set.MarginalRateBps == 0:
 			flag("Set your income tax rate, or have taxfold work it out from your pay, to estimate tax on dividends.")
@@ -386,7 +387,7 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 	srcInv := concat(srcDivIE, srcDivForeign, srcRewards)
 	if prsiBase > 0 {
 		switch {
-		case len(rules.USCBands) == 0 || rules.PRSIUnearned.ID == "":
+		case len(rules.USCBands) == 0:
 			res.Flags = append(res.Flags, Flag{ID: "usc-prsi.no-rates",
 				Message: fmt.Sprintf("taxfold does not have the %d USC and PRSI rates yet, so they are not estimated. Once Revenue publishes them, enter them on the Values page (`taxfold value rates`) with the page they came from.", year)})
 		default:
@@ -406,7 +407,10 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 					Form: "Form 12", Amount: eur(usc), Sources: srcInv, Rules: ids,
 					Note: "USC does not apply to deposit interest. Source: " + srcUSCDeposit})
 			}
-			if set.PAYE {
+			if set.PAYE && rules.PRSIUnearned.ID == "" {
+				res.Flags = append(res.Flags, Flag{ID: "usc-prsi.no-prsi",
+					Message: fmt.Sprintf("taxfold has no sourced PRSI rate for %d, so PRSI on dividends and deposit interest is not estimated.", year)})
+			} else if set.PAYE {
 				add(Figure{ID: "prsi.investment", Label: "Estimated PRSI on dividends and deposit interest (none if you are 66 or over)",
 					Form: "Form 12", Amount: eur(prsiBase).MulPPM(rules.PRSIUnearned.Value), Sources: concat(srcInv, srcDirtPaid, srcUntaxed),
 					Rules: []string{rules.PRSIUnearned.ID, rules.DIRTRate.ID},

@@ -439,7 +439,7 @@ func run(args []string, out io.Writer) error {
 	case "deadlines":
 		return cmdDeadlines(out, a, c, ics)
 	case "check":
-		return cmdCheck(out, a, c)
+		return cmdCheck(out, a, c, pos)
 	case "serve":
 		return web.Serve(a, addr, out)
 	case "evidence":
@@ -1710,7 +1710,14 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, band string,
 	return nil
 }
 
-func cmdCheck(out io.Writer, a *app.App, c common) error {
+func cmdCheck(out io.Writer, a *app.App, c common, pos []string) error {
+	if len(pos) == 2 && (pos[0] == "done" || pos[0] == "undo") {
+		if err := a.SetFindingDone(c.year, pos[1], pos[0] == "done"); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%d finding(s) checked off for %d.\n", len(a.DoneFindings(c.year)), c.year)
+		return nil
+	}
 	res := a.Checks(c.year)
 	if c.json {
 		return writeJSON(out, res)
