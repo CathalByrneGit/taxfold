@@ -136,7 +136,7 @@
         {/if}
         <span class="muted small">
           {#if live.enabled}Crypto: {live.fetched ? `Kraken, ${new Date(live.fetched).toLocaleString("en-IE")}` : "not fetched yet"}.{:else}Crypto prices are off.{/if}
-          {#if shares.enabled}Shares: {shares.fetched ? `Yahoo Finance, ${new Date(shares.fetched).toLocaleString("en-IE")}` : "not fetched yet"}.{:else}Share prices are off.{/if}
+          {#if shares.enabled}Shares and metals: {shares.fetched ? `Yahoo Finance, ${new Date(shares.fetched).toLocaleString("en-IE")}` : "not fetched yet"}.{:else}Share and metal prices are off.{/if}
           {#if !live.enabled || !shares.enabled}<a href="/settings">Turn on in Settings</a>, or type a price in yourself below.{:else}You can type a price in yourself below.{/if}
           Prices change no tax figures.
         </span>
@@ -168,6 +168,7 @@
               {h.name ?? h.asset}
               {#if h.name}<div class="muted small">{h.asset}</div>{/if}
               {#if h.class === "crypto"}<Chip size="sm" tone="muted">crypto</Chip>{/if}
+              {#if h.class === "commodity"}<Chip size="sm" tone="muted">metal</Chip>{/if}
               {#if h.recent.length}<Chip size="sm" tone="warning">bought in last 4 weeks</Chip>{/if}
             </td>
             <td class="num">{qty(h.qty)}</td>
