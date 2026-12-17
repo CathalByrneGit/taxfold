@@ -110,6 +110,8 @@ type HoldingLot struct {
 	Date    string       `json:"date"`
 	Qty     int64        `json:"qty"`
 	Cost    money.Amount `json:"cost"`
+	// Reward marks coins received (staking), which were not bought.
+	Reward bool `json:"reward,omitempty"`
 }
 
 // Figure finds a figure by ID.
@@ -158,6 +160,7 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 			in.Rates = i.Rates
 		}
 	}
+	set = set.ForYear(year)
 	rules, err := For(year)
 	if err != nil {
 		return nil, err
@@ -186,6 +189,7 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 	// institutions whose withholding is unknown or has no treaty rate here.
 	var divForeignWHT, divForeignExcess int64
 	whtUnknown, whtNoRate := map[string]bool{}, map[string]string{}
+	whtUncredited := map[string]int64{} // tax a statement shows withheld, by institution, with no treaty rate to credit it at
 	treatyUsed := map[string]bool{}
 
 	for _, r := range recs {
@@ -227,7 +231,7 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 			divIEDWT += gross - r.Amount.Minor
 			srcDivIE = append(srcDivIE, r.ID)
 		case model.KindDividendForeign:
-			gross, wht, excess := foreignDividend(r, set, rules, treatyUsed, whtUnknown, whtNoRate)
+			gross, wht, excess := foreignDividend(r, set, rules, treatyUsed, whtUnknown, whtNoRate, whtUncredited)
 			divForeign += gross
 			divForeignWHT += wht
 			divForeignExcess += excess
@@ -282,6 +286,15 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 				Message: fmt.Sprintf("%s of foreign tax was withheld above the treaty rate. Ireland gives no credit for it: reclaim it from the foreign tax authority. Source: %s", eur(divForeignExcess), srcForeignTax),
 				Refs:    srcDivForeign})
 		}
+		insts := make([]string, 0, len(whtUncredited))
+		for inst := range whtUncredited {
+			insts = append(insts, inst)
+		}
+		sort.Strings(insts)
+		for _, inst := range insts {
+			res.Flags = append(res.Flags, Flag{ID: "dividends.wht-uncredited." + slug(inst),
+				Message: fmt.Sprintf("%s's statement shows %s of foreign tax taken from your dividends, but taxfold does not know which country took it, so it has given no credit. Choose the country in settings (for example US) and the credit is counted up to the treaty rate.", inst, eur(whtUncredited[inst]))})
+		}
 		for _, inst := range sortedKeys(whtUnknown) {
 			res.Flags = append(res.Flags, Flag{ID: "dividends.wht-unknown." + slug(inst),
 				Message: fmt.Sprintf("Were %s's foreign dividends paid after foreign tax (for example 15%% US tax)? taxfold has counted the amount received. "+
@@ -297,28 +310,6 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 	if len(srcOther) > 0 {
 		add(Figure{ID: "income.other", Label: "Other non-PAYE income (needs a decision)", Form: "Form 12", Amount: eur(otherIncome), Sources: srcOther})
 		res.Flags = append(res.Flags, Flag{ID: "income.other", Message: "Other income needs a human decision on how it is taxed.", Refs: srcOther})
-	}
-
-	// Income tax on dividends at the person's marginal rate, less DWT and the
-	// foreign tax credit (capped at the Irish tax on foreign dividends). USC and
-	// PRSI are not estimated.
-	divTotal := divIEGross + divForeign
-	if divTotal > 0 {
-		if set.MarginalRateBps == 0 {
-			res.Flags = append(res.Flags, Flag{ID: "settings.marginal-rate",
-				Message: "Set your marginal income tax rate (20% or 40%) to estimate tax on dividends."})
-		} else {
-			credit := min(divForeignWHT, eur(divForeign).MulRate(set.MarginalRateBps).Minor)
-			tax := eur(divTotal).MulRate(set.MarginalRateBps).Minor - divIEDWT - credit
-			label := fmt.Sprintf("Estimated income tax on dividends at %d%% less DWT credit (USC and PRSI not included)", set.MarginalRateBps/100)
-			ruleIDs := []string{rules.DWTRate.ID}
-			if credit > 0 {
-				label = fmt.Sprintf("Estimated income tax on dividends at %d%% less DWT and foreign tax credits (USC and PRSI not included)", set.MarginalRateBps/100)
-				ruleIDs = append(ruleIDs, treatyIDs...)
-			}
-			add(Figure{ID: "dividends.tax", Label: label,
-				Form: "Form 12", Amount: eur(tax), Sources: append(append([]string{}, srcDivIE...), srcDivForeign...), Rules: ruleIDs})
-		}
 	}
 
 	if len(unknownIn) > 0 {
@@ -343,6 +334,63 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 		}
 	}
 
+	// Income tax on dividends, less DWT and the foreign tax credit (capped at
+	// the Irish tax on the foreign dividends). Either at the one rate the person
+	// chose, or split at the year's cut-off with the dividends on top of pay and
+	// any rewards counted as income. USC and PRSI are separate.
+	divTotal := divIEGross + divForeign
+	if divTotal > 0 {
+		cutoff := rules.Bands.Cutoff[set.RateBand]
+		flag := func(msg string) {
+			res.Flags = append(res.Flags, Flag{ID: "settings.marginal-rate", Message: msg})
+		}
+		var irish int64
+		var at, note string
+		var ruleIDs []string
+		ok := false
+		switch {
+		case set.RateBand != "" && cutoff.ID == "":
+			flag(fmt.Sprintf("taxfold does not have the %d income tax bands yet, so it cannot work out your rate for that year. Choose 20%% or 40%% to estimate tax on dividends.", year))
+		case set.RateBand != "" && set.PAYEIncomeCents == 0:
+			flag("Enter your gross pay and pensions for the year, so taxfold can work out your tax rate and estimate tax on dividends.")
+		case set.RateBand != "":
+			below := set.PAYEIncomeCents + rewardIncome
+			irish, ok = rules.Bands.incomeTaxOn(below, divTotal, set.RateBand), true
+			lo, hi := splitAt(below, divTotal, cutoff.Value)
+			switch {
+			case hi == 0:
+				at = "at 20%"
+			case lo == 0:
+				at = "at 40%"
+			default:
+				at = fmt.Sprintf("at 20%% on %s and 40%% on %s", eur(lo), eur(hi))
+			}
+			ruleIDs = []string{cutoff.ID, rules.Bands.Standard.ID, rules.Bands.Higher.ID}
+			res.Rules = append(res.Rules, cutoff, rules.Bands.Standard, rules.Bands.Higher)
+			note = "Worked out from your gross pay, with dividends counted on top. It does not allow for pension contributions, or for tax credits you have left unused. The credit limit for foreign tax is their share of this tax."
+		case set.MarginalRateBps == 0:
+			flag("Set your income tax rate, or have taxfold work it out from your pay, to estimate tax on dividends.")
+		default:
+			irish, ok = eur(divTotal).MulRate(set.MarginalRateBps).Minor, true
+			at = fmt.Sprintf("at %d%%", set.MarginalRateBps/100)
+		}
+		if ok {
+			limit := eur(divForeign).MulRate(set.MarginalRateBps).Minor
+			if set.RateBand != "" {
+				limit = irish * divForeign / divTotal
+			}
+			credit := min(divForeignWHT, limit)
+			less := "DWT credit"
+			ruleIDs = append([]string{rules.DWTRate.ID}, ruleIDs...)
+			if credit > 0 {
+				less = "DWT and foreign tax credits"
+				ruleIDs = append(ruleIDs, treatyIDs...)
+			}
+			add(Figure{ID: "dividends.tax", Label: fmt.Sprintf("Estimated income tax on dividends %s less %s (USC and PRSI not included)", at, less),
+				Form: "Form 12", Amount: eur(irish - divIEDWT - credit), Sources: append(append([]string{}, srcDivIE...), srcDivForeign...), Rules: ruleIDs, Note: note})
+		}
+	}
+
 	// USC and PRSI on investment income, as estimates. USC does not apply to
 	// deposit interest; PRSI can apply to dividends and interest alike.
 	uscBase := divIEGross + divForeign + rewardIncome
@@ -350,7 +398,7 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 	srcInv := concat(srcDivIE, srcDivForeign, srcRewards)
 	if prsiBase > 0 {
 		switch {
-		case len(rules.USCBands) == 0 || rules.PRSIUnearned.ID == "":
+		case len(rules.USCBands) == 0:
 			res.Flags = append(res.Flags, Flag{ID: "usc-prsi.no-rates",
 				Message: fmt.Sprintf("taxfold does not have the %d USC and PRSI rates yet, so they are not estimated. Once Revenue publishes them, enter them on the Values page (`taxfold value rates`) with the page they came from.", year)})
 		default:
@@ -370,7 +418,10 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 					Form: "Form 12", Amount: eur(usc), Sources: srcInv, Rules: ids,
 					Note: "USC does not apply to deposit interest. Source: " + srcUSCDeposit})
 			}
-			if set.PAYE {
+			if set.PAYE && rules.PRSIUnearned.ID == "" {
+				res.Flags = append(res.Flags, Flag{ID: "usc-prsi.no-prsi",
+					Message: fmt.Sprintf("taxfold has no sourced PRSI rate for %d, so PRSI on dividends and deposit interest is not estimated.", year)})
+			} else if set.PAYE {
 				add(Figure{ID: "prsi.investment", Label: "Estimated PRSI on dividends and deposit interest (none if you are 66 or over)",
 					Form: "Form 12", Amount: eur(prsiBase).MulPPM(rules.PRSIUnearned.Value), Sources: concat(srcInv, srcDirtPaid, srcUntaxed),
 					Rules: []string{rules.PRSIUnearned.ID, rules.DIRTRate.ID},
@@ -435,16 +486,21 @@ func findFigure(r *Result, id string) *Figure {
 // tax withheld that is creditable (up to the treaty rate) and any excess.
 // The record's own Withheld amount wins; otherwise the person's setting for
 // the institution decides. Unknown means the amount received is used.
-func foreignDividend(r model.Record, set model.Settings, rules Rules, used, unknown map[string]bool, noRate map[string]string) (gross, creditable, excess int64) {
-	country := set.DividendWithholding[r.Institution]
+func foreignDividend(r model.Record, set model.Settings, rules Rules, used, unknown map[string]bool, noRate map[string]string, uncredited map[string]int64) (gross, creditable, excess int64) {
+	country := set.WithholdingFor(r.Institution, r.Year())
 	treaty, hasTreaty := rules.DividendTreatyRate[country]
 	if r.Withheld.Minor > 0 {
-		gross, creditable = r.Amount.Minor+r.Withheld.Minor, r.Withheld.Minor
-		if hasTreaty {
-			used[country] = true
-			if max := eur(gross).MulRate(treaty.Value).Minor; creditable > max {
-				creditable, excess = max, creditable-max
-			}
+		gross = r.Amount.Minor + r.Withheld.Minor
+		if !hasTreaty {
+			// The credit is limited to the treaty rate, so without knowing
+			// whose tax this is there is no credit to give.
+			uncredited[r.Institution] += r.Withheld.Minor
+			return gross, 0, 0
+		}
+		used[country] = true
+		creditable = r.Withheld.Minor
+		if max := eur(gross).MulRate(treaty.Value).Minor; creditable > max {
+			creditable, excess = max, creditable-max
 		}
 		return gross, creditable, excess
 	}
@@ -503,6 +559,8 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		// restricted is a loss restricted by s581(3) that can be set only
 		// against a gain on these shares (they were bought back).
 		restricted int64
+		// reward marks coins received (staking), which were not bought.
+		reward bool
 	}
 	pendingRestricted := map[string]int64{} // by buy trade ID, until the buy is processed
 	yearEnd := fmt.Sprintf("%d-12-31", year)
@@ -530,7 +588,7 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 				}
 				h.Qty += l.qty
 				h.Cost.Minor += l.cost
-				h.Lots = append(h.Lots, HoldingLot{TradeID: l.id, Date: l.date, Qty: l.qty, Cost: eur(l.cost)})
+				h.Lots = append(h.Lots, HoldingLot{TradeID: l.id, Date: l.date, Qty: l.qty, Cost: eur(l.cost), Reward: l.reward})
 			}
 			if h.Qty > 0 {
 				res.Holdings = append(res.Holdings, h)
@@ -551,12 +609,12 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		}
 		switch t.Side {
 		case model.Buy:
-			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Date, t.Qty, t.Total.Minor, pendingRestricted[t.ID]})
+			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Date, t.Qty, t.Total.Minor, pendingRestricted[t.ID], false})
 			continue
 		case model.Reward:
 			// Received, not bought: the cost is the value the export gave, else
 			// zero (which overstates a later gain rather than understating it).
-			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Date, t.Qty, t.Total.Minor, 0})
+			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Date, t.Qty, t.Total.Minor, 0, true})
 			if t.Year() == year {
 				rewards = append(rewards, t)
 			}
@@ -635,7 +693,7 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 				l := &pool[i]
 				cC := l.cost * r.Cash.Minor / total
 				cR := l.cost * r.Retained.Minor / total
-				moved = append(moved, lot{l.id, l.date, l.qty, l.cost - cC - cR, l.restricted})
+				moved = append(moved, lot{l.id, l.date, l.qty, l.cost - cC - cR, l.restricted, l.reward})
 				l.restricted = 0
 				cashCost += cC
 				l.cost = cR
@@ -725,6 +783,9 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		for i := len(pool) - 1; i >= 0 && remaining > 0; i-- {
 			if l := &pool[i]; l.qty > 0 && l.date >= windowStart && l.date <= t.Date {
 				if !share {
+					if l.reward {
+						continue // received, not bought
+					}
 					res.Flags = append(res.Flags, Flag{ID: "cgt.4week-crypto." + t.ID,
 						Message: fmt.Sprintf("%s sold on %s was bought within 4 weeks before. Revenue's 4-week identification rule covers shares and may also cover other assets dealt in without identifying them; taxfold matched first in, first out. Check before filing. Source: %s", t.Asset, t.Date, rules.ShareWindowDays.Source),
 						Refs:    []string{t.ID}})
@@ -845,6 +906,7 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 	res.Disposals = disposals
 
 	var gainsInit, lossesInit, gainsLater, lossesLater, restricted, released int64
+	var earlierInit int64 // gains from before a mid-year rate change; all fall before December
 	var ids, restrictedIDs, releasedIDs []string
 	for _, d := range disposals {
 		ids = append(ids, d.TradeID)
@@ -865,6 +927,9 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		switch {
 		case d.Period == "initial" && g >= 0:
 			gainsInit += g
+			if d.Date < rules.CGTRateFrom {
+				earlierInit += g
+			}
 		case d.Period == "initial":
 			lossesInit -= g
 		case g >= 0:
@@ -874,23 +939,27 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		}
 	}
 	exempt := rules.CGTExemption.Value
-	rate := rules.CGTRate.Value
 
 	// Tax on net gains above the exemption. The initial-period payment uses
 	// gains and losses up to 30 November; the later payment is the balance.
-	taxOn := func(net int64) money.Amount { return eur(max(0, net-exempt)).MulRate(rate) }
-	taxInit := taxOn(gainsInit - lossesInit - carried)
+	taxInit := eur(rules.cgtTax(rules.cgtCharge(gainsInit, earlierInit, lossesInit+carried+exempt)))
 	netYear := gainsInit + gainsLater - lossesInit - lossesLater - carried
-	taxYear := taxOn(netYear)
+	atEarlier, atCurrent := rules.cgtCharge(gainsInit+gainsLater, earlierInit, lossesInit+lossesLater+carried+exempt)
+	taxYear := eur(rules.cgtTax(atEarlier, atCurrent))
 	taxLater := eur(max(0, taxYear.Minor-taxInit.Minor))
 
 	cgtRules := []string{rules.CGTRate.ID, rules.CGTExemption.ID}
+	taxNote := ""
+	if rules.CGTEarlierRate.ID != "" {
+		cgtRules = append(cgtRules, rules.CGTEarlierRate.ID)
+		taxNote = "33% on sales up to 6 October 2026 and 31% from 7 October. Losses and the exemption come off the 33% gains first. Source: " + srcCGTRateOrder
+	}
 	res.Figures = append(res.Figures,
 		Figure{ID: "cgt.gains", Label: "Chargeable gains", Form: "CG1", Amount: eur(gainsInit + gainsLater), Sources: ids, Rules: cgtRules},
 		Figure{ID: "cgt.losses", Label: "Allowable losses this year", Form: "CG1", Amount: eur(lossesInit + lossesLater), Sources: ids, Rules: cgtRules},
 		Figure{ID: "cgt.losses.carried", Label: "Losses carried forward from earlier years", Form: "CG1", Amount: eur(carried), Rules: cgtRules},
 		Figure{ID: "cgt.net", Label: "Net gains after losses", Form: "CG1", Amount: eur(netYear), Sources: ids, Rules: cgtRules},
-		Figure{ID: "cgt.tax", Label: "CGT due for the year", Form: "CG1", Amount: taxYear, Sources: ids, Rules: cgtRules},
+		Figure{ID: "cgt.tax", Label: "CGT due for the year", Form: "CG1", Amount: taxYear, Sources: ids, Rules: cgtRules, Note: taxNote},
 	)
 	// The net gain charged, split by when it arose (CG1 lines 24 and 25):
 	// gains to 30 November first, as the payment rule counts them.
@@ -899,6 +968,9 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		res.Figures = append(res.Figures,
 			Figure{ID: "cgt.charged.initial", Label: "Net gain charged that arose 1 January to 30 November", Form: "CG1", Amount: eur(chargedInit), Sources: ids, Rules: cgtRules},
 			Figure{ID: "cgt.charged.later", Label: "Net gain charged that arose in December", Form: "CG1", Amount: eur(charged - chargedInit), Sources: ids, Rules: cgtRules})
+		if atEarlier > 0 {
+			res.Figures = append(res.Figures, Figure{ID: "cgt.charged.earlier-rate", Label: "Part of the net gain charged at 33% (sales up to 6 October)", Form: "CG1", Amount: eur(atEarlier), Sources: ids, Rules: cgtRules})
+		}
 	}
 	if released > 0 {
 		res.Figures = append(res.Figures, Figure{ID: "cgt.losses.released", Label: "Earlier 4-week-restricted losses set against gains on the shares bought back (included in allowable losses)",

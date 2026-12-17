@@ -75,7 +75,16 @@ Commands:
                         contacts the ECB; kept by SHA-256 as evidence)
   fx import FILE        use a rates file you downloaded: eurofxref-hist.zip (or .csv),
                         or a CSV from the ECB Data Portal (data.ecb.europa.eu)
-  records               list imported records
+  prices [on|off|update]  current crypto prices for the Plan, from Kraken. Off by
+                        default; "update" is the only one that goes online
+  file HASH             what an imported file holds and what was read from it
+  income YEAR PAY [RATE] pay and tax rate for a year that was different (PAY - for usual)
+  warnings [hide|show|done|undo ID]  hide a warning on the Checklist, or check it
+                        off as fine (display only: reports keep every warning)
+  trade edit ID [--side buy|sell|reward|action|exclude] [--qty N] [--total EUR]
+                        [--class share|fund|crypto] [--note N]
+                        correct an imported trade; undo with "value remove"
+  records [--all]       list imported records, for a year or all of them
   set-kind ID KIND      queue a change to a record's classification
   review [apply|discard|drop ID]  show, apply or discard queued changes, or drop one
   review suggest [--send] ask your model to suggest kinds for unclassified records;
@@ -96,6 +105,8 @@ Commands:
                         per institution
   plan                  what you can still do this year: tax-free room for gains,
                         when tax on a sale is due, the 4-week rule, your holdings
+  whatif BTC=0.5@60000 ETH=all@1300
+                        several sales together (ASSET=UNITS@PRICE), sharing one exemption
   whatif ASSET --price P [--qty N] [--date D]
                         the tax on a sale you are considering (price per unit
                         after fees, or --total); nothing is stored
@@ -203,6 +214,7 @@ func run(args []string, out io.Writer) error {
 
 	var profile, addr string
 	var marginal int
+	var rateBand string
 	var exitRate float64
 	var dirt, paye, wht string
 	var ics, send bool
@@ -214,7 +226,17 @@ func run(args []string, out io.Writer) error {
 	var rf app.ReliefForm
 	var receipts multiFlag
 	payeIncome := "unset"
+	var allYears bool
+	var tef app.TradeEditForm
 	switch cmd {
+	case "trade":
+		fs.StringVar(&tef.Side, "side", "", "what it is: buy, sell, reward, action or exclude")
+		fs.StringVar(&tef.Qty, "qty", "", "quantity")
+		fs.StringVar(&tef.Total, "total", "", "total in euro")
+		fs.StringVar(&tef.Class, "class", "", "share, fund or crypto")
+		fs.StringVar(&tef.Note, "note", "", "why you changed it")
+	case "records":
+		fs.BoolVar(&allYears, "all", false, "list records from every year")
 	case "reliefs":
 		fs.StringVar(&rf.Amount, "amount", "", "euro paid in the year (health, rent, tuition, pension) or the flat-rate expense")
 		fs.StringVar(&rf.Description, "description", "", "what it was for, e.g. \"GP visits\" or \"MSc fees 2026/27\"")
@@ -264,12 +286,13 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&addr, "addr", "127.0.0.1:8765", "listen address (loopback only)")
 	case "settings":
 		fs.IntVar(&marginal, "marginal", -1, "marginal income tax rate in percent (20 or 40)")
+		fs.StringVar(&rateBand, "rate-band", "", "work the income tax rate out from --paye-income: single, single_parent or married_one")
 		fs.Float64Var(&exitRate, "exit-rate", -1, "override the exit-tax rate on funds/ETFs in percent (e.g. 35); 0 = use the rate in law")
 		fs.StringVar(&dirt, "dirt", "", "INSTITUTION=yes|no|unknown: does it deduct DIRT from interest?")
 		fs.StringVar(&paye, "paye", "", "true if you are a PAYE employee or pensioner")
 		fs.StringVar(&payeIncome, "paye-income", "unset", "gross pay and pensions for the year in euro, before tax (for USC on investment income); 0 clears")
 		fs.StringVar(&rewards, "rewards-income", "", "yes|no|unknown: count crypto staking rewards as income at their value")
-		fs.StringVar(&wht, "wht", "", "INSTITUTION=US|none|unknown: tax withheld abroad on its foreign dividends (US: 15% under the treaty)")
+		fs.StringVar(&wht, "wht", "", "INSTITUTION=US|none|unknown: tax withheld abroad on its foreign dividends (US: 15% under the treaty); add @YEAR for an answer from that year on, e.g. DEGIRO=US@2025")
 		fs.StringVar(&mf.on, "model", "", "on or off: allow model suggestions (off by default)")
 		fs.StringVar(&mf.provider, "model-provider", "", "ollama or openai (any OpenAI-compatible server)")
 		fs.StringVar(&mf.endpoint, "model-endpoint", "", "base URL; 'default' for the provider's local address")
@@ -321,6 +344,60 @@ func run(args []string, out io.Writer) error {
 		return cmdModelCalls(out, a, c)
 	case "fx":
 		return cmdFX(out, a, c, pos)
+	case "trade":
+		if len(pos) != 2 || pos[0] != "edit" {
+			return errors.New("usage: taxfold trade edit TRADE-ID [--side S] [--qty N] [--total EUR] [--class C] [--note N]")
+		}
+		tef.TradeID = pos[1]
+		v, err := a.EditTrade(tef)
+		if err != nil {
+			return err
+		}
+		if c.json {
+			return writeJSON(out, v)
+		}
+		fmt.Fprintf(out, "%s: %s\nUndo with `taxfold value remove %s`.\n", v.ID, v.Summary, v.ID)
+		return nil
+	case "warnings":
+		return cmdWarnings(out, a, c, pos)
+	case "prices":
+		return cmdPrices(out, a, c, pos)
+	case "file":
+		if len(pos) != 1 {
+			return errors.New("usage: taxfold file HASH (the start of an imported file's SHA-256)")
+		}
+		v, err := a.OpenFile(pos[0])
+		if err != nil {
+			return err
+		}
+		if c.json {
+			return writeJSON(out, v)
+		}
+		fmt.Fprintf(out, "%s (%s): %d row(s); taxfold read %d payment(s) and %d trade(s) from it.\n", v.File.Name, v.File.Profile, v.TotalRows, len(v.Records), len(v.Trades))
+		if v.Note != "" {
+			fmt.Fprintln(out, v.Note)
+		}
+		return nil
+	case "income":
+		if len(pos) < 2 || len(pos) > 3 {
+			return errors.New("usage: taxfold income YEAR PAY [20|40|single|single_parent|married_one], or taxfold income YEAR clear")
+		}
+		y, err := strconv.Atoi(pos[0])
+		if err != nil {
+			return fmt.Errorf("income: year %q: want a year such as 2024", pos[0])
+		}
+		pay, rate := pos[1], ""
+		if len(pos) == 3 {
+			rate = pos[2]
+		}
+		if pay == "clear" || pay == "-" {
+			pay = ""
+		}
+		if err := a.SetYearIncome(y, pay, rate); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Saved income for %d.\n", y)
+		return nil
 	case "value":
 		return cmdValue(out, a, c, pos, vf)
 	case "extract":
@@ -328,6 +405,9 @@ func run(args []string, out io.Writer) error {
 	case "import":
 		return cmdImport(out, a, c, pos, profile)
 	case "records":
+		if allYears {
+			c.year = app.AllYears
+		}
 		return cmdRecords(out, a, c)
 	case "set-kind":
 		if len(pos) != 2 {
@@ -362,11 +442,20 @@ func run(args []string, out io.Writer) error {
 			if !ok {
 				return errors.New("--wht wants INSTITUTION=US|none|unknown")
 			}
-			if err := a.SetDividendWithholding(inst, val); err != nil {
+			set := func() error { return a.SetDividendWithholding(inst, val) }
+			// INSTITUTION=US@2025: the answer from 2025 onwards; =@2025 removes it.
+			if v, y, ok := strings.Cut(val, "@"); ok {
+				year, err := strconv.Atoi(y)
+				if err != nil {
+					return fmt.Errorf("--wht: %q is not a year", y)
+				}
+				set = func() error { return a.SetDividendWithholdingFrom(inst, year, v) }
+			}
+			if err := set(); err != nil {
 				return err
 			}
 		}
-		return cmdSettings(out, a, c, marginal, exitRate, dirt, paye)
+		return cmdSettings(out, a, c, marginal, rateBand, exitRate, dirt, paye)
 	case "report":
 		res, err := a.Report(c.year)
 		if err != nil {
@@ -388,7 +477,7 @@ func run(args []string, out io.Writer) error {
 	case "deadlines":
 		return cmdDeadlines(out, a, c, ics)
 	case "check":
-		return cmdCheck(out, a, c)
+		return cmdCheck(out, a, c, pos)
 	case "serve":
 		return web.Serve(a, addr, out)
 	case "evidence":
@@ -412,6 +501,9 @@ func run(args []string, out io.Writer) error {
 		}
 		return nil
 	case "whatif":
+		if len(pos) > 0 && strings.Contains(pos[0], "@") {
+			return cmdWhatIfMany(out, a, c, sale.Date, pos)
+		}
 		if len(pos) != 1 {
 			return errors.New("usage: taxfold whatif ASSET --price P [--qty N] [--total T] [--date YYYY-MM-DD]")
 		}
@@ -611,6 +703,103 @@ func cmdImport(out io.Writer, a *app.App, c common, files []string, profile stri
 	}
 	if c.json {
 		return writeJSON(out, results)
+	}
+	return nil
+}
+
+func cmdPrices(out io.Writer, a *app.App, c common, pos []string) error {
+	switch {
+	case len(pos) == 3 && pos[0] == "set":
+		eur := pos[2]
+		if eur == "clear" {
+			eur = ""
+		}
+		if err := a.SetManualPrice(pos[1], eur); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "Saved. It shows on the Plan and changes no tax figures.")
+		return nil
+	case len(pos) == 2 && pos[0] == "shares":
+		var err error
+		switch pos[1] {
+		case "on", "off":
+			err = a.SetSharePrices(pos[1] == "on")
+		case "update":
+			_, err = a.UpdateSharePrices(context.Background())
+		default:
+			return errors.New("usage: taxfold prices shares [on | off | update]")
+		}
+		if err != nil {
+			return err
+		}
+		sp := a.SharePrices()
+		if c.json {
+			return writeJSON(out, sp)
+		}
+		fmt.Fprintf(out, "Share prices are %s; %d held, %d without a price.\n", map[bool]string{true: "on", false: "off"}[sp.Enabled], len(sp.Prices)+len(sp.Missed), len(sp.Missed))
+		return nil
+	}
+	var err error
+	switch {
+	case len(pos) == 0:
+	case len(pos) == 1 && pos[0] == "on":
+		err = a.SetLivePrices(true)
+	case len(pos) == 1 && pos[0] == "off":
+		err = a.SetLivePrices(false)
+	case len(pos) == 1 && pos[0] == "update":
+		_, err = a.UpdateLivePrices(context.Background())
+	default:
+		return errors.New("usage: taxfold prices [on | off | update | shares on|off|update | set ASSET EUROS|clear]")
+	}
+	if err != nil {
+		return err
+	}
+	lp := a.LivePrices()
+	switch {
+	case c.json:
+		return writeJSON(out, lp)
+	case !lp.Enabled:
+		fmt.Fprintln(out, "Live crypto prices are off. Turn them on with `taxfold prices on`.")
+	case lp.Fetched == "":
+		fmt.Fprintln(out, "Live crypto prices are on; none fetched yet. Run `taxfold prices update`.")
+	default:
+		fmt.Fprintf(out, "%d euro prices from Kraken, fetched %s. They show on the Plan and change no tax figures.\n", len(lp.Prices), lp.Fetched)
+	}
+	return nil
+}
+
+func cmdWarnings(out io.Writer, a *app.App, c common, pos []string) error {
+	switch {
+	case len(pos) == 0:
+	case len(pos) == 2 && (pos[0] == "done" || pos[0] == "undo"):
+		if err := a.SetWarningDone(c.year, pos[1], pos[0] == "done"); err != nil {
+			return err
+		}
+		done, err := a.DoneWarnings(c.year)
+		if err != nil {
+			return err
+		}
+		if c.json {
+			return writeJSON(out, done)
+		}
+		fmt.Fprintf(out, "%d warning(s) checked off for %d.\n", len(done), c.year)
+		return nil
+	case len(pos) == 2 && (pos[0] == "hide" || pos[0] == "show"):
+		if err := a.SetWarningHidden(pos[1], pos[0] == "hide"); err != nil {
+			return err
+		}
+	default:
+		return errors.New("usage: taxfold warnings [hide ID | show ID | done ID | undo ID]")
+	}
+	hidden := a.HiddenWarnings()
+	if c.json {
+		return writeJSON(out, hidden)
+	}
+	if len(hidden) == 0 {
+		fmt.Fprintln(out, "No warnings are hidden.")
+	}
+	for _, id := range hidden {
+		fmt.Fprintf(out, "hidden: %s\n", id)
 	}
 	return nil
 }
@@ -822,6 +1011,35 @@ func cmdReliefs(out io.Writer, a *app.App, c common, pos []string, f app.ReliefF
 }
 
 // cmdWhatIf shows the tax on a sale the person is considering.
+func cmdWhatIfMany(out io.Writer, a *app.App, c common, date string, args []string) error {
+	var forms []app.SaleForm
+	for _, arg := range args {
+		asset, rest, ok1 := strings.Cut(arg, "=")
+		units, price, ok2 := strings.Cut(rest, "@")
+		if !ok1 || !ok2 {
+			return fmt.Errorf("whatif: %q: write each sale as ASSET=UNITS@PRICE, e.g. BTC=0.5@60000 or ETH=all@1300", arg)
+		}
+		if strings.EqualFold(units, "all") {
+			units = ""
+		}
+		forms = append(forms, app.SaleForm{Asset: asset, Qty: units, Price: price})
+	}
+	w, err := a.WhatIfMany(date, forms)
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, w)
+	}
+	fmt.Fprintf(out, "What if you sell these on %s (nothing is stored)\n\n", w.Date)
+	for _, s := range w.Sales {
+		fmt.Fprintf(out, "  %s %s: proceeds %s, cost %s, gain %s\n", report.Qty(s.Qty), s.Asset, s.Proceeds, s.Cost, s.Gain)
+	}
+	fmt.Fprintf(out, "\nTogether: gain %s. %d CGT %s now, %s after. Exit tax %s now, %s after. %s more tax.\n\n%s\n",
+		w.Gain, w.Year, w.CGT.Before, w.CGT.After, w.ExitTax.Before, w.ExitTax.After, w.Extra, w.Notice)
+	return nil
+}
+
 func cmdWhatIf(out io.Writer, a *app.App, c common, f app.SaleForm) error {
 	w, err := a.WhatIf(f)
 	if err != nil {
@@ -1299,9 +1517,9 @@ func cmdPlan(out io.Writer, a *app.App, c common) error {
 		fmt.Fprintf(out, "%s: CGT due %s%s\n", pay.Window, pay.Due, state)
 	}
 	if len(p.Holdings) > 0 {
-		fmt.Fprintf(out, "\nHoldings as of %s (taxfold has no prices; compare these with the market):\n", p.HoldingsAsOf)
+		fmt.Fprintf(out, "\nHoldings as of %s (values use a price you entered or, for crypto, one from `taxfold prices update`):\n", p.HoldingsAsOf)
 		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, "ASSET\tQUANTITY\tCOST\tBREAK-EVEN\tTAX-FREE UP TO\tSINCE\tVALUE (YOUR PRICE)\tGAIN IF SOLD")
+		fmt.Fprintln(tw, "ASSET\tQUANTITY\tCOST\tBREAK-EVEN\tTAX-FREE UP TO\tSINCE\tVALUE\tGAIN IF SOLD")
 		for _, h := range p.Holdings {
 			since := ""
 			if len(h.Lots) > 0 {
@@ -1317,7 +1535,7 @@ func cmdPlan(out io.Writer, a *app.App, c common) error {
 		fmt.Fprintln(out, "Break-even and tax-free prices are per unit, in euro, for selling the whole holding.")
 		for _, h := range p.Holdings {
 			if h.TaxFreeQty != nil {
-				fmt.Fprintf(out, "At your price of €%s you can sell up to %s %s now tax-free (a gain of %s).\n", h.Price, report.Qty(*h.TaxFreeQty), h.Asset, h.TaxFreeGain)
+				fmt.Fprintf(out, "At €%s (%s) you can sell up to %s %s now tax-free (a gain of %s).\n", h.Price, h.PriceID, report.Qty(*h.TaxFreeQty), h.Asset, h.TaxFreeGain)
 			}
 		}
 	}
@@ -1449,14 +1667,20 @@ func cmdModelCalls(out io.Writer, a *app.App, c common) error {
 	return tw.Flush()
 }
 
-func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate float64, dirt, paye string) error {
+func cmdSettings(out io.Writer, a *app.App, c common, marginal int, band string, exitRate float64, dirt, paye string) error {
 	set := a.S.Settings()
 	changed := false
 	if marginal >= 0 {
 		if marginal != 20 && marginal != 40 && marginal != 0 {
 			return errors.New("--marginal must be 20 or 40 (or 0 for unknown)")
 		}
-		set.MarginalRateBps, changed = int64(marginal*100), true
+		set.MarginalRateBps, set.RateBand, changed = int64(marginal*100), "", true
+	}
+	if band != "" {
+		if marginal >= 0 || !model.ValidBand(band) {
+			return errors.New("--rate-band must be single, single_parent or married_one, and cannot be combined with --marginal")
+		}
+		set.RateBand, set.MarginalRateBps, changed = band, 0, true
 	}
 	if exitRate >= 0 {
 		bps, err := app.PercentToBps(exitRate)
@@ -1494,6 +1718,8 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate flo
 	rate := "unknown"
 	if set.MarginalRateBps > 0 {
 		rate = fmt.Sprintf("%d%%", set.MarginalRateBps/100)
+	} else if set.RateBand != "" {
+		rate = "worked out from gross pay (" + set.RateBand + ")"
 	}
 	exit := "rate in law for each tax year"
 	if set.ExitTaxRateBps > 0 {
@@ -1553,7 +1779,14 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate flo
 	return nil
 }
 
-func cmdCheck(out io.Writer, a *app.App, c common) error {
+func cmdCheck(out io.Writer, a *app.App, c common, pos []string) error {
+	if len(pos) == 2 && (pos[0] == "done" || pos[0] == "undo") {
+		if err := a.SetFindingDone(c.year, pos[1], pos[0] == "done"); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%d finding(s) checked off for %d.\n", len(a.DoneFindings(c.year)), c.year)
+		return nil
+	}
 	res := a.Checks(c.year)
 	if c.json {
 		return writeJSON(out, res)

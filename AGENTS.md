@@ -161,9 +161,18 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
 7. **Unknown is a valid answer.** If the engine cannot classify a row or is
    unsure a rule applies (e.g. whether a crowdfunding loan loss is a
    "debt on a security"), it flags the item for a human. It never guesses.
-8. **Local-first.** Nothing leaves the machine except two kinds of call, both
+8. **Local-first.** Nothing leaves the machine except four kinds of call, all
    optional and switched on by the person. No telemetry, ever.
    - **FX rates**: ECB reference-rate fetches, cached and recorded as evidence.
+   - **Live share prices** (approved by the user 2026-12-17): Yahoo Finance's
+     public API, off by default, only when the person presses Refresh. The
+     requests name the shares held (never quantities). Display only: no
+     report or figure may read them.
+   - **Live crypto prices** (approved by the user 2026-12-17): Kraken's public
+     ticker, off by default, fetched only when the person presses Refresh or
+     runs `taxfold prices update`. Requests ask for all pairs and never name
+     the person's coins. For display on the Plan and filling in a what-if
+     only; no report or figure may read them (`TestLivePrices`).
    - **Model calls** (AI plan A3 to A5; approved by the user 2026-12-01). Off
      by default, enabled per profile in settings. A local model (Ollama or
      llama.cpp on 127.0.0.1) is the default; a cloud model needs its own,
@@ -308,7 +317,7 @@ The `ie` package implements, per tax year:
   the person can enter that year's rates with their source page
   (`taxfold value rates`), which fill the gap but never override a table.
   Rates are not fetched: Revenue publishes none machine-readable, and #8
-  allows only ECB and model calls.
+  does not allow it.
 - **Funds/ETFs** (`funds.go`): trades with `Class: fund` skip CGT. Sales are
   matched FIFO per ISIN and taxed at the exit-tax rate for the year (or
   `Settings.ExitTaxRateBps` if set, shown as `settings.exit.rate`); no

@@ -73,6 +73,12 @@ func (a *App) Values() []Value {
 				v.Reorg, v.Summary = &r, reorgSummary(r)
 			}
 		}
+		if in.Kind == ValueTradeEdit {
+			var e TradeEdit
+			if json.Unmarshal(in.Body, &e) == nil {
+				v.Summary = tradeEditSummary(e)
+			}
+		}
 		if v.Summary == "" {
 			v.Summary = "unreadable value"
 		}

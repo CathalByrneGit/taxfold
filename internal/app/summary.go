@@ -119,7 +119,7 @@ func (a *App) Summary() (*Summary, error) {
 		}
 	}
 	// Realised CGT for every year, from the engine's full history.
-	trades, _, _, err := a.toEUR(a.S.Trades())
+	trades, _, _, err := a.toEUR(a.trades())
 	if err != nil {
 		return nil, err
 	}

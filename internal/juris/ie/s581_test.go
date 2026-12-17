@@ -230,3 +230,34 @@ func TestHoldingsAtYearEnd(t *testing.T) {
 		t.Fatalf("2027 holdings = %+v", res.Holdings)
 	}
 }
+
+// Staking rewards are received, not bought, so they must not raise the
+// "bought within 4 weeks" flag; a real purchase beside them still does.
+func TestFourWeekCryptoFlagIgnoresRewards(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		side model.Side
+		want bool
+	}{
+		{"reward in the window", model.Reward, false},
+		{"purchase in the window", model.Buy, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			trades := []model.Trade{
+				trade("old", "2026-01-02", "ADA", model.Buy, 10*q, 100000),
+				trade("recent", "2026-11-25", "ADA", c.side, 1*q, 0),
+				trade("s", "2026-11-30", "ADA", model.Sell, 5*q, 400000),
+			}
+			for i := range trades {
+				trades[i].Class = model.ClassCrypto
+			}
+			res, err := Compute(2026, nil, trades, model.DefaultSettings())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := hasFlag(res, "cgt.4week-crypto.s"); got != c.want {
+				t.Fatalf("flagged = %v, want %v: %+v", got, c.want, res.Flags)
+			}
+		})
+	}
+}

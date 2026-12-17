@@ -5,6 +5,7 @@ package app
 import (
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -28,6 +29,10 @@ type App struct {
 	// HTTP and FXSource are for fetching exchange rates; tests set them.
 	HTTP     *http.Client
 	FXSource string
+	// PriceSource overrides where live crypto prices come from; tests set it.
+	// SharePriceSource overrides where share prices are fetched from (tests).
+	SharePriceSource string
+	PriceSource      string
 }
 
 func (a *App) now() time.Time {
@@ -63,23 +68,27 @@ func (a *App) Import(name string, raw []byte, profile string) (*store.ImportOutc
 	return out, nil
 }
 
-// RecordsIn returns a tax year's records, all kinds if kind is empty.
+// AllYears, given as the year to RecordsIn, TradesIn or RecordsView, means
+// every year.
+const AllYears = 0
+
+// RecordsIn returns a tax year's records (or AllYears), all kinds if kind is empty.
 // The result is never nil (AGENTS.md #9).
 func (a *App) RecordsIn(year int, kind model.Kind) []model.Record {
 	out := []model.Record{}
 	for _, r := range a.records() {
-		if r.Year() == year && (kind == "" || r.Kind == kind) {
+		if (year == AllYears || r.Year() == year) && (kind == "" || r.Kind == kind) {
 			out = append(out, r)
 		}
 	}
 	return out
 }
 
-// TradesIn returns a tax year's trades. The result is never nil.
+// TradesIn returns a tax year's trades (or AllYears). The result is never nil.
 func (a *App) TradesIn(year int) []model.Trade {
 	out := []model.Trade{}
-	for _, t := range a.S.Trades() {
-		if t.Year() == year {
+	for _, t := range a.trades() {
+		if year == AllYears || t.Year() == year {
 			out = append(out, t)
 		}
 	}
@@ -111,7 +120,7 @@ func (a *App) report(year int, extra ...model.Trade) (*ie.Result, error) {
 
 // compute is report, also returning the euro records and trades it used.
 func (a *App) compute(year int, extra ...model.Trade) (res *ie.Result, recs []model.Record, trades []model.Trade, err error) {
-	trades, flags, rule, err := a.toEUR(a.S.Trades())
+	trades, flags, rule, err := a.toEUR(a.trades())
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -141,7 +150,7 @@ func (a *App) compute(year int, extra ...model.Trade) (res *ie.Result, recs []mo
 			Message: fmt.Sprintf("%d interest payment(s) in %d are worked out from savings accounts you entered (amount, rate and dates), not from a statement. Check them against the bank's annual interest certificate before filing.", len(est), year),
 			Refs:    est})
 	}
-	for _, r := range []*ie.Value{rule, payRule, priceRule} {
+	for _, r := range []*ie.Value{rule, payRule, priceRule, a.editRule()} {
 		if r != nil {
 			res.Rules = append(res.Rules, *r)
 		}
@@ -164,7 +173,7 @@ func (a *App) Years() []int {
 	for _, r := range a.records() {
 		seen[r.Year()] = true
 	}
-	for _, t := range a.S.Trades() {
+	for _, t := range a.trades() {
 		seen[t.Year()] = true
 	}
 	var out []int
@@ -175,7 +184,12 @@ func (a *App) Years() []int {
 		}
 	}
 	if len(out) == 0 {
-		out = append(out, ys[0])
+		// Nothing imported: the current tax year, or the newest with rules.
+		y := a.now().Year()
+		if _, err := ie.For(y); err != nil {
+			y = ys[len(ys)-1]
+		}
+		out = append(out, y)
 	}
 	return out
 }
@@ -222,7 +236,7 @@ func (a *App) Explain(year int, id string) (*Explanation, error) {
 			hashes[r.FileHash] = true
 		}
 	}
-	for _, t := range a.S.Trades() {
+	for _, t := range a.trades() {
 		if want[t.ID] {
 			ex.Trades = append(ex.Trades, t)
 			hashes[t.FileHash] = true
@@ -351,4 +365,22 @@ func (a *App) FilingSheet(year int) (*ie.Sheet, error) {
 		return nil, err
 	}
 	return ie.FilingSheet(res, recs, trades, a.S.Settings())
+}
+
+// DataYears lists every year with records or trades, newest first, including
+// years taxfold has no tax rules for. The result is never nil.
+func (a *App) DataYears() []int {
+	seen := map[int]bool{}
+	for _, r := range a.records() {
+		seen[r.Year()] = true
+	}
+	for _, t := range a.trades() {
+		seen[t.Year()] = true
+	}
+	out := []int{}
+	for y := range seen {
+		out = append(out, y)
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(out)))
+	return out
 }

@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { Button, Chip, EmptyState, Notice, SelectDropdown, SettingsSection, Spinner, Table, TableHeaderCell, TextInput } from "@kenn-io/kit-ui";
+  import { focusable } from "../lib/focus";
+  import { param } from "../lib/router.svelte";
+  import { Button, Chip, Disclosure, EmptyState, Notice, SelectDropdown, SettingsSection, Spinner, Table, TableHeaderCell, TextInput } from "@kenn-io/kit-ui";
   import { get, post, type Value } from "../lib/api";
 
   let values = $state<Value[] | null>(null);
@@ -64,7 +66,7 @@
         {#each values as v (v.id)}
           <tr class:muted={v.removed_at}>
             <td>{v.id}</td>
-            <td><Chip size="sm" tone="neutral">{({ price: "Price", savings: "Savings account", rates: "Tax rates", reorg: "Merger or spin-off", relief: "Credit or relief" } as Record<string, string>)[v.kind] ?? v.kind}</Chip> {v.summary}</td>
+            <td><Chip size="sm" tone="neutral">{({ price: "Price", savings: "Savings account", rates: "Tax rates", reorg: "Merger or spin-off", relief: "Credit or relief", "trade-edit": "Trade correction" } as Record<string, string>)[v.kind] ?? v.kind}</Chip> {v.summary}</td>
             <td class="nowrap">{v.added_at}</td>
             <td>{#if v.removed_at}Removed {v.removed_at}{:else}<Button size="sm" label="Stop using" onclick={() => remove(v.id)} />{/if}</td>
           </tr>
@@ -75,7 +77,8 @@
     {/if}
   </section>
 
-  <SettingsSection title="Add a coin price" description="Values rewards on those dates that came with no value. Ranges for one coin may not overlap.">
+  <div {@attach focusable("price")}><Disclosure title="Add a price for an old crypto reward" open={param("focus") === "price"}>
+    <p class="muted small">Only needed if a reward came with no value. Today's prices come from live prices in Settings. Ranges for one coin may not overlap.</p>
     <div class="grid">
       <label>Coin<TextInput bind:value={price.asset} placeholder="DOT" /></label>
       <label>Price in euro, per coin<TextInput bind:value={price.eur} placeholder="5.53" /></label>
@@ -84,9 +87,9 @@
       <label class="wide">Where the price came from<TextInput bind:value={price.note} placeholder="Revolut app, monthly average" /></label>
     </div>
     <Button tone="info" surface="solid" label="Add price" onclick={() => add("/api/values/price", price, () => (price = { asset: "", eur: "", from: "", to: "", note: "" }))} />
-  </SettingsSection>
+  </Disclosure></div>
 
-  <SettingsSection
+  <div {@attach focusable("savings")}><SettingsSection
     title="Add a savings account"
     description="For a bank that gives no statement export (e.g. Raisin's partner banks). taxfold works out the interest it pays from the amount, rate and dates, as an estimate: check it against the bank's interest certificate."
   >
@@ -114,9 +117,9 @@
       label="Add savings account"
       onclick={() => add("/api/values/savings", savings, () => (savings = { institution: "", name: "", opened: "", amount: "", rate: "", matures: "", closed: "", pays: "maturity", note: "" }))}
     />
-  </SettingsSection>
+  </SettingsSection></div>
 
-  <SettingsSection
+  <div {@attach focusable("reorg")}><SettingsSection
     title="Settle a merger or spin-off"
     description="Your cost is split in proportion to the values below: the new shares keep their share of the cost and your original purchase dates; any cash is a part sale (TCA 1997 s584). For a spin-off you keep the old shares, so give their value too."
   >
@@ -136,9 +139,9 @@
       label="Settle it"
       onclick={() => add("/api/values/reorg", reorg, () => (reorg = { date: "", from: "", to: "", qty: "", new_value: "", retained_value: "", cash: "", note: "" }))}
     />
-  </SettingsSection>
+  </SettingsSection></div>
 
-  <SettingsSection
+  <div {@attach focusable("rates")}><SettingsSection
     title="Add a year's USC and PRSI rates"
     description="For a tax year taxfold does not have rates for yet (they are set in each autumn's Budget). Copy them from Revenue's USC page and the Department of Social Protection's PRSI rates, and give the page you used: the report cites it. Entered rates never replace the ones built into taxfold."
   >
@@ -156,7 +159,7 @@
       label="Add rates"
       onclick={() => add("/api/values/rates", { ...rates, year: Number(rates.year) || 0 }, () => (rates = { year: "", usc_exempt: "", usc_bands: "", prsi: "", source: "", note: "" }))}
     />
-  </SettingsSection>
+  </SettingsSection></div>
 {/if}
 
 <style>

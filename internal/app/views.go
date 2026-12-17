@@ -38,6 +38,8 @@ type InstitutionTri struct {
 type DividendInst struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
+	// From holds later answers by first tax year.
+	From map[int]string `json:"from,omitempty"`
 }
 
 // SettingsView gathers the Settings page.
@@ -53,7 +55,7 @@ func (a *App) SettingsView() SettingsView {
 		v.Institutions = append(v.Institutions, InstitutionTri{n, t, ie.AssumesDIRT(n)})
 	}
 	for _, n := range a.DividendInstitutions() {
-		v.DividendInsts = append(v.DividendInsts, DividendInst{n, set.DividendWithholding[n]})
+		v.DividendInsts = append(v.DividendInsts, DividendInst{n, set.DividendWithholding[n], set.DividendWithholdingFrom[n]})
 	}
 	if set.ExitTaxRateBps > 0 {
 		v.ExitRate = strings.TrimSuffix(BpsToPercent(set.ExitTaxRateBps), "%")
@@ -72,7 +74,7 @@ func (a *App) SettingsView() SettingsView {
 // SettingsForm is the Settings page's main form, as text fields.
 type SettingsForm struct {
 	PAYE          bool              `json:"paye"`
-	Marginal      string            `json:"marginal"` // "20", "40" or "" (not set)
+	Marginal      string            `json:"marginal"` // "20", "40", a rate band such as "single", or "" (not set)
 	PAYEIncome    string            `json:"paye_income"`
 	RewardsIncome string            `json:"rewards_income"` // "yes", "no" or ""
 	ExitRate      string            `json:"exit_rate"`      // percent, "" for the law
@@ -84,7 +86,10 @@ type SettingsForm struct {
 func (a *App) SaveSettings(f SettingsForm) error {
 	set := a.S.Settings()
 	set.PAYE = f.PAYE
+	set.RateBand = ""
 	switch strings.TrimSpace(f.Marginal) {
+	case model.BandSingle, model.BandSingleParent, model.BandMarriedOne:
+		set.RateBand, set.MarginalRateBps = strings.TrimSpace(f.Marginal), 0
 	case "20":
 		set.MarginalRateBps = 2000
 	case "40":
@@ -193,11 +198,19 @@ type RecordsView struct {
 	Queued  map[string]model.Kind `json:"queued"` // record ID -> queued kind
 	Trades  []model.Trade         `json:"trades"`
 	Kinds   []model.Kind          `json:"kinds"`
+	Names   map[string]string     `json:"names"` // ISIN -> product name, where known
+	Edits   map[string]TradeEdit  `json:"edits"` // trade ID -> the person's correction
 }
 
 // RecordsView gathers the Records page.
 func (a *App) RecordsView(year int, kind model.Kind) RecordsView {
-	v := RecordsView{Records: a.RecordsIn(year, kind), Queued: map[string]model.Kind{}, Trades: a.TradesIn(year), Kinds: model.Kinds}
+	v := RecordsView{Records: a.RecordsIn(year, kind), Queued: map[string]model.Kind{}, Trades: a.TradesIn(year), Kinds: model.Kinds, Names: a.AssetNames(), Edits: a.tradeEdits()}
+	// Trades left out of the calculations are still listed, so they can be put back.
+	for _, t := range a.S.Trades() {
+		if e, ok := v.Edits[t.ID]; ok && e.Side == sideExcluded && (year == AllYears || t.Year() == year) {
+			v.Trades = append(v.Trades, t)
+		}
+	}
 	for _, e := range a.S.Queue() {
 		v.Queued[e.RecordID] = e.To
 	}
@@ -281,7 +294,7 @@ func (a *App) ComparePositions(ps []ingest.Position) []string {
 	for _, h := range res.Holdings {
 		held[h.Asset] += h.Qty
 	}
-	for _, t := range a.S.Trades() { // funds are matched separately; count them from their trades
+	for _, t := range a.trades() { // funds are matched separately; count them from their trades
 		if t.IsFund() {
 			switch t.Side {
 			case model.Buy:

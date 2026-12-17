@@ -88,6 +88,8 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/evidence.zip", s.evidenceZip)
 	mux.HandleFunc("POST /api/backup", s.apiBackup)
 	mux.HandleFunc("GET /api/checks", s.apiChecks)
+	mux.HandleFunc("GET /api/checks/done", s.apiChecksDone)
+	mux.HandleFunc("POST /api/checks/done", s.apiChecksDoneSet)
 	mux.HandleFunc("GET /api/documents", s.apiDocuments)
 	mux.HandleFunc("GET /api/sheet", s.apiSheet)
 	mux.HandleFunc("POST /api/whatif", s.apiWhatIf)
@@ -105,6 +107,22 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/settings", s.apiSettingsPost)
 	mux.HandleFunc("POST /api/settings/model", s.apiSettingsModel)
 	mux.HandleFunc("POST /api/settings/fx", s.apiSettingsFX)
+	mux.HandleFunc("POST /api/settings/withholding-from", s.apiWithholdingFrom)
+	mux.HandleFunc("POST /api/trades/edit", s.apiTradeEdit)
+	mux.HandleFunc("POST /api/whatif/many", s.apiWhatIfMany)
+	mux.HandleFunc("GET /api/warnings", s.apiWarnings)
+	mux.HandleFunc("GET /api/warnings/done", s.apiWarningsDone)
+	mux.HandleFunc("POST /api/warnings/done", s.apiWarningsDoneSet)
+	mux.HandleFunc("POST /api/warnings", s.apiWarningsSet)
+	mux.HandleFunc("GET /api/prices", s.apiPrices)
+	mux.HandleFunc("POST /api/prices", s.apiPricesSet)
+	mux.HandleFunc("POST /api/prices/update", s.apiPricesUpdate)
+	mux.HandleFunc("GET /api/prices/shares", s.apiSharePrices)
+	mux.HandleFunc("POST /api/prices/shares", s.apiSharePricesSet)
+	mux.HandleFunc("POST /api/prices/shares/update", s.apiSharePricesUpdate)
+	mux.HandleFunc("POST /api/prices/manual", s.apiManualPrice)
+	mux.HandleFunc("GET /api/files", s.apiFileView)
+	mux.HandleFunc("POST /api/income", s.apiIncome)
 	mux.HandleFunc("GET /api/values", s.apiValues)
 	mux.HandleFunc("POST /api/values/price", s.apiValuesPrice)
 	mux.HandleFunc("POST /api/values/reorg", s.apiValuesReorg)
@@ -113,8 +131,167 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/values/remove", s.apiValuesRemove)
 }
 
+func (s *Server) apiWithholdingFrom(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Institution string `json:"institution"`
+		Year        int    `json:"year"`
+		Value       string `json:"value"`
+	}
+	err := readJSON(w, r, &in)
+	if err == nil {
+		err = s.a.SetDividendWithholdingFrom(in.Institution, in.Year, in.Value)
+	}
+	writeAPI(w, s.a.S.Settings().DividendWithholdingFrom[in.Institution], err)
+}
+
+func (s *Server) apiTradeEdit(w http.ResponseWriter, r *http.Request) {
+	var in app.TradeEditForm
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	v, err := s.a.EditTrade(in)
+	writeAPI(w, v, err)
+}
+
+func (s *Server) apiWarningsDone(w http.ResponseWriter, r *http.Request) {
+	done, err := s.a.DoneWarnings(s.year(r))
+	writeAPI(w, done, err)
+}
+
+func (s *Server) apiWarningsDoneSet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Year int    `json:"year"`
+		ID   string `json:"id"`
+		Done bool   `json:"done"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	if err := s.a.SetWarningDone(in.Year, in.ID, in.Done); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	done, err := s.a.DoneWarnings(in.Year)
+	writeAPI(w, done, err)
+}
+
+func (s *Server) apiWhatIfMany(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Date  string         `json:"date"`
+		Sales []app.SaleForm `json:"sales"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	res, err := s.a.WhatIfMany(in.Date, in.Sales)
+	writeAPI(w, res, err)
+}
+
+func (s *Server) apiWarnings(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, s.a.HiddenWarnings(), nil)
+}
+
+func (s *Server) apiWarningsSet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID     string `json:"id"`
+		Hidden bool   `json:"hidden"`
+	}
+	err := readJSON(w, r, &in)
+	if err == nil {
+		err = s.a.SetWarningHidden(in.ID, in.Hidden)
+	}
+	writeAPI(w, s.a.HiddenWarnings(), err)
+}
+
+func (s *Server) apiPrices(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, s.a.LivePrices(), nil)
+}
+
+func (s *Server) apiPricesSet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	err := readJSON(w, r, &in)
+	if err == nil {
+		err = s.a.SetLivePrices(in.Enabled)
+	}
+	writeAPI(w, s.a.LivePrices(), err)
+}
+
+func (s *Server) apiPricesUpdate(w http.ResponseWriter, r *http.Request) {
+	var in struct{}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	lp, err := s.a.UpdateLivePrices(r.Context())
+	writeAPI(w, lp, err)
+}
+
+func (s *Server) apiSharePrices(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, s.a.SharePrices(), nil)
+}
+
+func (s *Server) apiSharePricesSet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	err := readJSON(w, r, &in)
+	if err == nil {
+		err = s.a.SetSharePrices(in.Enabled)
+	}
+	writeAPI(w, s.a.SharePrices(), err)
+}
+
+func (s *Server) apiSharePricesUpdate(w http.ResponseWriter, r *http.Request) {
+	var in struct{}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	sp, err := s.a.UpdateSharePrices(r.Context())
+	writeAPI(w, sp, err)
+}
+
+func (s *Server) apiManualPrice(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Asset string `json:"asset"`
+		EUR   string `json:"eur"`
+	}
+	err := readJSON(w, r, &in)
+	if err == nil {
+		err = s.a.SetManualPrice(in.Asset, in.EUR)
+	}
+	writeAPI(w, map[string]bool{"saved": err == nil}, err)
+}
+
+func (s *Server) apiFileView(w http.ResponseWriter, r *http.Request) {
+	v, err := s.a.OpenFile(r.URL.Query().Get("hash"))
+	writeAPI(w, v, err)
+}
+
+func (s *Server) apiIncome(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Year int    `json:"year"`
+		Pay  string `json:"pay"`
+		Rate string `json:"rate"`
+	}
+	err := readJSON(w, r, &in)
+	if err == nil {
+		err = s.a.SetYearIncome(in.Year, in.Pay, in.Rate)
+	}
+	writeAPI(w, s.a.SettingsView(), err)
+}
+
 func (s *Server) apiRecords(w http.ResponseWriter, r *http.Request) {
-	writeAPI(w, s.a.RecordsView(s.year(r), model.Kind(r.URL.Query().Get("kind"))), nil)
+	year := app.AllYears
+	if r.URL.Query().Get("year") != "all" {
+		year = s.year(r)
+	}
+	writeAPI(w, s.a.RecordsView(year, model.Kind(r.URL.Query().Get("kind"))), nil)
 }
 
 func (s *Server) apiQueueKind(w http.ResponseWriter, r *http.Request) {
@@ -255,6 +432,29 @@ func (s *Server) apiReliefsAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := s.a.AddRelief(f, receipts)
 	writeAPI(w, v, err)
+}
+
+func (s *Server) apiChecksDone(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, s.a.DoneFindings(s.year(r)), nil)
+}
+
+func (s *Server) apiChecksDoneSet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Year int      `json:"year"`
+		IDs  []string `json:"ids"`
+		Done bool     `json:"done"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	for _, id := range in.IDs {
+		if err := s.a.SetFindingDone(in.Year, id, in.Done); err != nil {
+			writeAPI(w, nil, err)
+			return
+		}
+	}
+	writeAPI(w, s.a.DoneFindings(in.Year), nil)
 }
 
 func (s *Server) apiChecks(w http.ResponseWriter, r *http.Request) {

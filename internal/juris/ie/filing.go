@@ -150,7 +150,7 @@ func FilingSheet(res *Result, recs []model.Record, trades []model.Trade, set mod
 			if !ok {
 				continue
 			}
-			g, w, _ := foreignDividend(r, set, rules, used, unknown, noRate)
+			g, w, _ := foreignDividend(r, set, rules, used, unknown, noRate, map[string]int64{})
 			if per[r.Institution] == nil {
 				per[r.Institution] = &split{}
 			}
@@ -173,7 +173,7 @@ func FilingSheet(res *Result, recs []model.Record, trades []model.Trade, set mod
 			if s.wht > 0 {
 				taxNote = fmt.Sprintf(" Foreign tax to enter (creditable, up to the treaty rate): %s.", eur(s.wht))
 			}
-			if set.DividendWithholding[inst] == "US" {
+			if set.WithholdingFor(inst, res.Year) == "US" {
 				line(SheetLine{Line: pick("Panel 31", "311"), Text: "Gross US dividends, and the foreign tax deducted: " + inst,
 					Amount: amt(s.gross), Status: "enter", Figures: figs, Refs: ids[inst],
 					Note: "You set this broker's dividends as US, withheld at the treaty rate." + taxNote})
@@ -360,7 +360,18 @@ func cgtLines(res *Result, trades []model.Trade, rules Rules, form, src string, 
 	add(SheetLine{Line: num("821", "21"), Text: "This year's losses carried forward", Amount: amt(currentCarry), Status: "enter", Figures: cg[:2]})
 	add(SheetLine{Line: num("822", "22"), Text: "Earlier years' losses still unused, carried forward", Amount: amt(priorCarry), Status: "enter", Figures: cg[2:]})
 	if netCharge > 0 {
-		add(SheetLine{Line: num("824(a)", "24(a)"), Text: fmt.Sprintf("Net gain arising 1 January to 30 November charged at %d%%", rules.CGTRate.Value/100), Amount: amt(chargeInit), Status: "enter", Figures: []string{"cgt.charged.initial"}})
+		const to30Nov = "Net gain arising 1 January to 30 November charged at %d%%"
+		if high := f("cgt.charged.earlier-rate"); high == 0 || high >= chargeInit {
+			rate := rules.CGTRate
+			if high > 0 {
+				rate = rules.CGTEarlierRate
+			}
+			add(SheetLine{Line: num("824(a)", "24(a)"), Text: fmt.Sprintf(to30Nov, rate.Value/100), Amount: amt(chargeInit), Status: "enter", Figures: []string{"cgt.charged.initial"}})
+		} else {
+			note := "The rate changed on 7 October 2026 and the line numbers are from the 2025 form: check where the 2026 form wants each rate."
+			add(SheetLine{Line: num("824", "24"), Text: fmt.Sprintf(to30Nov+" (sold up to 6 October)", rules.CGTEarlierRate.Value/100), Amount: amt(high), Status: "check", Note: note, Figures: []string{"cgt.charged.earlier-rate"}})
+			add(SheetLine{Line: num("824", "24"), Text: fmt.Sprintf(to30Nov+" (sold from 7 October)", rules.CGTRate.Value/100), Amount: amt(chargeInit - high), Status: "check", Note: note, Figures: []string{"cgt.charged.initial"}})
+		}
 		add(SheetLine{Line: num("825(a)", "25(a)"), Text: fmt.Sprintf("Net gain arising in December charged at %d%%", rules.CGTRate.Value/100), Amount: amt(chargeLater), Status: "enter", Figures: []string{"cgt.charged.later"}})
 	}
 }

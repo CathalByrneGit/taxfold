@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,6 +58,124 @@ func TestAPIWritesNeedJSON(t *testing.T) {
 	}
 }
 
+func TestAPIMetaListsYearsWithoutRules(t *testing.T) {
+	s, h := setup(t)
+	old := strings.ReplaceAll(string(mustRead(t, "aib_2026.csv")), "2026", "2021")
+	if _, err := s.a.Import("aib_2021.csv", []byte(old), ""); err != nil {
+		t.Fatal(err)
+	}
+	var m Meta
+	getAPI(t, s, h, "/api/meta", &m)
+	if !slices.Equal(m.DataYears, []int{2021}) || slices.Contains(m.RuleYears, 2021) || len(m.RuleYears) == 0 {
+		t.Fatalf("meta = %+v", m)
+	}
+}
+
+func TestAPIWithholdingFrom(t *testing.T) {
+	s, h := setup(t)
+	body := map[string]any{"institution": "Broker", "year": 2025, "value": "US"}
+	if w := postJSON(t, s, h, "/api/settings/withholding-from", body); w.Code != http.StatusOK {
+		t.Fatalf("add: %d %s", w.Code, w.Body.String())
+	}
+	if got := s.a.S.Settings().WithholdingFor("Broker", 2026); got != "US" {
+		t.Fatalf("2026 = %q", got)
+	}
+	body["value"] = ""
+	if w := postJSON(t, s, h, "/api/settings/withholding-from", body); w.Code != http.StatusOK {
+		t.Fatalf("remove: %d %s", w.Code, w.Body.String())
+	}
+	if got := s.a.S.Settings().WithholdingFor("Broker", 2026); got != "" {
+		t.Fatalf("after removing: %q", got)
+	}
+}
+
+func TestAPITradeEdit(t *testing.T) {
+	s, h := setup(t)
+	if _, err := s.a.Import("trades.csv", mustRead(t, "trades_2026.csv"), ""); err != nil {
+		t.Fatal(err)
+	}
+	id := s.a.S.Trades()[0].ID
+	if w := postJSON(t, s, h, "/api/trades/edit", map[string]string{"trade_id": id, "side": "exclude"}); w.Code != http.StatusOK {
+		t.Fatalf("edit: %d %s", w.Code, w.Body.String())
+	}
+	var rv struct {
+		Edits map[string]struct {
+			Side string `json:"side"`
+		} `json:"edits"`
+	}
+	getAPI(t, s, h, "/api/records?year=all", &rv)
+	if rv.Edits[id].Side != "exclude" {
+		t.Fatalf("edits = %+v", rv.Edits)
+	}
+	if w := postJSON(t, s, h, "/api/trades/edit", map[string]string{"trade_id": "nope"}); w.Code != http.StatusBadRequest {
+		t.Fatalf("unknown trade: %d", w.Code)
+	}
+}
+
+func TestAPIWhatIfMany(t *testing.T) {
+	s, h := setup(t)
+	if w := postJSON(t, s, h, "/api/whatif/many", map[string]any{"sales": []any{}}); w.Code != http.StatusBadRequest {
+		t.Fatalf("no sales: %d", w.Code)
+	}
+}
+
+func TestAPIFindingDoneUnknown(t *testing.T) {
+	s, h := setup(t)
+	body := map[string]any{"year": 2026, "ids": []string{"no.such"}, "done": true}
+	if w := postJSON(t, s, h, "/api/checks/done", body); w.Code == http.StatusOK {
+		t.Fatalf("marked a finding that does not exist: %s", w.Body.String())
+	}
+}
+
+func TestAPIWarningDone(t *testing.T) {
+	s, h := setup(t)
+	if _, err := s.a.Import("aib.csv", mustRead(t, "aib_2026.csv"), ""); err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{"year": 2026, "id": "dividends.check-origin", "done": true}
+	if w := postJSON(t, s, h, "/api/warnings/done", body); w.Code != http.StatusOK {
+		t.Fatalf("done: %d %s", w.Code, w.Body.String())
+	}
+	var done []string
+	getAPI(t, s, h, "/api/warnings/done?year=2026", &done)
+	if !slices.Equal(done, []string{"dividends.check-origin"}) {
+		t.Fatalf("done = %v", done)
+	}
+}
+
+func TestAPIHideWarning(t *testing.T) {
+	s, h := setup(t)
+	if w := postJSON(t, s, h, "/api/warnings", map[string]any{"id": "cgt.4week-crypto.a", "hidden": true}); w.Code != http.StatusOK {
+		t.Fatalf("hide: %d %s", w.Code, w.Body.String())
+	}
+	var hidden []string
+	getAPI(t, s, h, "/api/warnings", &hidden)
+	if !slices.Equal(hidden, []string{"cgt.4week-crypto.a"}) {
+		t.Fatalf("hidden = %v", hidden)
+	}
+}
+
+func TestAPILivePricesOffByDefault(t *testing.T) {
+	s, h := setup(t)
+	var lp struct {
+		Enabled bool `json:"enabled"`
+	}
+	getAPI(t, s, h, "/api/prices", &lp)
+	if lp.Enabled {
+		t.Fatal("live prices must be off by default")
+	}
+	if w := postJSON(t, s, h, "/api/prices/update", map[string]string{}); w.Code != http.StatusBadRequest {
+		t.Fatalf("update while off: %d", w.Code)
+	}
+	if w := postJSON(t, s, h, "/api/prices", map[string]bool{"enabled": true}); w.Code != http.StatusOK {
+		t.Fatalf("enable: %d %s", w.Code, w.Body.String())
+	}
+	getAPI(t, s, h, "/api/prices", &lp)
+	if !lp.Enabled {
+		t.Fatal("live prices did not turn on")
+	}
+}
+
 func TestAPIRecordsAndReview(t *testing.T) {
 	s, h := setup(t)
 	if _, err := s.a.Import("aib.csv", mustRead(t, "aib_2026.csv"), ""); err != nil {
@@ -72,6 +191,17 @@ func TestAPIRecordsAndReview(t *testing.T) {
 		t.Fatalf("records = %+v", rv)
 	}
 	id := rv.Records[0].ID
+	// year=all spans years; a year with nothing imported is empty.
+	all := rv
+	getAPI(t, s, h, "/api/records?year=all", &all)
+	if len(all.Records) == 0 || len(all.Records) != len(s.a.S.Records()) {
+		t.Fatalf("all years: got %d records, want %d", len(all.Records), len(s.a.S.Records()))
+	}
+	none := rv
+	getAPI(t, s, h, "/api/records?year=1999", &none)
+	if len(none.Records) != 0 {
+		t.Fatalf("1999: got %d records, want 0", len(none.Records))
+	}
 	if w := postJSON(t, s, h, "/api/records/kind", map[string]string{"id": id, "kind": "no_such_kind"}); w.Code != http.StatusBadRequest {
 		t.Fatalf("bad kind: %d", w.Code)
 	}

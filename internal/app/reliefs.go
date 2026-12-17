@@ -193,7 +193,14 @@ func (a *App) Reliefs(year int) (*ReliefsView, error) {
 		claims = append(claims, r)
 		entries = append(entries, e)
 	}
-	res, err := ie.ComputeReliefs(year, entries, a.S.Settings().MarginalRateBps, a.now().Format("2006-01-02"))
+	set, today := a.S.Settings().ForYear(year), a.now().Format("2006-01-02")
+	var res *ie.Reliefs
+	var err error
+	if set.RateBand != "" {
+		res, err = ie.ComputeReliefsBand(year, entries, set.RateBand, set.PAYEIncomeCents, today)
+	} else {
+		res, err = ie.ComputeReliefs(year, entries, set.MarginalRateBps, today)
+	}
 	if err != nil {
 		return nil, err
 	}

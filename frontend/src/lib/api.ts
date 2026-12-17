@@ -10,6 +10,8 @@ export interface Amount {
 export interface Meta {
   years: number[];
   year: number;
+  data_years: number[];
+  rule_years: number[];
   queued: number;
   notice: string;
 }
@@ -78,6 +80,7 @@ export interface HoldingLot {
 
 export interface PlanHolding {
   asset: string;
+  name?: string;
   class?: string;
   qty: number;
   cost: Amount;
@@ -258,6 +261,7 @@ export interface TaxRecord {
 }
 
 export interface Trade {
+  row: number;
   id: string;
   date: string;
   asset: string;
@@ -276,6 +280,49 @@ export interface RecordsView {
   queued: Record<string, string>;
   trades: Trade[];
   kinds: string[];
+  names: Record<string, string>;
+  edits: Record<string, TradeEdit>;
+}
+
+export interface TradeEdit {
+  id: string;
+  side: string;
+  note?: string;
+}
+
+export interface WhatIfManyResult {
+  year: number;
+  date: string;
+  sales: { asset: string; qty: number; proceeds: Amount; cost: Amount; gain: Amount }[];
+  proceeds: Amount;
+  cost: Amount;
+  gain: Amount;
+  cgt: { before: Amount; after: Amount };
+  exit_tax: { before: Amount; after: Amount };
+  extra: Amount;
+}
+
+export interface SharePrices {
+  enabled: boolean;
+  fetched?: string;
+  prices: Record<string, { eur: string; symbol: string }>;
+  missed: string[];
+}
+
+export interface FileViewResult {
+  file: { hash: string; name: string };
+  header: string[];
+  rows: string[][];
+  total_rows: number;
+  note?: string;
+  records: TaxRecord[];
+  trades: Trade[];
+}
+
+export interface LivePrices {
+  enabled: boolean;
+  fetched?: string;
+  prices: Record<string, string>;
 }
 
 export interface Edit {
@@ -523,9 +570,9 @@ export interface FXStatus {
 }
 
 export interface SettingsView {
-  settings: { paye: boolean; marginal_rate_bps: number; rewards_income?: string; model: ModelStatus };
+  settings: { paye: boolean; marginal_rate_bps: number; rate_band?: string; income_years?: Record<string, { paye_income_cents?: number; rate?: string }>; rewards_income?: string; model: ModelStatus };
   institutions: { name: string; value: string; assume_dirt: boolean }[];
-  dividend_insts: { name: string; value: string }[];
+  dividend_insts: { name: string; value: string; from?: Record<string, string> }[];
   exit_rate: string;
   law_rates: RuleValue[];
   treaty_countries: string[];

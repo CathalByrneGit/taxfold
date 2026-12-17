@@ -52,7 +52,7 @@ func (a *App) Deadlines() (*Calendar, error) {
 				Title: t.Title, Detail: t.Detail, Source: t.Source})
 		}
 	}
-	for _, d := range ie.UpcomingDeemedDisposals(a.S.Trades(), last) {
+	for _, d := range ie.UpcomingDeemedDisposals(a.trades(), last) {
 		y, _ := time.Parse(model.DateLayout, d.Date)
 		cal.Deadlines = append(cal.Deadlines, Deadline{Date: d.Date, TaxYear: y.Year(), Kind: "deemed_disposal", ID: "deemed." + d.TradeID,
 			Title: fmt.Sprintf("8-year deemed disposal of %s bought %s", d.Asset, d.Bought),

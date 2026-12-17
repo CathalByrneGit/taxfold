@@ -208,8 +208,50 @@ const (
 	TriUnknown Tri = "unknown"
 )
 
+// Rate bands the income tax rate can be worked out for, from gross pay.
+const (
+	BandSingle       = "single"
+	BandSingleParent = "single_parent"
+	BandMarriedOne   = "married_one"
+)
+
+// ValidBand reports whether b is a rate band.
+func ValidBand(b string) bool {
+	return b == BandSingle || b == BandSingleParent || b == BandMarriedOne
+}
+
+// YearIncome is what was different about one tax year's income. A zero field
+// means the usual value in Settings.
+type YearIncome struct {
+	PAYECents int64  `json:"paye_income_cents,omitempty"`
+	Rate      string `json:"rate,omitempty"` // "20", "40" or a rate band
+}
+
+// ForYear returns the settings as they apply to one tax year.
+func (s Settings) ForYear(year int) Settings {
+	y, ok := s.IncomeYears[year]
+	if !ok {
+		return s
+	}
+	if y.PAYECents > 0 {
+		s.PAYEIncomeCents = y.PAYECents
+	}
+	switch {
+	case y.Rate == "20":
+		s.RateBand, s.MarginalRateBps = "", 2000
+	case y.Rate == "40":
+		s.RateBand, s.MarginalRateBps = "", 4000
+	case ValidBand(y.Rate):
+		s.RateBand, s.MarginalRateBps = y.Rate, 0
+	}
+	return s
+}
+
 // Settings are facts about the person that the files cannot tell us.
 type Settings struct {
+	// RateBand, when set, has the income tax rate worked out from
+	// PAYEIncomeCents and the year's cut-off; MarginalRateBps is then 0.
+	RateBand string `json:"rate_band,omitempty"`
 	// MarginalRateBps is the person's top income tax rate (2000 or 4000), 0 if unknown.
 	MarginalRateBps int64 `json:"marginal_rate_bps"`
 	// DIRTAtSource records, per institution, whether interest arrives with DIRT deducted.
@@ -223,11 +265,30 @@ type Settings struct {
 	// foreign dividends before paying them: a country code with a treaty rate
 	// in the jurisdiction's tables (e.g. "US"), "none", or absent for unknown.
 	DividendWithholding map[string]string `json:"dividend_withholding,omitempty"`
+	// DividendWithholdingFrom holds later changes to DividendWithholding:
+	// institution -> first tax year -> answer ("unknown" for not sure).
+	DividendWithholdingFrom map[string]map[int]string `json:"dividend_withholding_from,omitempty"`
 	// Model configures optional model calls (AGENTS.md #8). Off unless Enabled.
 	Model ModelSettings `json:"model"`
 	// FX records the ECB reference-rate file in use, kept as a blob by its
 	// SHA-256 (AGENTS.md #8: fetched only when the person asks).
 	FX FXSettings `json:"fx,omitempty"`
+	// HiddenWarnings are warning IDs (or kinds, "kind.*") the person hid from
+	// the Checklist. Display only: reports keep every warning.
+	HiddenWarnings []string `json:"hidden_warnings,omitempty"`
+	// DoneWarnings are warnings the person checked off: ID -> fingerprint of
+	// the text they checked. Display only.
+	DoneWarnings map[string]string `json:"done_warnings,omitempty"`
+	// LivePrices allows fetching current crypto prices when the person asks
+	// (AGENTS.md #8). For display only; off unless set.
+	LivePrices bool `json:"live_prices,omitempty"`
+	// IncomeYears holds pay and tax rate for years that differ from the usual.
+	IncomeYears map[int]YearIncome `json:"income_years,omitempty"`
+	// LiveSharePrices allows the same for shares; it reveals which shares are held.
+	LiveSharePrices bool `json:"live_share_prices,omitempty"`
+	// ManualPrices are current prices the person typed in for holdings, in
+	// euro per unit. For display only, and before any fetched price.
+	ManualPrices map[string]string `json:"manual_prices,omitempty"`
 	// RewardsIncome is the person's decision on crypto rewards (staking):
 	// yes counts their value as other income when received; no or unknown
 	// counts none. Revenue's guidance is silent, so it is theirs to make.
@@ -307,4 +368,20 @@ func Redact(s string) string {
 		return strings.Repeat("*", len(clean))
 	}
 	return strings.Repeat("*", len(clean)-4) + clean[len(clean)-4:]
+}
+
+// WithholdingFor is the person's answer to who withheld tax on an
+// institution's foreign dividends in a year: the latest change starting on
+// or before that year, else the answer with no start year. Empty is unknown.
+func (s Settings) WithholdingFor(institution string, year int) string {
+	v, best := s.DividendWithholding[institution], 0
+	for from, answer := range s.DividendWithholdingFrom[institution] {
+		if from <= year && from > best {
+			v, best = answer, from
+		}
+	}
+	if v == "unknown" {
+		return ""
+	}
+	return v
 }

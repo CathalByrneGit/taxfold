@@ -53,6 +53,8 @@ type PlanPayment struct {
 // PlanHolding is a share or coin still held.
 type PlanHolding struct {
 	ie.Holding
+	// Name is the product name from the broker's export, where it gave one.
+	Name string `json:"name,omitempty"`
 	// BreakEven is the price per unit at which selling everything gives no
 	// gain or loss; TaxFreeUpTo the price up to which selling everything
 	// keeps the gain within TaxFree. Empty if they cannot be worked out.
@@ -135,14 +137,35 @@ func (a *App) Plan(year int) (*Plan, error) {
 		p.HoldingsAsOf = fmt.Sprintf("%d-12-31", year)
 	}
 	prices := a.activePrices()
+	names := a.AssetNames()
+	live, shares := a.LivePrices(), a.SharePrices()
+	manual := a.S.Settings().ManualPrices
 	for _, h := range res.Holdings {
-		ph := PlanHolding{Holding: h, Recent: []ie.HoldingLot{}}
+		ph := PlanHolding{Holding: h, Name: names[h.Asset], Recent: []ie.HoldingLot{}}
 		for _, pr := range prices {
 			if pr.Asset == h.Asset && pr.From <= today && today <= pr.To {
 				if v, err := money.Times(h.Qty, model.QtyScale, pr.EUR, "EUR"); err == nil {
 					u := money.New(v.Minor-h.Cost.Minor, "EUR")
 					ph.PriceID, ph.Price, ph.Value, ph.Unrealised = pr.ID, pr.EUR, &v, &u
 				}
+			}
+		}
+		if lp := live.Prices[h.Asset]; ph.Price == "" && lp != "" && h.Class == model.ClassCrypto {
+			if v, err := money.Times(h.Qty, model.QtyScale, lp, "EUR"); err == nil {
+				u := money.New(v.Minor-h.Cost.Minor, "EUR")
+				ph.PriceID, ph.Price, ph.Value, ph.Unrealised = "Kraken", lp, &v, &u
+			}
+		}
+		if sp, ok := shares.Prices[h.Asset]; ph.Price == "" && ok && h.Class != model.ClassCrypto {
+			if v, err := money.Times(h.Qty, model.QtyScale, sp.EUR, "EUR"); err == nil {
+				u := money.New(v.Minor-h.Cost.Minor, "EUR")
+				ph.PriceID, ph.Price, ph.Value, ph.Unrealised = "Yahoo, "+sp.Symbol, sp.EUR, &v, &u
+			}
+		}
+		if mp := manual[h.Asset]; mp != "" {
+			if v, err := money.Times(h.Qty, model.QtyScale, mp, "EUR"); err == nil {
+				u := money.New(v.Minor-h.Cost.Minor, "EUR")
+				ph.PriceID, ph.Price, ph.Value, ph.Unrealised = "yours", mp, &v, &u
 			}
 		}
 		ph.BreakEven = perUnit(h.Cost.Minor, h.Qty)
@@ -160,7 +183,7 @@ func (a *App) Plan(year int) (*Plan, error) {
 			}
 		}
 		for _, l := range h.Lots {
-			if l.Date >= since && l.Date <= today {
+			if !l.Reward && l.Date >= since && l.Date <= today {
 				ph.Recent = append(ph.Recent, l)
 			}
 		}

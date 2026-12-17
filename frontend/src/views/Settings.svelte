@@ -1,16 +1,13 @@
 <script lang="ts">
+  import { focusable } from "../lib/focus";
   import { Button, Notice, SelectDropdown, SettingsSection, Spinner, TextInput, Toggle } from "@kenn-io/kit-ui";
-  import { download, get, post, ruleValue, upload, type FXStatus, type ModelStatus, type SettingsView } from "../lib/api";
+  import { download, get, post, upload, type FXStatus, type LivePrices, type ModelStatus, type SettingsView, type SharePrices } from "../lib/api";
 
   let view = $state<SettingsView | null>(null);
   let error = $state("");
   let msg = $state<{ ok: boolean; text: string } | null>(null);
 
   // The main form, as text fields (saved together).
-  let paye = $state(true);
-  let marginal = $state("");
-  let payeIncome = $state("");
-  let rewards = $state("");
   let exitRate = $state("");
   let dirt = $state<Record<string, string>>({});
   let wht = $state<Record<string, string>>({});
@@ -18,13 +15,52 @@
   let model = $state({ enabled: false, provider: "ollama", endpoint: "", name: "", cloud_provider: "", key_env: "" });
   let ratesFile = $state<FileList | null>(null);
   let fxBusy = $state(false);
+  // Later answers to "was tax taken abroad?", by first tax year.
+  let newFrom = $state<Record<string, { year: string; value: string }>>({});
+  const whtOptions = $derived([{ value: "unknown", label: "Not sure" }, ...(view?.treaty_countries ?? []).map((c) => ({ value: c, label: `Yes: ${c} tax at the treaty rate` })), { value: "none", label: "No, paid in full" }]);
+  const yearChoices = Array.from({ length: new Date().getFullYear() - 2014 }, (_, i) => String(new Date().getFullYear() + 1 - i)).map((y) => ({ value: y, label: y }));
+  async function setFrom(institution: string, year: number, value: string) {
+    msg = null;
+    try {
+      const from = await post<Record<string, string> | null>("/api/settings/withholding-from", { institution, year, value });
+      const inst = view?.dividend_insts.find((i) => i.name === institution);
+      if (inst) inst.from = from ?? undefined;
+      delete newFrom[institution];
+    } catch (e) {
+      msg = { ok: false, text: (e as Error).message };
+    }
+  }
+  let live = $state<LivePrices | null>(null);
+  let liveError = $state("");
+  get<LivePrices>("/api/prices")
+    .then((p) => (live = p))
+    .catch((e: Error) => (liveError = e.message));
+  async function toggleLive() {
+    if (!live) return;
+    liveError = "";
+    try {
+      live = await post<LivePrices>("/api/prices", { enabled: !live.enabled });
+    } catch (e) {
+      liveError = (e as Error).message;
+    }
+  }
+
+  let shares = $state<SharePrices | null>(null);
+  get<SharePrices>("/api/prices/shares")
+    .then((p) => (shares = p))
+    .catch((e: Error) => (liveError = e.message));
+  async function toggleShares() {
+    if (!shares) return;
+    liveError = "";
+    try {
+      shares = await post<SharePrices>("/api/prices/shares", { enabled: !shares.enabled });
+    } catch (e) {
+      liveError = (e as Error).message;
+    }
+  }
 
   function fill(v: SettingsView) {
     view = v;
-    paye = v.settings.paye;
-    marginal = v.settings.marginal_rate_bps ? String(v.settings.marginal_rate_bps / 100) : "";
-    payeIncome = v.paye_income;
-    rewards = v.settings.rewards_income ?? "";
     exitRate = v.exit_rate;
     dirt = Object.fromEntries(v.institutions.map((i) => [i.name, i.value]));
     wht = Object.fromEntries(v.dividend_insts.map((i) => [i.name, i.value || "unknown"]));
@@ -40,7 +76,8 @@
 
   async function save() {
     try {
-      fill(await post<SettingsView>("/api/settings", { paye, marginal, paye_income: payeIncome, rewards_income: rewards, exit_rate: exitRate, dirt, withholding: wht }));
+      // Pay and tax rate belong to the Income page: send them back as they are now.
+      fill(await get<SettingsView>("/api/settings").then((now) => post<SettingsView>("/api/settings", { paye: now.settings.paye, marginal: now.settings.rate_band || (now.settings.marginal_rate_bps ? String(now.settings.marginal_rate_bps / 100) : ""), paye_income: now.paye_income, rewards_income: now.settings.rewards_income ?? "", exit_rate: exitRate, dirt, withholding: wht })));
       msg = { ok: true, text: "Saved." };
     } catch (e) {
       msg = { ok: false, text: `Not saved: ${(e as Error).message}` };
@@ -101,26 +138,16 @@
 {:else}
   {#if msg}<Notice tone={msg.ok ? "success" : "error"} variant="inline" message={msg.text} />{/if}
 
-  <SettingsSection title="About you">
+  <SettingsSection title="Funds and ETFs" description="Your pay and tax rate are on the Income page.">
     <div class="fields">
-      <Toggle bind:checked={paye} label="I'm a PAYE employee or pensioner" />
-      <label>Marginal income tax rate
-        <SelectDropdown title="Marginal rate" options={[{ value: "", label: "Not set" }, { value: "20", label: "20%" }, { value: "40", label: "40%" }]} value={marginal} onchange={(v: string) => (marginal = v)} />
-      </label>
-      <label>Gross pay and pensions this year (€) <span class="muted small">before tax; puts USC on dividends in the right band</span>
-        <TextInput bind:value={payeIncome} placeholder="55000" />
-      </label>
-      <label>Count crypto staking rewards as income <span class="muted small">Revenue's guidance does not say; at their value when received</span>
-        <SelectDropdown title="Rewards as income" options={[{ value: "", label: "Not decided" }, { value: "yes", label: "Yes" }, { value: "no", label: "No" }]} value={rewards} onchange={(v: string) => (rewards = v)} />
-      </label>
-      <label>Exit tax rate override (%) <span class="muted small">empty: the rate in law ({view.law_rates.map((r) => `${ruleValue(r)} ${r.label}`).join(", ")})</span>
-        <TextInput bind:value={exitRate} placeholder="law" />
+      <label>Exit tax rate override (%) <span class="muted small">leave empty to use the rate in law for each year</span>
+        <TextInput bind:value={exitRate} placeholder="rate in law" />
       </label>
     </div>
   </SettingsSection>
 
   {#if view.institutions.length}
-    <SettingsSection title="Does each institution deduct DIRT from your interest?" description="Irish banks normally deduct DIRT. If you're not sure, taxfold treats interest as untaxed so the estimate errs on the safe side.">
+    <div {@attach focusable("dirt")}><SettingsSection title="Does each institution deduct DIRT from your interest?" description="Irish banks normally deduct DIRT. If you're not sure, taxfold treats interest as untaxed so the estimate errs on the safe side.">
       <div class="fields">
         {#each view.institutions as inst (inst.name)}
           <label>{inst.name}{#if inst.assume_dirt} <span class="muted small">(Irish bank: assumed deducted if not sure)</span>{/if}
@@ -128,28 +155,53 @@
           </label>
         {/each}
       </div>
-    </SettingsSection>
+    </SettingsSection></div>
   {/if}
 
   {#if view.dividend_insts.length}
-    <SettingsSection title="Foreign dividends: was tax taken abroad?" description="US companies usually withhold 15% when you have given your broker a W-8BEN form. Ireland taxes the full dividend and gives you a credit for that 15%. If you're not sure, taxfold counts the amount received and gives no credit.">
+    <div {@attach focusable("wht")}><SettingsSection title="Foreign dividends: was tax taken abroad?" description="US companies usually withhold 15% when you have given your broker a W-8BEN form. Ireland taxes the full dividend and gives you a credit for that 15%. If you're not sure, taxfold counts the amount received and gives no credit.">
       <div class="fields">
         {#each view.dividend_insts as inst (inst.name)}
-          <label>{inst.name}
-            <SelectDropdown
-              title={`Foreign tax on ${inst.name} dividends`}
-              options={[{ value: "unknown", label: "Not sure" }, ...view.treaty_countries.map((c) => ({ value: c, label: `Yes: ${c} tax at the treaty rate` })), { value: "none", label: "No, paid in full" }]}
-              value={wht[inst.name] ?? "unknown"}
-              onchange={(v: string) => (wht[inst.name] = v)}
-            />
-          </label>
+          {@const changes = Object.entries(inst.from ?? {}).sort(([x], [y]) => Number(x) - Number(y))}
+          {@const draft = newFrom[inst.name]}
+          <div class="wht">
+            <label>{inst.name}{#if changes.length} <span class="muted small">until the end of {Number(changes[0]![0]) - 1}</span>{/if}
+              <SelectDropdown
+                title={`Foreign tax on ${inst.name} dividends`}
+                options={whtOptions}
+                value={wht[inst.name] ?? "unknown"}
+                onchange={(v: string) => (wht[inst.name] = v)}
+              />
+            </label>
+            {#each changes as [from, value], i (from)}
+              <label>
+                <span class="muted small">{changes[i + 1] ? `from ${from} to ${Number(changes[i + 1]![0]) - 1}` : `from ${from} to now`}</span>
+                <SelectDropdown title={`Foreign tax on ${inst.name} dividends from ${from}`} options={whtOptions} {value} onchange={(v: string) => setFrom(inst.name, Number(from), v)} />
+              </label>
+              <div><Button size="sm" label="Remove" onclick={() => setFrom(inst.name, Number(from), "")} /></div>
+            {/each}
+            {#if draft}
+              <label><span class="muted small">From the start of</span>
+                <SelectDropdown title="From year" options={yearChoices} value={draft.year} onchange={(v: string) => (draft.year = v)} />
+              </label>
+              <label><span class="muted small">the answer is</span>
+                <SelectDropdown title="Answer from that year" options={whtOptions} value={draft.value} onchange={(v: string) => (draft.value = v)} />
+              </label>
+              <div class="row">
+                <Button size="sm" tone="info" surface="solid" label="Add" onclick={() => setFrom(inst.name, Number(draft.year), draft.value)} />
+                <Button size="sm" label="Cancel" onclick={() => delete newFrom[inst.name]} />
+              </div>
+            {:else}
+              <div><Button size="sm" label="This changed in a later year" onclick={() => (newFrom[inst.name] = { year: String(new Date().getFullYear()), value: "US" })} /></div>
+            {/if}
+          </div>
         {/each}
       </div>
-    </SettingsSection>
+    </SettingsSection></div>
   {/if}
   <div><Button tone="info" surface="solid" label="Save" onclick={save} /></div>
 
-  <SettingsSection title="Exchange rates" description="For trades and payments not in euro: each is converted at the ECB reference rate for its date, or the last day before it with a rate.">
+  <div {@attach focusable("fx")}><SettingsSection title="Exchange rates" description="For trades and payments not in euro: each is converted at the ECB reference rate for its date, or the last day before it with a rate.">
     {#if view.fx.loaded}
       <Notice tone="success" variant="inline" message={`ECB reference rates ${view.fx.first} to ${view.fx.last}, from ${view.fx.source} (${view.fx.fetched}). File SHA-256 ${view.fx.sha256}.`} />
     {:else}
@@ -163,7 +215,24 @@
       <Button tone="info" surface="solid" busy={fxBusy} label={ratesFile?.length ? "Use this file" : view.fx.loaded ? "Update rates from the ECB" : "Fetch rates from the ECB"} onclick={updateRates} />
     </div>
     <p class="small muted">Fetches {view.fx.url}. With a file chosen, that file is used instead and nothing is fetched.</p>
-  </SettingsSection>
+  </SettingsSection></div>
+
+  {#if live}
+    <SettingsSection title="Live crypto prices" description="Show what your crypto is worth now on the Plan page. Off unless you turn it on.">
+      <Notice tone={live.enabled ? "success" : "info"} variant="inline" message={live.enabled ? "On. Prices are fetched only when you press Refresh on the Plan page." : "Off. taxfold does not contact Kraken."} />
+      <p class="small muted">Refreshing downloads all of Kraken's public euro prices, so Kraken sees your IP address but not which coins you hold. Live prices are never used in tax figures.</p>
+      <div><Button tone="info" surface="solid" label={live.enabled ? "Turn off" : "Turn on"} onclick={toggleLive} /></div>
+      {#if liveError}<Notice tone="error" variant="inline" message={liveError} />{/if}
+    </SettingsSection>
+  {/if}
+
+  {#if shares}
+    <SettingsSection title="Live share prices" description="Show what your shares are worth now on the Plan page. Off unless you turn it on.">
+      <Notice tone={shares.enabled ? "success" : "info"} variant="inline" message={shares.enabled ? "On. Prices are fetched only when you press Refresh on the Plan page." : "Off. taxfold does not contact Yahoo Finance. You can still type prices in on the Plan page."} />
+      <p class="small muted">Refreshing asks Yahoo Finance for the price of each share you hold, so unlike crypto prices, Yahoo sees which shares those are (not how many) and your IP address. Share prices are never used in tax figures.</p>
+      <div><Button tone="info" surface="solid" label={shares.enabled ? "Turn off" : "Turn on"} onclick={toggleShares} /></div>
+    </SettingsSection>
+  {/if}
 
   <SettingsSection title="Backup" description="An encrypted copy of everything in this profile: your imported files, records, changes, values and settings. It never leaves this computer unless you move it.">
     <div class="row">
@@ -200,6 +269,12 @@
 {/if}
 
 <style>
+  .wht {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    align-items: stretch;
+  }
   .fields {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
