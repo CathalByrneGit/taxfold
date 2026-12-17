@@ -74,7 +74,7 @@ func (a *App) SettingsView() SettingsView {
 // SettingsForm is the Settings page's main form, as text fields.
 type SettingsForm struct {
 	PAYE          bool              `json:"paye"`
-	Marginal      string            `json:"marginal"` // "20", "40" or "" (not set)
+	Marginal      string            `json:"marginal"` // "20", "40", a rate band such as "single", or "" (not set)
 	PAYEIncome    string            `json:"paye_income"`
 	RewardsIncome string            `json:"rewards_income"` // "yes", "no" or ""
 	ExitRate      string            `json:"exit_rate"`      // percent, "" for the law
@@ -86,7 +86,10 @@ type SettingsForm struct {
 func (a *App) SaveSettings(f SettingsForm) error {
 	set := a.S.Settings()
 	set.PAYE = f.PAYE
+	set.RateBand = ""
 	switch strings.TrimSpace(f.Marginal) {
+	case model.BandSingle, model.BandSingleParent, model.BandMarriedOne:
+		set.RateBand, set.MarginalRateBps = strings.TrimSpace(f.Marginal), 0
 	case "20":
 		set.MarginalRateBps = 2000
 	case "40":

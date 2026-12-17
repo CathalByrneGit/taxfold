@@ -301,28 +301,6 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 		res.Flags = append(res.Flags, Flag{ID: "income.other", Message: "Other income needs a human decision on how it is taxed.", Refs: srcOther})
 	}
 
-	// Income tax on dividends at the person's marginal rate, less DWT and the
-	// foreign tax credit (capped at the Irish tax on foreign dividends). USC and
-	// PRSI are not estimated.
-	divTotal := divIEGross + divForeign
-	if divTotal > 0 {
-		if set.MarginalRateBps == 0 {
-			res.Flags = append(res.Flags, Flag{ID: "settings.marginal-rate",
-				Message: "Set your marginal income tax rate (20% or 40%) to estimate tax on dividends."})
-		} else {
-			credit := min(divForeignWHT, eur(divForeign).MulRate(set.MarginalRateBps).Minor)
-			tax := eur(divTotal).MulRate(set.MarginalRateBps).Minor - divIEDWT - credit
-			label := fmt.Sprintf("Estimated income tax on dividends at %d%% less DWT credit (USC and PRSI not included)", set.MarginalRateBps/100)
-			ruleIDs := []string{rules.DWTRate.ID}
-			if credit > 0 {
-				label = fmt.Sprintf("Estimated income tax on dividends at %d%% less DWT and foreign tax credits (USC and PRSI not included)", set.MarginalRateBps/100)
-				ruleIDs = append(ruleIDs, treatyIDs...)
-			}
-			add(Figure{ID: "dividends.tax", Label: label,
-				Form: "Form 12", Amount: eur(tax), Sources: append(append([]string{}, srcDivIE...), srcDivForeign...), Rules: ruleIDs})
-		}
-	}
-
 	if len(unknownIn) > 0 {
 		res.Flags = append(res.Flags, Flag{ID: "records.unknown-income",
 			Message: fmt.Sprintf("%d incoming payments are unclassified. Review them: some may be taxable income.", len(unknownIn)), Refs: unknownIn})
@@ -342,6 +320,62 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 		if rewardIncome > 0 {
 			add(Figure{ID: "income.crypto_rewards", Label: "Crypto rewards counted as income, at their value when received (your decision; taxed at your marginal rate, not estimated)",
 				Form: "Form 12", Amount: eur(rewardIncome), Sources: srcRewards})
+		}
+	}
+
+	// Income tax on dividends, less DWT and the foreign tax credit (capped at
+	// the Irish tax on the foreign dividends). Either at the one rate the person
+	// chose, or split at the year's cut-off with the dividends on top of pay and
+	// any rewards counted as income. USC and PRSI are separate.
+	divTotal := divIEGross + divForeign
+	if divTotal > 0 {
+		cutoff := rules.Bands.Cutoff[set.RateBand]
+		flag := func(msg string) {
+			res.Flags = append(res.Flags, Flag{ID: "settings.marginal-rate", Message: msg})
+		}
+		var irish int64
+		var at, note string
+		var ruleIDs []string
+		ok := false
+		switch {
+		case set.RateBand != "" && cutoff.ID == "":
+			flag(fmt.Sprintf("taxfold does not have the %d income tax bands yet, so it cannot work out your rate for that year. Choose 20%% or 40%% to estimate tax on dividends.", year))
+		case set.RateBand != "" && set.PAYEIncomeCents == 0:
+			flag("Enter your gross pay and pensions for the year, so taxfold can work out your tax rate and estimate tax on dividends.")
+		case set.RateBand != "":
+			below := set.PAYEIncomeCents + rewardIncome
+			irish, ok = rules.Bands.incomeTaxOn(below, divTotal, set.RateBand), true
+			lo, hi := splitAt(below, divTotal, cutoff.Value)
+			switch {
+			case hi == 0:
+				at = "at 20%"
+			case lo == 0:
+				at = "at 40%"
+			default:
+				at = fmt.Sprintf("at 20%% on %s and 40%% on %s", eur(lo), eur(hi))
+			}
+			ruleIDs = []string{cutoff.ID, rules.Bands.Standard.ID, rules.Bands.Higher.ID}
+			note = "Worked out from your gross pay, with dividends counted on top. It does not allow for pension contributions, or for tax credits you have left unused. The credit limit for foreign tax is their share of this tax."
+		case set.MarginalRateBps == 0:
+			flag("Set your income tax rate, or have taxfold work it out from your pay, to estimate tax on dividends.")
+		default:
+			irish, ok = eur(divTotal).MulRate(set.MarginalRateBps).Minor, true
+			at = fmt.Sprintf("at %d%%", set.MarginalRateBps/100)
+		}
+		if ok {
+			limit := eur(divForeign).MulRate(set.MarginalRateBps).Minor
+			if set.RateBand != "" {
+				limit = irish * divForeign / divTotal
+			}
+			credit := min(divForeignWHT, limit)
+			less := "DWT credit"
+			ruleIDs = append([]string{rules.DWTRate.ID}, ruleIDs...)
+			if credit > 0 {
+				less = "DWT and foreign tax credits"
+				ruleIDs = append(ruleIDs, treatyIDs...)
+			}
+			add(Figure{ID: "dividends.tax", Label: fmt.Sprintf("Estimated income tax on dividends %s less %s (USC and PRSI not included)", at, less),
+				Form: "Form 12", Amount: eur(irish - divIEDWT - credit), Sources: append(append([]string{}, srcDivIE...), srcDivForeign...), Rules: ruleIDs, Note: note})
 		}
 	}
 

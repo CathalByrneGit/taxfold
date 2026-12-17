@@ -212,6 +212,7 @@ func run(args []string, out io.Writer) error {
 
 	var profile, addr string
 	var marginal int
+	var rateBand string
 	var exitRate float64
 	var dirt, paye, wht string
 	var ics, send bool
@@ -283,6 +284,7 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&addr, "addr", "127.0.0.1:8765", "listen address (loopback only)")
 	case "settings":
 		fs.IntVar(&marginal, "marginal", -1, "marginal income tax rate in percent (20 or 40)")
+		fs.StringVar(&rateBand, "rate-band", "", "work the income tax rate out from --paye-income: single, single_parent or married_one")
 		fs.Float64Var(&exitRate, "exit-rate", -1, "override the exit-tax rate on funds/ETFs in percent (e.g. 35); 0 = use the rate in law")
 		fs.StringVar(&dirt, "dirt", "", "INSTITUTION=yes|no|unknown: does it deduct DIRT from interest?")
 		fs.StringVar(&paye, "paye", "", "true if you are a PAYE employee or pensioner")
@@ -415,7 +417,7 @@ func run(args []string, out io.Writer) error {
 				return err
 			}
 		}
-		return cmdSettings(out, a, c, marginal, exitRate, dirt, paye)
+		return cmdSettings(out, a, c, marginal, rateBand, exitRate, dirt, paye)
 	case "report":
 		res, err := a.Report(c.year)
 		if err != nil {
@@ -1596,14 +1598,20 @@ func cmdModelCalls(out io.Writer, a *app.App, c common) error {
 	return tw.Flush()
 }
 
-func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate float64, dirt, paye string) error {
+func cmdSettings(out io.Writer, a *app.App, c common, marginal int, band string, exitRate float64, dirt, paye string) error {
 	set := a.S.Settings()
 	changed := false
 	if marginal >= 0 {
 		if marginal != 20 && marginal != 40 && marginal != 0 {
 			return errors.New("--marginal must be 20 or 40 (or 0 for unknown)")
 		}
-		set.MarginalRateBps, changed = int64(marginal*100), true
+		set.MarginalRateBps, set.RateBand, changed = int64(marginal*100), "", true
+	}
+	if band != "" {
+		if marginal >= 0 || !model.ValidBand(band) {
+			return errors.New("--rate-band must be single, single_parent or married_one, and cannot be combined with --marginal")
+		}
+		set.RateBand, set.MarginalRateBps, changed = band, 0, true
 	}
 	if exitRate >= 0 {
 		bps, err := app.PercentToBps(exitRate)
@@ -1641,6 +1649,8 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, exitRate flo
 	rate := "unknown"
 	if set.MarginalRateBps > 0 {
 		rate = fmt.Sprintf("%d%%", set.MarginalRateBps/100)
+	} else if set.RateBand != "" {
+		rate = "worked out from gross pay (" + set.RateBand + ")"
 	}
 	exit := "rate in law for each tax year"
 	if set.ExitTaxRateBps > 0 {

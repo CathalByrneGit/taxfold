@@ -208,8 +208,23 @@ const (
 	TriUnknown Tri = "unknown"
 )
 
+// Rate bands the income tax rate can be worked out for, from gross pay.
+const (
+	BandSingle       = "single"
+	BandSingleParent = "single_parent"
+	BandMarriedOne   = "married_one"
+)
+
+// ValidBand reports whether b is a rate band.
+func ValidBand(b string) bool {
+	return b == BandSingle || b == BandSingleParent || b == BandMarriedOne
+}
+
 // Settings are facts about the person that the files cannot tell us.
 type Settings struct {
+	// RateBand, when set, has the income tax rate worked out from
+	// PAYEIncomeCents and the year's cut-off; MarginalRateBps is then 0.
+	RateBand string `json:"rate_band,omitempty"`
 	// MarginalRateBps is the person's top income tax rate (2000 or 4000), 0 if unknown.
 	MarginalRateBps int64 `json:"marginal_rate_bps"`
 	// DIRTAtSource records, per institution, whether interest arrives with DIRT deducted.

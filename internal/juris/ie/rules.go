@@ -57,6 +57,8 @@ type Rules struct {
 	// Reliefs are the PAYE credits and reliefs taxfold works out from
 	// amounts the person enters. Empty (ID "") for a year it lacks.
 	Reliefs ReliefRules
+	// Bands are the income tax cut-off points. Empty for a year taxfold lacks.
+	Bands RateBands
 }
 
 // USCBand charges Rate on income up to Upto (EUR cents); a zero Upto means
@@ -134,6 +136,7 @@ var table = map[int]Rules{
 		}
 		// 4.2% to 30 September and 4.35% from 1 October 2026: 4.2375% on 2026 income.
 		r.Reliefs = reliefs2026()
+		r.Bands = rateBands2026()
 		r.PRSIUnearned = Value{"ie.prsi.unearned.2026", "PRSI on unearned income (dividends, interest) for 2026, blended for the 1 October rise", 42375, "ppm", srcPRSI2026}
 		return r
 	}(),

@@ -52,7 +52,7 @@
   function fill(v: SettingsView) {
     view = v;
     paye = v.settings.paye;
-    marginal = v.settings.marginal_rate_bps ? String(v.settings.marginal_rate_bps / 100) : "";
+    marginal = v.settings.rate_band || (v.settings.marginal_rate_bps ? String(v.settings.marginal_rate_bps / 100) : "");
     payeIncome = v.paye_income;
     rewards = v.settings.rewards_income ?? "";
     exitRate = v.exit_rate;
@@ -134,8 +134,8 @@
   <SettingsSection title="About you">
     <div class="fields">
       <Toggle bind:checked={paye} label="I'm a PAYE employee or pensioner" />
-      <label {@attach focusable("marginal")}>Marginal income tax rate
-        <SelectDropdown title="Marginal rate" options={[{ value: "", label: "Not set" }, { value: "20", label: "20%" }, { value: "40", label: "40%" }]} value={marginal} onchange={(v: string) => (marginal = v)} />
+      <label {@attach focusable("marginal")}>Income tax rate <span class="muted small">taxfold can work it out from your gross pay</span>
+        <SelectDropdown title="Income tax rate" options={[{ value: "", label: "Not set" }, { value: "single", label: "Work it out: single" }, { value: "single_parent", label: "Work it out: single parent" }, { value: "married_one", label: "Work it out: married, one income" }, { value: "20", label: "Always 20%" }, { value: "40", label: "Always 40%" }]} value={marginal} onchange={(v: string) => (marginal = v)} />
       </label>
       <label {@attach focusable("paye-income")}>Gross pay and pensions this year (€) <span class="muted small">before tax; puts USC on dividends in the right band</span>
         <TextInput bind:value={payeIncome} placeholder="55000" />

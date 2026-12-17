@@ -121,6 +121,16 @@ type ReliefLine struct {
 // rate are then shown without a saving and flagged. today is for the
 // four-year rule.
 func ComputeReliefs(year int, entries []ReliefEntry, marginalBps int64, today string) (*Reliefs, error) {
+	return computeReliefs(year, entries, marginalBps, "", 0, today)
+}
+
+// ComputeReliefsBand is ComputeReliefs with the rate worked out from gross pay
+// (euro cents) and a rate band: deductions come off the top of the pay.
+func ComputeReliefsBand(year int, entries []ReliefEntry, band string, pay int64, today string) (*Reliefs, error) {
+	return computeReliefs(year, entries, 0, band, pay, today)
+}
+
+func computeReliefs(year int, entries []ReliefEntry, marginalBps int64, band string, pay int64, today string) (*Reliefs, error) {
 	out := &Reliefs{Year: year, Lines: []ReliefLine{}, Flags: []Flag{}, Rules: []Value{}, Notice: Notice, Total: eur(0)}
 	out.ClaimBy = fmt.Sprintf("%d-12-31", year+4)
 	out.Expired = today > out.ClaimBy
@@ -149,7 +159,24 @@ func ComputeReliefs(year int, entries []ReliefEntry, marginalBps int64, today st
 		}
 		return s
 	}
+	left := pay // income not yet taken off by an earlier relief
 	marginal := func(l *ReliefLine) {
+		if cutoff := rules.Bands.Cutoff[band]; cutoff.ID != "" && pay > 0 {
+			take := min(l.Allowed.Minor, left)
+			left -= take
+			lo, hi := splitAt(left, take, cutoff.Value)
+			l.Saving = eur(eur(lo).MulRate(rules.Bands.Standard.Value).Minor + eur(hi).MulRate(rules.Bands.Higher.Value).Minor)
+			switch {
+			case take == 0:
+			case hi == 0:
+				l.RateBps = rules.Bands.Standard.Value
+			case lo == 0:
+				l.RateBps = rules.Bands.Higher.Value
+			default:
+				l.Detail = append(l.Detail, fmt.Sprintf("From your gross pay: %s is relieved at 20%% and %s at 40%%.", eur(lo), eur(hi)))
+			}
+			return
+		}
 		if marginalBps == 0 {
 			out.Flags = append(out.Flags, Flag{ID: "reliefs.marginal-unknown." + l.Kind, Message: l.Label + " is relieved at your highest rate of tax, which is not set: set it in settings to see the saving."})
 			return
