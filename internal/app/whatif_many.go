@@ -71,7 +71,7 @@ func (a *App) WhatIfMany(date string, forms []SaleForm) (*WhatIfMany, error) {
 	for i, f := range forms {
 		var t model.Trade
 		for _, tr := range trades {
-			if strings.EqualFold(tr.Asset, strings.TrimSpace(f.Asset)) && tr.Side == model.Buy {
+			if strings.EqualFold(tr.Asset, strings.TrimSpace(f.Asset)) && (tr.Side == model.Buy || tr.Side == model.Reward) {
 				t = model.Trade{Asset: tr.Asset, Class: tr.Class, ISIN: tr.ISIN}
 			}
 		}

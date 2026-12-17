@@ -52,3 +52,25 @@ func TestWhatIfManySharesOneExemption(t *testing.T) {
 		}
 	}
 }
+
+// A coin only ever earned (staking, learn rewards) was never bought, but it is
+// held and can be sold.
+func TestWhatIfRewardOnlyHolding(t *testing.T) {
+	a, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.Now = func() time.Time { return time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC) }
+	csv := "Symbol,Type,Quantity,Price,Value,Fees,Date\n" +
+		"VVV,Reward,40,€0.01,€0.00,€0.00,\"5 Jan 2026, 09:00:00\"\n"
+	if _, err := a.Import("crypto.csv", []byte(csv), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.WhatIfMany("", []SaleForm{{Asset: "VVV", Price: "1"}}); err != nil {
+		t.Errorf("several: %v", err)
+	}
+	if _, err := a.WhatIf(SaleForm{Asset: "VVV", Price: "1"}); err != nil {
+		t.Errorf("one: %v", err)
+	}
+}

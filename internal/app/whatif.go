@@ -91,7 +91,7 @@ func (a *App) WhatIf(f SaleForm) (*WhatIf, error) {
 	var isin string
 	var bought bool
 	for _, tr := range a.trades() {
-		if strings.EqualFold(tr.Asset, asset) && tr.Side == model.Buy {
+		if strings.EqualFold(tr.Asset, asset) && (tr.Side == model.Buy || tr.Side == model.Reward) {
 			asset, class, isin, bought = tr.Asset, tr.Class, tr.ISIN, true
 		}
 	}
