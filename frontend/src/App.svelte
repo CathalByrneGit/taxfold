@@ -4,6 +4,7 @@
     BookOpen,
     Calendar,
     ChartColumn,
+    ChartPie,
     ChartLine,
     ClipboardList,
     Download,
@@ -14,18 +15,20 @@
     Receipt,
     Search,
     Settings as SettingsIcon,
+    Sparkles,
     Tag,
     Wallet,
   } from "@lucide/svelte";
   import { onMount } from "svelte";
   import { get, type Meta } from "./lib/api";
   import { initRouter, navigate, param, route, setParam } from "./lib/router.svelte";
-  import Ask from "./components/Ask.svelte";
+  import Ask from "./views/Ask.svelte";
   import Checklist from "./views/Checklist.svelte";
   import Checks from "./views/Checks.svelte";
   import Sheet from "./views/Sheet.svelte";
   import Reliefs from "./views/Reliefs.svelte";
   import Deadlines from "./views/Deadlines.svelte";
+  import Explore from "./views/Explore.svelte";
   import Formats from "./views/Formats.svelte";
   import Glossary from "./views/Glossary.svelte";
   import Import from "./views/Import.svelte";
@@ -63,6 +66,7 @@
     icon: typeof ListChecks;
   }
   const pages: PageDef[] = $derived([
+    { id: "ask", label: "Ask", path: "/ask", icon: Sparkles },
     { id: "checklist", label: "Checklist", path: "/", icon: ListChecks },
     { id: "sheet", label: "Filing sheet", path: "/sheet", icon: ClipboardList },
     { id: "reliefs", label: "Credits and reliefs", path: "/reliefs", icon: Receipt },
@@ -72,6 +76,7 @@
     { id: "deadlines", label: "Deadlines", path: "/deadlines", icon: Calendar },
     { id: "plan", label: "Plan", path: "/plan", icon: ChartLine },
     { id: "summary", label: "Year by year", path: "/summary", icon: ChartColumn },
+    { id: "explore", label: "Explore", path: "/explore", icon: ChartPie },
     { id: "checks", label: "Checks", path: "/checks", icon: Search },
     { id: "import", label: "Import", path: "/import", icon: Download },
     { id: "settings", label: "Settings", path: "/settings", icon: SettingsIcon },
@@ -84,8 +89,9 @@
     return { id: p.id, label: p.label, href: p.path + q, icon: p.icon, viewRuns: [] };
   };
   const groups: SidebarGroup[] = $derived([
+    { label: "Assistant", sections: ["ask"].map(section) },
     { label: year ? `Tax year ${year}` : "Tax year", sections: ["checklist", "sheet", "reliefs", "review", "plan", "checks"].map(section) },
-    { label: "All years", sections: ["income", "records", "summary", "deadlines"].map(section) },
+    { label: "All years", sections: ["income", "records", "explore", "summary", "deadlines"].map(section) },
     { label: "Data", sections: ["import", "settings", "values", "formats"].map(section) },
     { label: "Help", sections: ["glossary"].map(section) },
   ]);
@@ -140,7 +146,7 @@
         <strong class="title">{current.label + (year && ["checklist", "sheet", "reliefs", "plan", "checks"].includes(current.id) ? ` ${year}` : "")}</strong>
       {/snippet}
     </TopBar>
-    <main class="workspace">
+    <main class="workspace" class:flush={route.path === "/ask"}>
       {#if error}
         <Notice tone="error" title="taxfold could not load" message={error} />
       {:else if meta}
@@ -157,6 +163,10 @@
           <Reliefs {year} />
         {:else if route.path === "/plan"}
           <Plan {year} />
+        {:else if route.path === "/ask"}
+          {#if year}<Ask {year} />{/if}
+        {:else if route.path === "/explore"}
+          <Explore {year} />
         {:else if route.path === "/summary"}
           <Summary />
         {:else if route.path === "/records"}
@@ -184,13 +194,10 @@
             <button type="button" class="linkish" onclick={() => navigate("/" + q)}>Go to the checklist</button>
           </Notice>
         {/if}
-        <p class="notice muted small">{meta.notice}</p>
+        {#if route.path !== "/ask"}<p class="notice muted small">{meta.notice}</p>{/if}
       {/if}
     </main>
   </div>
-  {#if meta && year}
-    <Ask {year} page={current.id} />
-  {/if}
 </div>
 
 <style>
@@ -212,6 +219,11 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-6);
+  }
+  .workspace.flush {
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
   }
   .brand-row {
     display: flex;

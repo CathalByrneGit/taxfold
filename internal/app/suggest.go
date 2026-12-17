@@ -78,6 +78,10 @@ func (a *App) destination() Destination {
 // in the evidence log whatever the outcome. A blocked destination sends and
 // records nothing.
 func (a *App) callModel(ctx context.Context, purpose string, p *assist.Prompt, fileSHA string, images []llm.Image) (string, error) {
+	return a.callModelTools(ctx, purpose, p, fileSHA, images, nil, nil)
+}
+
+func (a *App) callModelTools(ctx context.Context, purpose string, p *assist.Prompt, fileSHA string, images []llm.Image, tools []llm.Tool, onText func(string)) (string, error) {
 	if d := a.destination(); d.Blocked != "" {
 		return "", fmt.Errorf("%w: %s", errNotSent, d.Blocked)
 	}
@@ -86,7 +90,7 @@ func (a *App) callModel(ctx context.Context, purpose string, p *assist.Prompt, f
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", errNotSent, err)
 	}
-	reply, callErr := client.Complete(ctx, llm.Request{System: p.System, User: p.User, Images: images})
+	reply, callErr := client.Complete(ctx, llm.Request{System: p.System, User: p.User, Images: images, Tools: tools, OnText: onText})
 	call := store.ModelCall{Purpose: purpose, Provider: cfg.Provider, Endpoint: client.Endpoint(), Model: client.Model(),
 		PromptSHA256: p.SHA256, FileSHA256: fileSHA, RowsSent: p.Rows, Outcome: "ok"}
 	if callErr != nil {

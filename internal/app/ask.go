@@ -2,15 +2,16 @@ package app
 
 import (
 	"context"
-	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/CathalByrneGit/taxfold/internal/assist"
 	"github.com/CathalByrneGit/taxfold/internal/llm"
+	"github.com/CathalByrneGit/taxfold/internal/model"
+	"github.com/CathalByrneGit/taxfold/internal/query"
 	"github.com/CathalByrneGit/taxfold/internal/report"
 )
 
@@ -26,34 +27,46 @@ type AskInput struct {
 	Figure   string           `json:"figure"` // a figure ID, or "" for the year as a whole
 	Question string           `json:"question"`
 	History  []assist.AskTurn `json:"history"`
-	// Conversation is the ID returned by an earlier confirmed send.
-	Conversation string `json:"conversation"`
-	// Confirm is the SHA-256 of a prompt the person was shown and agreed to send.
-	Confirm string `json:"confirm"`
+	// Preview returns what would be sent, without sending it.
+	Preview bool `json:"preview"`
+	// OnEvent, if set, hears about each tool call as it starts and finishes.
+	OnEvent func(AskEvent) `json:"-"`
 }
 
-// AskResult is either what would be sent (NeedsConfirm) or an answer.
+// AskEvent is a prompt going to the model ("prompt"), a piece of its answer
+// as it is written ("text"), or a tool call starting
+// ("tool_call") or finishing ("tool_result"), for showing the person what the
+// assistant is doing.
+type AskEvent struct {
+	Type     string          `json:"type"`
+	ID       int             `json:"id"`
+	Name     string          `json:"name,omitempty"`
+	Request  json.RawMessage `json:"request,omitempty"`
+	Response any             `json:"response,omitempty"`
+	Error    string          `json:"error,omitempty"`
+	Prompt   *assist.Prompt  `json:"prompt,omitempty"`
+	Text     string          `json:"text,omitempty"`
+}
+
+// AskResult is an answer, or for a preview only what would be sent.
 type AskResult struct {
 	Destination
-	Prompt       *assist.Prompt `json:"prompt"`
-	NeedsConfirm bool           `json:"needs_confirm"`
-	Conversation string         `json:"conversation,omitempty"`
-	Answer       string         `json:"answer,omitempty"`
+	Prompt *assist.Prompt `json:"prompt"`
+	Answer string         `json:"answer,omitempty"`
+	// Card is set instead of Answer when the assistant wrote a query.
+	Card *AskCard `json:"card,omitempty"`
+	// WhatIf is set instead of Answer when the assistant asked taxfold to
+	// work out a sale.
+	WhatIf *WhatIf `json:"whatif,omitempty"`
+	// WhatIfMany is the same for several holdings sold together.
+	WhatIfMany *WhatIfMany `json:"whatif_many,omitempty"`
 	// Unverified lists numbers in the answer that taxfold did not give the model.
 	Unverified []string `json:"unverified"`
 }
 
-// conversations holds the chats a person has agreed to, in memory only, each
-// tied to the model, the place it runs and the tax year agreed for.
-var conversations = struct {
-	sync.Mutex
-	m map[string]string
-}{m: map[string]string{}}
-
 // Ask answers a question about a year's figures with the person's model. It
-// only reads. Nothing is sent until the person has confirmed: once per chat
-// for a model on this computer, and every message for one that is not
-// (AGENTS.md #8).
+// only reads, and only talks to a model on this computer, so a question is
+// sent without a confirmation step; Preview shows what would go (AGENTS.md #8).
 func (a *App) Ask(ctx context.Context, in AskInput) (*AskResult, error) {
 	in.Question = strings.TrimSpace(in.Question)
 	if in.Question == "" {
@@ -71,31 +84,33 @@ func (a *App) Ask(ctx context.Context, in AskInput) (*AskResult, error) {
 		history = history[len(history)-maxAskTurns:]
 	}
 	res := &AskResult{Destination: a.destination(), Prompt: assist.AskPrompt(facts, history, in.Question), Unverified: []string{}}
+	// Questions about one figure stay with that figure's facts. Questions
+	// about the year can also look through payments and trades.
+	var tools []llm.Tool
+	if in.Figure == "" {
+		res.Prompt = assist.WithExplore(res.Prompt, query.Describe(), in.Year, a.now().Format(model.DateLayout))
+		res.Prompt = assist.WithTags(res.Prompt, in.Question)
+		tools = []llm.Tool{showTool, whatIfTool}
+	}
 	if res.Blocked != "" {
 		return res, nil
 	}
-	scope := fmt.Sprintf("%s|%s|%s|%t|%d", a.Dir, res.Endpoint, res.Model, res.Local, in.Year)
-	conversations.Lock()
-	agreed := res.Local && in.Conversation != "" && conversations.m[in.Conversation] == scope
-	conversations.Unlock()
-	if !agreed && in.Confirm != res.Prompt.SHA256 {
-		res.NeedsConfirm = true
+	if in.Preview {
 		return res, nil
 	}
-	answer, err := a.callModel(ctx, purposeAsk, res.Prompt, "", nil)
-	if err != nil {
-		return res, err
+	said := []string{in.Question}
+	for _, t := range history {
+		said = append(said, t.Question)
 	}
-	res.Answer = strings.TrimSpace(answer)
-	res.Unverified = assist.UnknownNumbers(res.Prompt, res.Answer)
-	if res.Local {
-		res.Conversation = in.Conversation
-		if !agreed {
-			res.Conversation = rand.Text()
-			conversations.Lock()
-			conversations.m[res.Conversation] = scope
-			conversations.Unlock()
-		}
+	var err2 error
+	var got outcome
+	got, err2 = a.answer(ctx, res.Prompt, tools, said, in.OnEvent)
+	res.Answer, res.Card, res.WhatIf, res.WhatIfMany = got.Answer, got.Card, got.WhatIf, got.WhatIfMany
+	if err2 != nil {
+		return res, err2
+	}
+	if res.Card == nil && res.WhatIf == nil && res.WhatIfMany == nil && !strings.HasPrefix(res.Answer, "What price") {
+		res.Unverified = assist.UnknownNumbers(res.Prompt, res.Answer)
 	}
 	return res, nil
 }

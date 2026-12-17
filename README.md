@@ -210,6 +210,21 @@ You can choose Pleias-OCR for PDF statements that have real text in them too
 it reads cleanly, and otherwise renders the pages with `pdftoppm` (from
 poppler-utils) and reads those.
 
+## Explore your payments and trades
+
+The Explore page in the web app shows tables and charts of your payments and
+trades, and `taxfold query 'SELECT ...'` does the same in the terminal
+(`taxfold query` alone lists the tables). Queries run on a throwaway copy and
+cannot change anything.
+
+With a model switched on, the Ask page can write the query for you (each tool
+it uses is shown, with what it was asked and what came back): "chart my dividends
+by month". Type `#` to point a question at your payments or trades. You see the result and the query it wrote. You can also ask "what
+if I sold half my Apple at 210?" and taxfold works out the tax on that sale, or
+on several holdings sold together. It will ask you for a price rather than let
+the model pick one. Models get queries wrong
+sometimes, so check it before relying on a number.
+
 ## Model suggestions (optional, off by default)
 
 For a bank taxfold does not read, a language model can propose the mapping.

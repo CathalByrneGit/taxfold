@@ -53,6 +53,12 @@ type Request struct {
 	System string
 	User   string
 	Images []Image
+	// Tools the model may call. A call comes back from Complete as a reply
+	// that ParseToolCall recognises.
+	Tools []Tool
+	// OnText, if set, asks the server to stream and is called with each piece
+	// of the reply's text as it arrives. Complete still returns the whole reply.
+	OnText func(string)
 }
 
 // Image is one picture sent with a prompt.
@@ -164,6 +170,12 @@ func (c *client) Complete(ctx context.Context, r Request) (string, error) {
 	msgs := []map[string]any{{"role": "system", "content": r.System}, {"role": "user", "content": content}}
 	path := "/v1/chat/completions"
 	body := map[string]any{"model": c.model, "messages": msgs, "temperature": 0}
+	if len(r.Tools) > 0 {
+		body["tools"] = toolSpecs(r.Tools)
+	}
+	if r.OnText != nil {
+		body["stream"] = true
+	}
 	if c.noThink {
 		body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
 	}
@@ -181,6 +193,13 @@ func (c *client) Complete(ctx context.Context, r Request) (string, error) {
 		return "", fmt.Errorf("model at %s: %w", c.endpoint, err)
 	}
 	defer resp.Body.Close()
+	if r.OnText != nil && resp.StatusCode == http.StatusOK && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		text, calls, err := readStream(resp.Body, r.OnText)
+		if err != nil {
+			return "", fmt.Errorf("model at %s: %w", c.endpoint, err)
+		}
+		return c.reply(r, text, calls)
+	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxReplySize+1))
 	if err != nil {
 		return "", fmt.Errorf("model at %s: %w", c.endpoint, err)
@@ -194,17 +213,34 @@ func (c *client) Complete(ctx context.Context, r Request) (string, error) {
 	var out struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content   string `json:"content"`
+				ToolCalls []struct {
+					Function ToolCall `json:"function"`
+				} `json:"tool_calls"`
 			} `json:"message"`
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return "", fmt.Errorf("model at %s: unreadable reply: %w", c.endpoint, err)
 	}
-	text := ""
+	var text string
+	var calls []ToolCall
 	if len(out.Choices) > 0 {
-		text = out.Choices[0].Message.Content
+		m := out.Choices[0].Message
+		text = m.Content
+		for _, tc := range m.ToolCalls {
+			calls = append(calls, tc.Function)
+		}
 	}
+	return c.reply(r, text, calls)
+}
+
+func (c *client) reply(r Request, text string, calls []ToolCall) (string, error) {
+	if len(r.Tools) > 0 && len(calls) > 0 {
+		return encodeToolCalls(calls), nil
+	}
+	// Only a real tool call may look like one.
+	text = strings.TrimLeft(text, "\x00")
 	if strings.TrimSpace(text) == "" {
 		return "", fmt.Errorf("model at %s: empty reply", c.endpoint)
 	}

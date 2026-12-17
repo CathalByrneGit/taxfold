@@ -129,6 +129,7 @@ internal/tui/         `taxfold tui`: Bubble Tea + kit/tui keyboard interface ove
 internal/mcp/         `taxfold mcp`: MCP server (JSON-RPC over stdio) for AI agents.
 internal/llm/         Opt-in model client (OpenAI-compatible); enforces #8 before any request.
 internal/assist/      Builds the redacted prompt for a model; no calls, no tax logic.
+internal/query/       Read-only SQL over a throwaway, redacted in-memory copy of payments and trades.
 internal/fx/          ECB euro reference rates: parse the historical file, look up a date's rate, fetch on request.
 internal/pdf/         Reads page images (and whether pages have text) from PDFs; stdlib only. pdftest writes synthetic PDFs.
 docs/                 User and contributor docs. docs/PLAN.md is the roadmap.
@@ -177,9 +178,18 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
      by default, enabled per profile in settings. Only a model on this
      computer (for example llama.cpp on 127.0.0.1); cloud models were removed
      at the user's request on 2026-12-17 and any other endpoint is refused. Before each call taxfold shows what
-     will be sent, with one exception (approved by the user 2026-12-17): in the
-     Ask assistant, the model is confirmed once per chat. The assistant only
-     reads, and answers from figures taxfold computed. It sends the fewest rows needed, redacts IBANs, PPSNs and
+     will be sent, with one exception (approved by the user 2026-12-17): the Ask
+     page sends without a confirmation step, because the model is local. The
+     person can open the prompt in a sidebar before or after sending; do not
+     add the confirmation back. The assistant only
+     reads, and answers from figures taxfold computed. For questions about the
+     year it may also write a read-only SELECT over payments and trades
+     (approved by the user 2026-12-17): taxfold runs it through
+     `internal/query` and shows the rows to the person with the query; the
+     rows are not sent back to the model and are never tax figures. It may also
+     ask for a what-if sale (approved by the user 2026-12-17): the model only
+     names the holding, amount and price, `App.WhatIf` does the computation,
+     and a price or number of units is used only if the person typed it. It sends the fewest rows needed, redacts IBANs, PPSNs and
      card numbers with `model.Redact`, and records the model, endpoint and a
      SHA-256 of the prompt as evidence. A model's output is only ever a
      proposal (a mapping, a queued suggestion, a flag) that deterministic code

@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/CathalByrneGit/taxfold/internal/money"
+	"go.kenn.io/kit/tui/termtext"
 	"io"
 	"os"
 	"path/filepath"
@@ -93,6 +94,8 @@ Commands:
   report                checklist, figures and deadlines for a tax year
   explain FIGURE-ID     show the records and rules behind a figure
   ask QUESTION [--figure ID] [--send]   ask your model about your figures
+  query 'SELECT ...'    run a read-only SQL query over your payments and trades
+                        ("query" alone lists the tables)
   sheet [--year Y]      where each figure goes on Form 12 / Form 11 / CG1, in
                         the order the form asks for it
   glossary [TERM]       what a term means (CGT, DIRT, deemed disposal...), with its source
@@ -477,6 +480,8 @@ func run(args []string, out io.Writer) error {
 		return cmdPlan(out, a, c)
 	case "summary":
 		return cmdSummary(out, a, c)
+	case "query":
+		return cmdQuery(out, a, c, strings.Join(pos, " "))
 	case "ask":
 		return cmdAsk(out, a, c, strings.Join(pos, " "), figureID, send)
 	case "explain":
@@ -1041,13 +1046,17 @@ func cmdWhatIfMany(out io.Writer, a *app.App, c common, date string, args []stri
 	if c.json {
 		return writeJSON(out, w)
 	}
+	printWhatIfMany(out, w)
+	return nil
+}
+
+func printWhatIfMany(out io.Writer, w *app.WhatIfMany) {
 	fmt.Fprintf(out, "What if you sell these on %s (nothing is stored)\n\n", w.Date)
 	for _, s := range w.Sales {
 		fmt.Fprintf(out, "  %s %s: proceeds %s, cost %s, gain %s\n", report.Qty(s.Qty), s.Asset, s.Proceeds, s.Cost, s.Gain)
 	}
 	fmt.Fprintf(out, "\nTogether: gain %s. %d CGT %s now, %s after. Exit tax %s now, %s after. %s more tax.\n\n%s\n",
 		w.Gain, w.Year, w.CGT.Before, w.CGT.After, w.ExitTax.Before, w.ExitTax.After, w.Extra, w.Notice)
-	return nil
 }
 
 func cmdWhatIf(out io.Writer, a *app.App, c common, f app.SaleForm) error {
@@ -1058,6 +1067,11 @@ func cmdWhatIf(out io.Writer, a *app.App, c common, f app.SaleForm) error {
 	if c.json {
 		return writeJSON(out, w)
 	}
+	printWhatIf(out, w)
+	return nil
+}
+
+func printWhatIf(out io.Writer, w *app.WhatIf) {
 	regime := "CGT"
 	if w.Regime == "exit_tax" {
 		regime = "exit tax"
@@ -1083,7 +1097,6 @@ func cmdWhatIf(out io.Writer, a *app.App, c common, f app.SaleForm) error {
 		fmt.Fprintf(out, "  - %s\n", n)
 	}
 	fmt.Fprintf(out, "\n%s\n", w.Notice)
-	return nil
 }
 
 // cmdDocuments lists the year-end documents to download and keep.
@@ -1876,7 +1889,7 @@ func cmdAsk(out io.Writer, a *app.App, c common, question, figure string, send b
 	if question == "" {
 		return errors.New("usage: taxfold ask QUESTION [--figure ID] [--year Y] [--send]")
 	}
-	in := app.AskInput{Year: c.year, Figure: figure, Question: question}
+	in := app.AskInput{Year: c.year, Figure: figure, Question: question, Preview: !send}
 	res, err := a.Ask(context.Background(), in)
 	if err != nil {
 		return err
@@ -1884,17 +1897,25 @@ func cmdAsk(out io.Writer, a *app.App, c common, question, figure string, send b
 	if res.Blocked != "" {
 		return fmt.Errorf("not sent: %s", res.Blocked)
 	}
-	if send {
-		in.Confirm = res.Prompt.SHA256
-		if res, err = a.Ask(context.Background(), in); err != nil {
-			return err
-		}
-	}
 	if c.json {
 		return writeJSON(out, res)
 	}
-	if res.NeedsConfirm {
+	if !send {
 		fmt.Fprintf(out, "Would send this to %s at %s:\n\n%s\nRun again with --send to ask.\n", res.Model, res.Endpoint, res.Prompt.User)
+		return nil
+	}
+	if res.WhatIf != nil {
+		printWhatIf(out, res.WhatIf)
+		return nil
+	}
+	if res.WhatIfMany != nil {
+		printWhatIfMany(out, res.WhatIfMany)
+		return nil
+	}
+	if res.Card != nil {
+		fmt.Fprintf(out, "%s\n\n", termtext.SanitizeLine(res.Card.Title))
+		printResult(out, res.Card.Result)
+		fmt.Fprintf(out, "\nQuery: %s\n", termtext.SanitizeLine(res.Card.SQL))
 		return nil
 	}
 	fmt.Fprintln(out, res.Answer)

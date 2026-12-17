@@ -112,3 +112,9 @@ func MappingPrompt(data []byte) (*Prompt, error) {
 	p.SHA256 = hex.EncodeToString(sum[:])
 	return p, nil
 }
+
+// RedactText hides IBANs, PPSNs and long numbers in free text, as prompts do.
+func RedactText(s string) string {
+	out, _ := redactCell("", s)
+	return out
+}

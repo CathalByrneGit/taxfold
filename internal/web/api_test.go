@@ -698,7 +698,7 @@ func TestAPIGlossary(t *testing.T) {
 	}
 }
 
-func TestAPIAskNeedsConfirming(t *testing.T) {
+func TestAPIAskPreview(t *testing.T) {
 	s, h := setup(t)
 	hits := 0
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -710,21 +710,81 @@ func TestAPIAskNeedsConfirming(t *testing.T) {
 		t.Fatal(err)
 	}
 	type askResult struct {
-		NeedsConfirm bool   `json:"needs_confirm"`
-		Conversation string `json:"conversation"`
-		Answer       string `json:"answer"`
-		Prompt       struct {
-			SHA256 string `json:"sha256"`
+		Answer string `json:"answer"`
+		Prompt struct {
+			User string `json:"user"`
 		} `json:"prompt"`
 	}
-	var first askResult
-	decode(t, postJSON(t, s, h, "/api/ask", map[string]any{"year": 2026, "question": "why?"}), &first)
-	if !first.NeedsConfirm || hits != 0 {
-		t.Fatalf("first = %+v, hits = %d", first, hits)
+	var preview askResult
+	decode(t, postJSON(t, s, h, "/api/ask", map[string]any{"year": 2026, "question": "why?", "preview": true}), &preview)
+	if !strings.Contains(preview.Prompt.User, "why?") || hits != 0 {
+		t.Fatalf("preview = %+v, hits = %d", preview, hits)
 	}
 	var sent askResult
-	decode(t, postJSON(t, s, h, "/api/ask", map[string]any{"year": 2026, "question": "why?", "confirm": first.Prompt.SHA256}), &sent)
-	if sent.Answer != "Because." || sent.Conversation == "" || hits != 1 {
+	decode(t, postJSON(t, s, h, "/api/ask", map[string]any{"year": 2026, "question": "why?"}), &sent)
+	if sent.Answer != "Because." || hits != 1 {
 		t.Fatalf("sent = %+v, hits = %d", sent, hits)
+	}
+}
+
+func TestAPIQuery(t *testing.T) {
+	s, h := setup(t)
+	var res struct {
+		Columns []string `json:"columns"`
+		Rows    [][]any  `json:"rows"`
+	}
+	decode(t, postJSON(t, s, h, "/api/query", map[string]any{"sql": "SELECT 1 AS one"}), &res)
+	if len(res.Columns) != 1 || res.Columns[0] != "one" || len(res.Rows) != 1 {
+		t.Fatalf("got %+v", res)
+	}
+	if body := postJSON(t, s, h, "/api/query", map[string]any{"sql": "DELETE FROM payments"}).Body.String(); !strings.Contains(body, "only SELECT") {
+		t.Fatalf("a write was not refused: %s", body)
+	}
+}
+
+func TestAPIAskStreamShowsToolCalls(t *testing.T) {
+	s, h := setup(t)
+	calls := 0
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		sql := "SELECT nope"
+		if calls > 1 {
+			sql = "SELECT 1 AS n"
+		}
+		args, _ := json.Marshal(map[string]string{"title": "T", "sql": sql, "chart": "table"})
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{
+			"tool_calls": []any{map[string]any{"function": map[string]any{"name": "show", "arguments": string(args)}}}}}}})
+	}))
+	defer fake.Close()
+	if err := s.a.SetModel(model.ModelSettings{Enabled: true, Provider: "openai", Name: "fake", Endpoint: fake.URL}); err != nil {
+		t.Fatal(err)
+	}
+	type line struct {
+		Type  string `json:"type"`
+		Error string `json:"error"`
+	}
+	read := func(body map[string]any) []line {
+		t.Helper()
+		dec := json.NewDecoder(postJSON(t, s, h, "/api/ask/stream", body).Body)
+		var out []line
+		for dec.More() {
+			var l line
+			if err := dec.Decode(&l); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, l)
+		}
+		return out
+	}
+	got := read(map[string]any{"year": 2026, "question": "one?"})
+	var types []string
+	for _, l := range got {
+		types = append(types, l.Type)
+	}
+	if strings.Join(types, " ") != "prompt tool_call tool_result prompt tool_call tool_result done" {
+		t.Fatalf("events = %v", types)
+	}
+	if got[2].Error == "" || got[5].Error != "" {
+		t.Fatalf("the failed query and its retry should both show: %+v", got)
 	}
 }
