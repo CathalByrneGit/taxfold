@@ -103,6 +103,8 @@ Commands:
                         per institution
   plan                  what you can still do this year: tax-free room for gains,
                         when tax on a sale is due, the 4-week rule, your holdings
+  whatif BTC=0.5@60000 ETH=all@1300
+                        several sales together (ASSET=UNITS@PRICE), sharing one exemption
   whatif ASSET --price P [--qty N] [--date D]
                         the tax on a sale you are considering (price per unit
                         after fees, or --total); nothing is stored
@@ -459,6 +461,9 @@ func run(args []string, out io.Writer) error {
 		}
 		return nil
 	case "whatif":
+		if len(pos) > 0 && strings.Contains(pos[0], "@") {
+			return cmdWhatIfMany(out, a, c, sale.Date, pos)
+		}
 		if len(pos) != 1 {
 			return errors.New("usage: taxfold whatif ASSET --price P [--qty N] [--total T] [--date YYYY-MM-DD]")
 		}
@@ -935,6 +940,35 @@ func cmdReliefs(out io.Writer, a *app.App, c common, pos []string, f app.ReliefF
 }
 
 // cmdWhatIf shows the tax on a sale the person is considering.
+func cmdWhatIfMany(out io.Writer, a *app.App, c common, date string, args []string) error {
+	var forms []app.SaleForm
+	for _, arg := range args {
+		asset, rest, ok1 := strings.Cut(arg, "=")
+		units, price, ok2 := strings.Cut(rest, "@")
+		if !ok1 || !ok2 {
+			return fmt.Errorf("whatif: %q: write each sale as ASSET=UNITS@PRICE, e.g. BTC=0.5@60000 or ETH=all@1300", arg)
+		}
+		if strings.EqualFold(units, "all") {
+			units = ""
+		}
+		forms = append(forms, app.SaleForm{Asset: asset, Qty: units, Price: price})
+	}
+	w, err := a.WhatIfMany(date, forms)
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, w)
+	}
+	fmt.Fprintf(out, "What if you sell these on %s (nothing is stored)\n\n", w.Date)
+	for _, s := range w.Sales {
+		fmt.Fprintf(out, "  %s %s: proceeds %s, cost %s, gain %s\n", report.Qty(s.Qty), s.Asset, s.Proceeds, s.Cost, s.Gain)
+	}
+	fmt.Fprintf(out, "\nTogether: gain %s. %d CGT %s now, %s after. Exit tax %s now, %s after. %s more tax.\n\n%s\n",
+		w.Gain, w.Year, w.CGT.Before, w.CGT.After, w.ExitTax.Before, w.ExitTax.After, w.Extra, w.Notice)
+	return nil
+}
+
 func cmdWhatIf(out io.Writer, a *app.App, c common, f app.SaleForm) error {
 	w, err := a.WhatIf(f)
 	if err != nil {

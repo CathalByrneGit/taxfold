@@ -289,6 +289,18 @@ export interface TradeEdit {
   note?: string;
 }
 
+export interface WhatIfManyResult {
+  year: number;
+  date: string;
+  sales: { asset: string; qty: number; proceeds: Amount; cost: Amount; gain: Amount }[];
+  proceeds: Amount;
+  cost: Amount;
+  gain: Amount;
+  cgt: { before: Amount; after: Amount };
+  exit_tax: { before: Amount; after: Amount };
+  extra: Amount;
+}
+
 export interface LivePrices {
   enabled: boolean;
   fetched?: string;

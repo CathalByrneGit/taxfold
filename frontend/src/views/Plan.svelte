@@ -2,7 +2,7 @@
   import Glossed from "../components/Glossed.svelte";
   import { Button, Chip, MetricCard, Notice, Spinner, Table, TableHeaderCell, TableSort } from "@kenn-io/kit-ui";
   import { get, money, post, qty, type LivePrices, type Plan, type PlanHolding } from "../lib/api";
-  import WhatIf from "../components/WhatIf.svelte";
+  import WhatIf from "../components/WhatIfMany.svelte";
 
   let { year }: { year: number } = $props();
   let plan = $state<Plan | null>(null);

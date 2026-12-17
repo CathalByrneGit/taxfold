@@ -112,6 +112,13 @@ func TestAPITradeEdit(t *testing.T) {
 	}
 }
 
+func TestAPIWhatIfMany(t *testing.T) {
+	s, h := setup(t)
+	if w := postJSON(t, s, h, "/api/whatif/many", map[string]any{"sales": []any{}}); w.Code != http.StatusBadRequest {
+		t.Fatalf("no sales: %d", w.Code)
+	}
+}
+
 func TestAPIWarningDone(t *testing.T) {
 	s, h := setup(t)
 	if _, err := s.a.Import("aib.csv", mustRead(t, "aib_2026.csv"), ""); err != nil {

@@ -107,6 +107,7 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/settings/fx", s.apiSettingsFX)
 	mux.HandleFunc("POST /api/settings/withholding-from", s.apiWithholdingFrom)
 	mux.HandleFunc("POST /api/trades/edit", s.apiTradeEdit)
+	mux.HandleFunc("POST /api/whatif/many", s.apiWhatIfMany)
 	mux.HandleFunc("GET /api/warnings", s.apiWarnings)
 	mux.HandleFunc("GET /api/warnings/done", s.apiWarningsDone)
 	mux.HandleFunc("POST /api/warnings/done", s.apiWarningsDoneSet)
@@ -166,6 +167,19 @@ func (s *Server) apiWarningsDoneSet(w http.ResponseWriter, r *http.Request) {
 	}
 	done, err := s.a.DoneWarnings(in.Year)
 	writeAPI(w, done, err)
+}
+
+func (s *Server) apiWhatIfMany(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Date  string         `json:"date"`
+		Sales []app.SaleForm `json:"sales"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	res, err := s.a.WhatIfMany(in.Date, in.Sales)
+	writeAPI(w, res, err)
 }
 
 func (s *Server) apiWarnings(w http.ResponseWriter, r *http.Request) {
