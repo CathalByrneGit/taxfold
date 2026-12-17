@@ -172,7 +172,15 @@ const (
 	ClassShare  AssetClass = "share"  // CGT
 	ClassCrypto AssetClass = "crypto" // CGT
 	ClassFund   AssetClass = "fund"   // funds and ETFs: exit tax, not CGT
+	// ClassCommodity is gold, silver and other metals held as bullion or
+	// through a broker: CGT like crypto, and like crypto not a security, so
+	// the 4-week share matching rule does not apply.
+	ClassCommodity AssetClass = "commodity"
 )
+
+// IsOtherAsset reports whether a class is a chargeable asset that is not a
+// security: crypto and commodities. CGT applies; share matching (s581) does not.
+func (c AssetClass) IsOtherAsset() bool { return c == ClassCrypto || c == ClassCommodity }
 
 // ParseClass reads a class from a template cell. Empty means share.
 func ParseClass(s string) (AssetClass, error) {
@@ -183,8 +191,10 @@ func ParseClass(s string) (AssetClass, error) {
 		return ClassCrypto, nil
 	case "fund", "etf", "ucits":
 		return ClassFund, nil
+	case "commodity", "commodities", "metal", "gold", "silver", "bullion":
+		return ClassCommodity, nil
 	}
-	return "", fmt.Errorf("unknown asset class %q (want share, crypto or fund)", s)
+	return "", fmt.Errorf("unknown asset class %q (want share, crypto, fund or commodity)", s)
 }
 
 // IsFund reports whether a trade is in a fund or ETF.

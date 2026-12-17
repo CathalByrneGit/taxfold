@@ -254,7 +254,7 @@ func (a *App) whatIfNotes(w *WhatIf, rules ie.Rules) []string {
 	window := int(rules.ShareWindowDays.Value)
 	t, _ := time.Parse(model.DateLayout, w.Date)
 	since := t.AddDate(0, 0, -window).Format(model.DateLayout)
-	if w.Class != model.ClassCrypto {
+	if !w.Class.IsOtherAsset() {
 		for _, l := range w.Lots {
 			if l.Date >= since && l.Date <= w.Date {
 				notes = append(notes, fmt.Sprintf("Shares bought on %s, within 4 weeks before the sale, are matched first, latest first, not your oldest ones (TCA 1997 s581).", l.Date))

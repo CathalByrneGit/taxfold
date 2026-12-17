@@ -187,7 +187,7 @@ func (a *App) Plan(year int) (*Plan, error) {
 				ph.Recent = append(ph.Recent, l)
 			}
 		}
-		if len(ph.Recent) > 0 && h.Class != model.ClassCrypto {
+		if len(ph.Recent) > 0 && !h.Class.IsOtherAsset() {
 			p.Warnings = append(p.Warnings, fmt.Sprintf("You bought %s within the last 4 weeks. A sale before %s is matched with those shares first, latest first, not your oldest ones (TCA 1997 s581).",
 				h.Asset, until(ph.Recent[len(ph.Recent)-1].Date)))
 		}
@@ -196,7 +196,7 @@ func (a *App) Plan(year int) (*Plan, error) {
 	// A loss on shares sold in the last 4 weeks is restricted if you buy
 	// the same shares back before the 4 weeks are up.
 	for _, d := range res.Disposals {
-		if p.Open && d.Gain.Minor < 0 && d.RestrictedLoss.Minor == 0 && d.Date >= since && d.Date <= today && !isCrypto(res, d.Asset) {
+		if p.Open && d.Gain.Minor < 0 && d.RestrictedLoss.Minor == 0 && d.Date >= since && d.Date <= today && !isOtherAsset(res, d.Asset) {
 			p.Warnings = append(p.Warnings, fmt.Sprintf("You sold %s at a loss of %s on %s. Buying %s back on or before %s would restrict that loss (TCA 1997 s581): it could then only be used against a gain on the shares bought back.",
 				d.Asset, money.New(-d.Gain.Minor, "EUR"), d.Date, d.Asset, until(d.Date)))
 		}
@@ -204,10 +204,10 @@ func (a *App) Plan(year int) (*Plan, error) {
 	return p, nil
 }
 
-func isCrypto(res *ie.Result, asset string) bool {
+func isOtherAsset(res *ie.Result, asset string) bool {
 	for _, h := range res.Holdings {
 		if h.Asset == asset {
-			return h.Class == model.ClassCrypto
+			return h.Class.IsOtherAsset()
 		}
 	}
 	return false

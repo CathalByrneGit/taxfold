@@ -723,7 +723,7 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 			if resolved[t.Date+"|"+t.Asset] {
 				continue
 			}
-			if t.Class == model.ClassCrypto {
+			if t.Class.IsOtherAsset() {
 				msg := fmt.Sprintf("%s %s was received into the account on %s. taxfold has not added it: if it is your own coins coming back (from another wallet, or from staking), "+
 					"they are already counted or were bought elsewhere; enter any purchase taxfold has not seen in the trades template.", qtyText(t.Qty), t.Asset, t.Date)
 				if t.Qty < 0 {
@@ -776,7 +776,7 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 			lots = append(lots, l.id)
 		}
 		windowStart := addDays(t.Date, -window)
-		share := t.Class != model.ClassCrypto
+		share := !t.Class.IsOtherAsset()
 		// s581(1)-(2): shares sold are first identified with shares of the same
 		// class acquired in the 4 weeks before the sale, latest first; only the
 		// excess is matched first in, first out.

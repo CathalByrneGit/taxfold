@@ -324,7 +324,7 @@ func cgtLines(res *Result, trades []model.Trade, rules Rules, form, src string, 
 	var refShares, refOther []string
 	for _, d := range res.Disposals {
 		ids = append(ids, d.TradeID)
-		if class[d.TradeID] == model.ClassCrypto {
+		if class[d.TradeID].IsOtherAsset() {
 			nOther++
 			consOther += d.Proceeds.Minor
 			refOther = append(refOther, d.TradeID)

@@ -173,10 +173,10 @@ func (a *App) EditTrade(f TradeEditForm) (Value, error) {
 	}
 	switch c := model.AssetClass(strings.TrimSpace(f.Class)); c {
 	case "":
-	case model.ClassShare, model.ClassFund, model.ClassCrypto:
+	case model.ClassShare, model.ClassFund, model.ClassCrypto, model.ClassCommodity:
 		e.Class = c
 	default:
-		return Value{}, errors.New("type must be share, fund or crypto")
+		return Value{}, errors.New("type must be share, fund, crypto or commodity")
 	}
 	v, err := a.addValue(ValueTradeEdit, e)
 	if err != nil {

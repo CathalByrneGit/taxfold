@@ -26,7 +26,7 @@ func (a *App) taxFreeQty(year int, h ie.Holding, price, date string, room, baseT
 		return 0, 0, false
 	}
 	order := h.Lots
-	if h.Class != model.ClassCrypto {
+	if !h.Class.IsOtherAsset() {
 		t, _ := time.Parse(model.DateLayout, date)
 		since := t.AddDate(0, 0, -int(rules.ShareWindowDays.Value)).Format(model.DateLayout)
 		var recent, rest []ie.HoldingLot

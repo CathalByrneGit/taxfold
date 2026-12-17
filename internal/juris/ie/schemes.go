@@ -56,7 +56,12 @@ func computeSchemes(res *Result, year int, trades []model.Trade, rules Rules) {
 	}
 
 	for _, t := range trades {
-		if t.Side == model.Buy && t.Scheme == "" && !t.IsFund() && t.Class != model.ClassCrypto && t.Total.Minor == 0 && t.Year() <= year {
+		if t.Side == model.Buy && t.Class == model.ClassCommodity && t.Total.Minor == 0 && t.Year() <= year {
+			res.Flags = append(res.Flags, Flag{ID: "commodity.zero-cost." + t.ID, Refs: []string{t.ID},
+				Message: fmt.Sprintf("%s %s was bought on %s, but the export gives no euro amount, so taxfold has counted its cost as nothing. "+
+					"Edit the trade and enter what you paid in euro (fees included); until then a sale is taxed on its whole price.", qtyText(t.Qty), t.Asset, t.Date)})
+		}
+		if t.Side == model.Buy && t.Scheme == "" && !t.IsFund() && !t.Class.IsOtherAsset() && t.Total.Minor == 0 && t.Year() <= year {
 			res.Flags = append(res.Flags, Flag{ID: "shares.zero-cost." + t.ID, Refs: []string{t.ID},
 				Message: fmt.Sprintf("%s %s came in on %s at no cost. If they came from your employer (RSUs, free or matching shares), "+
 					"their market value that day is your CGT cost: import them again with scheme rsu and market_value_eur. "+

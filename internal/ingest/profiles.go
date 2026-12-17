@@ -181,41 +181,14 @@ func join(parts ...string) string {
 }
 
 func init() {
-	// Revolut account statement CSV.
+	// Revolut account statement CSV. The same export also carries the metals
+	// account (XAU, XAG, ...): a row in a metal is a trade, not cash.
 	register(&Profile{
 		Name: "revolut", Institution: "Revolut",
 		Headers: []string{"type", "product", "started date", "completed date", "description", "amount", "fee", "currency", "state"},
-		Notes:   "Account statement export. Rows not in state COMPLETED are skipped. Fees are netted into the amount.",
-		Record: func(r row) (*draft, error) {
-			if !strings.EqualFold(r.get("state"), "completed") {
-				return nil, nil
-			}
-			cur := r.get("currency")
-			amt, err := parseAmount(r.get("amount"), cur)
-			if err != nil {
-				return nil, err
-			}
-			fee, err := optionalAmount(r.get("fee"), cur)
-			if err != nil {
-				return nil, err
-			}
-			if fee.Minor < 0 {
-				fee.Minor = -fee.Minor
-			}
-			if amt, err = amt.Sub(fee); err != nil {
-				return nil, err
-			}
-			date, err := parseDate(r.get("completed date"), iso...)
-			if err != nil {
-				return nil, err
-			}
-			bal, err := optionalBalance(r, "balance", cur)
-			if err != nil {
-				return nil, err
-			}
-			return &draft{Date: date, Amount: amt, Account: r.get("product"), Balance: bal,
-				Description: join(r.get("type"), r.get("description"))}, nil
-		},
+		Notes: "Account statement export. Rows not in state COMPLETED are skipped. Fees are netted into the amount. " +
+			"Rows in gold, silver, platinum or palladium become commodity trades; the export has no euro amounts for them, so you enter what you paid.",
+		Row: revolutRow,
 	})
 
 	// bunq CSV export (semicolon or comma separated, decimal comma tolerated).
