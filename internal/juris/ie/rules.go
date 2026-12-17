@@ -23,8 +23,12 @@ type Value struct {
 
 // Rules is the rule set for one tax year.
 type Rules struct {
-	Year              int
+	Year int
+	// CGTRate is the main rate. In a year the rate changed it is the later
+	// one, and CGTEarlierRate applies to disposals before CGTRateFrom.
 	CGTRate           Value
+	CGTEarlierRate    Value
+	CGTRateFrom       string
 	CGTExemption      Value
 	DIRTRate          Value
 	DWTRate           Value
@@ -125,6 +129,7 @@ func base(year int) Rules {
 var table = map[int]Rules{
 	2026: func() Rules {
 		r := base(2026)
+		r.CGTEarlierRate, r.CGTRate, r.CGTRateFrom = r.CGTRate, cgtRate31(), cgtRateChange
 		r.ExitTaxRate = Value{"ie.exit.rate.2026", "Exit tax on funds and ETFs (from 1 Jan 2026)", 3800, "bps", srcExitTax2026}
 		// Budget 2026: the 2% band rises to €28,700 from 1 January 2026.
 		r.USCExempt = Value{"ie.usc.exempt.2026", "USC: no USC if total income is at or below", 1300000, "EUR cents", srcUSC}
@@ -142,6 +147,7 @@ var table = map[int]Rules{
 	}(),
 	2027: func() Rules {
 		r := base(2027)
+		r.CGTRate = cgtRate31()
 		r.ExitTaxRate = Value{"ie.exit.rate.2027", "Exit tax on funds and ETFs (from 1 Jan 2027)", 3500, "bps", srcExitTax2027}
 		return r
 	}(),
@@ -169,6 +175,9 @@ func Years() []int {
 // All lists the year's values for display and `taxfold explain`.
 func (r Rules) All() []Value {
 	vs := []Value{r.CGTRate, r.CGTExemption, r.DIRTRate, r.DWTRate, r.ExitTaxRate, r.NonPAYENetLimit, r.NonPAYEGrossLimit, r.ShareWindowDays}
+	if r.CGTEarlierRate.ID != "" {
+		vs = append(vs, r.CGTEarlierRate)
+	}
 	if r.USCExempt.ID != "" {
 		vs = append(vs, r.USCExempt)
 	}

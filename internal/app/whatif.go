@@ -208,7 +208,7 @@ func (a *App) WhatIf(f SaleForm) (*WhatIf, error) {
 				w.Due, w.DueSource = dl.Date, dl.Source
 			}
 		}
-		w.Rules = []string{rules.CGTRate.ID, rules.CGTExemption.ID, rules.ShareWindowDays.ID}
+		w.Rules = []string{rules.CGTRateOn(date).ID, rules.CGTExemption.ID, rules.ShareWindowDays.ID}
 	}
 	tax := func(r *ie.Result) money.Amount {
 		if f, ok := r.Figure(taxID); ok {
@@ -268,7 +268,7 @@ func (a *App) whatIfNotes(w *WhatIf, rules ie.Rules) []string {
 	switch {
 	case w.Gain.Minor > 0 && w.Extra.Minor == 0:
 		notes = append(notes, "The gain is covered by this year's annual exemption and losses, so no tax is due on it.")
-	case w.Gain.Minor > 0 && w.Extra.Minor < w.Gain.MulRate(rules.CGTRate.Value).Minor:
+	case w.Gain.Minor > 0 && w.Extra.Minor < w.Gain.MulRate(rules.CGTRateOn(w.Date).Value).Minor:
 		notes = append(notes, "Part of the gain is covered by this year's annual exemption and losses.")
 	case w.Gain.Minor < 0 && w.Extra.Minor < 0:
 		notes = append(notes, "The loss reduces the CGT on your other gains this year.")

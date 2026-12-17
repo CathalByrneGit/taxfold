@@ -890,6 +890,7 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 	res.Disposals = disposals
 
 	var gainsInit, lossesInit, gainsLater, lossesLater, restricted, released int64
+	var earlierInit int64 // gains from before a mid-year rate change; all fall before December
 	var ids, restrictedIDs, releasedIDs []string
 	for _, d := range disposals {
 		ids = append(ids, d.TradeID)
@@ -910,6 +911,9 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		switch {
 		case d.Period == "initial" && g >= 0:
 			gainsInit += g
+			if d.Date < rules.CGTRateFrom {
+				earlierInit += g
+			}
 		case d.Period == "initial":
 			lossesInit -= g
 		case g >= 0:
@@ -919,23 +923,27 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		}
 	}
 	exempt := rules.CGTExemption.Value
-	rate := rules.CGTRate.Value
 
 	// Tax on net gains above the exemption. The initial-period payment uses
 	// gains and losses up to 30 November; the later payment is the balance.
-	taxOn := func(net int64) money.Amount { return eur(max(0, net-exempt)).MulRate(rate) }
-	taxInit := taxOn(gainsInit - lossesInit - carried)
+	taxInit := eur(rules.cgtTax(rules.cgtCharge(gainsInit, earlierInit, lossesInit+carried+exempt)))
 	netYear := gainsInit + gainsLater - lossesInit - lossesLater - carried
-	taxYear := taxOn(netYear)
+	atEarlier, atCurrent := rules.cgtCharge(gainsInit+gainsLater, earlierInit, lossesInit+lossesLater+carried+exempt)
+	taxYear := eur(rules.cgtTax(atEarlier, atCurrent))
 	taxLater := eur(max(0, taxYear.Minor-taxInit.Minor))
 
 	cgtRules := []string{rules.CGTRate.ID, rules.CGTExemption.ID}
+	taxNote := ""
+	if rules.CGTEarlierRate.ID != "" {
+		cgtRules = append(cgtRules, rules.CGTEarlierRate.ID)
+		taxNote = "33% on sales up to 6 October 2026 and 31% from 7 October. Losses and the exemption come off the 33% gains first. Source: " + srcCGTRateOrder
+	}
 	res.Figures = append(res.Figures,
 		Figure{ID: "cgt.gains", Label: "Chargeable gains", Form: "CG1", Amount: eur(gainsInit + gainsLater), Sources: ids, Rules: cgtRules},
 		Figure{ID: "cgt.losses", Label: "Allowable losses this year", Form: "CG1", Amount: eur(lossesInit + lossesLater), Sources: ids, Rules: cgtRules},
 		Figure{ID: "cgt.losses.carried", Label: "Losses carried forward from earlier years", Form: "CG1", Amount: eur(carried), Rules: cgtRules},
 		Figure{ID: "cgt.net", Label: "Net gains after losses", Form: "CG1", Amount: eur(netYear), Sources: ids, Rules: cgtRules},
-		Figure{ID: "cgt.tax", Label: "CGT due for the year", Form: "CG1", Amount: taxYear, Sources: ids, Rules: cgtRules},
+		Figure{ID: "cgt.tax", Label: "CGT due for the year", Form: "CG1", Amount: taxYear, Sources: ids, Rules: cgtRules, Note: taxNote},
 	)
 	// The net gain charged, split by when it arose (CG1 lines 24 and 25):
 	// gains to 30 November first, as the payment rule counts them.
@@ -944,6 +952,9 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		res.Figures = append(res.Figures,
 			Figure{ID: "cgt.charged.initial", Label: "Net gain charged that arose 1 January to 30 November", Form: "CG1", Amount: eur(chargedInit), Sources: ids, Rules: cgtRules},
 			Figure{ID: "cgt.charged.later", Label: "Net gain charged that arose in December", Form: "CG1", Amount: eur(charged - chargedInit), Sources: ids, Rules: cgtRules})
+		if atEarlier > 0 {
+			res.Figures = append(res.Figures, Figure{ID: "cgt.charged.earlier-rate", Label: "Part of the net gain charged at 33% (sales up to 6 October)", Form: "CG1", Amount: eur(atEarlier), Sources: ids, Rules: cgtRules})
+		}
 	}
 	if released > 0 {
 		res.Figures = append(res.Figures, Figure{ID: "cgt.losses.released", Label: "Earlier 4-week-restricted losses set against gains on the shares bought back (included in allowable losses)",

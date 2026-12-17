@@ -35,8 +35,9 @@ func TestWhatIf(t *testing.T) {
 		// Selling all 15 at €300 = €4,500, cost €2,250: gain €2,250.
 		// Tax (€2,250 - €1,270) x 33% = €323.40, due 15 December (sold before 1 December).
 		{"above exemption", SaleForm{Asset: "GAIN", Price: "300"}, 225000, 32340, 225000, "2026-12-15", "Part of the gain", ""},
-		// The same sale in December is paid by 31 January.
-		{"december", SaleForm{Asset: "GAIN", Total: "4500", Date: "2026-12-10"}, 225000, 32340, 225000, "2027-01-31", "", ""},
+		// The same sale in December is taxed at 31% (the rate from 7 October 2026),
+		// €303.80, and paid by 31 January.
+		{"december", SaleForm{Asset: "GAIN", Total: "4500", Date: "2026-12-10"}, 225000, 30380, 225000, "2027-01-31", "", ""},
 		// A loss: 10 at €50 = €500 against the 2025 lot's €1,000 (first in, first out; the May buy is
 		// outside the 4 weeks): a €500 loss with no other gains, so it carries forward.
 		{"loss", SaleForm{Asset: "GAIN", Qty: "10", Price: "50", Date: "2026-08-01"}, -50000, 0, 100000, "", "carry forward", ""},

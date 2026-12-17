@@ -144,10 +144,10 @@ func TestCGTFIFOAndExemption(t *testing.T) {
 func TestCGTRevenueExampleAndPeriods(t *testing.T) {
 	// Revenue example: gain €4,050, less €1,270 exemption = €2,780 at 33% = €917.40.
 	trades := []model.Trade{
-		trade("b", "2026-01-10", "XYZ", model.Buy, 100*model.QtyScale, 600000),
-		trade("s", "2026-12-10", "XYZ", model.Sell, 100*model.QtyScale, 1005000),
+		trade("b", "2025-01-10", "XYZ", model.Buy, 100*model.QtyScale, 600000),
+		trade("s", "2025-12-10", "XYZ", model.Sell, 100*model.QtyScale, 1005000),
 	}
-	res, err := Compute(2026, nil, trades, model.DefaultSettings())
+	res, err := Compute(2025, nil, trades, model.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}

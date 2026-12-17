@@ -63,7 +63,7 @@ Run `taxfold explain <ID>` to see the records and rules behind a figure.
 
 ## Rules used
 
-- `ie.cgt.rate` Capital gains tax rate: 33% ([source](https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/how-to-calculate-CGT.aspx))
+- `ie.cgt.rate.from-2026-10-07` Capital gains tax rate, disposals on or after 7 October 2026: 31% ([source](https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/how-to-calculate-CGT.aspx))
 - `ie.cgt.exemption` Annual CGT personal exemption: €1270.00 ([source](https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/what-is-exempt-from-cgt.aspx))
 - `ie.dirt.rate` DIRT rate (also applies to untaxed EU deposit interest): 33% ([source](https://www.ccpc.ie/consumers/money/saving/saving-in-other-eu-countries/))
 - `ie.dwt.rate` Dividend withholding tax on Irish dividends: 25% ([source](https://revenue.ie/en/additional-incomes/dividend-income/index.aspx))
@@ -71,6 +71,7 @@ Run `taxfold explain <ID>` to see the records and rules behind a figure.
 - `ie.nonpaye.net` Net non-PAYE income limit for Form 12: €5000.00 ([source](https://revenue.ie/en/additional-incomes/do-you-need-to-submit-a-tax-return/index.aspx))
 - `ie.nonpaye.gross` Gross non-PAYE income limit for Form 12: €30000.00 ([source](https://revenue.ie/en/additional-incomes/do-you-need-to-submit-a-tax-return/index.aspx))
 - `ie.cgt.s581.window` Shares bought and sold within 4 weeks: identification and loss restriction (TCA 1997 s581): 28 days ([source](https://www.revenue.ie/en/tax-professionals/tdm-wm/income-tax-capital-gains-tax-corporation-tax/part-19/19-04-03.pdf))
+- `ie.cgt.rate` Capital gains tax rate: 33% ([source](https://www.revenue.ie/en/gains-gifts-and-inheritance/transfering-an-asset/how-to-calculate-CGT.aspx))
 - `ie.usc.exempt.2026` USC: no USC if total income is at or below: €13000.00 ([source](https://www.revenue.ie/en/jobs-and-pensions/usc/standard-rates-thresholds.aspx))
 - `ie.usc.band1.2026` USC 0.5% band: income up to: €12012.00 ([source](https://www.revenue.ie/en/jobs-and-pensions/usc/standard-rates-thresholds.aspx))
 - `ie.usc.rate1.2026` USC rate on the first band: 0.50% ([source](https://www.revenue.ie/en/jobs-and-pensions/usc/standard-rates-thresholds.aspx))
