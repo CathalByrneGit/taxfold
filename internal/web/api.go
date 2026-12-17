@@ -127,6 +127,7 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/prices/shares/update", s.apiSharePricesUpdate)
 	mux.HandleFunc("POST /api/prices/manual", s.apiManualPrice)
 	mux.HandleFunc("POST /api/metals/costs", s.apiMetalCosts)
+	mux.HandleFunc("POST /api/reorgs/estimate", s.apiReorgEstimates)
 	mux.HandleFunc("GET /api/files", s.apiFileView)
 	mux.HandleFunc("POST /api/income", s.apiIncome)
 	mux.HandleFunc("GET /api/values", s.apiValues)
@@ -281,6 +282,27 @@ func (s *Server) apiMetalCosts(w http.ResponseWriter, r *http.Request) {
 		est, err = s.a.EstimateMetalCosts(r.Context())
 	}
 	writeAPI(w, map[string]any{"estimates": est, "applied": in.Apply && err == nil}, err)
+}
+
+// apiReorgEstimates proposes market values for mergers that gave new shares,
+// from Yahoo's close on the day; with apply it also saves them as
+// reorganisations, each with a note saying it is an estimate.
+func (s *Server) apiReorgEstimates(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Apply bool `json:"apply"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	var res *app.ReorgEstimates
+	var err error
+	if in.Apply {
+		res, err = s.a.ApplyReorgEstimates(r.Context())
+	} else {
+		res, err = s.a.EstimateReorgs(r.Context())
+	}
+	writeAPI(w, map[string]any{"estimates": res, "applied": in.Apply && err == nil}, err)
 }
 
 func (s *Server) apiManualPrice(w http.ResponseWriter, r *http.Request) {

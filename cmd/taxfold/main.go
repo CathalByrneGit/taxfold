@@ -756,6 +756,43 @@ func cmdPricesMetals(out io.Writer, a *app.App, c common, pos []string) error {
 	return nil
 }
 
+// cmdPricesMergers proposes market values for mergers that gave new shares,
+// from Yahoo's close on the day; "apply" saves them as reorganisations.
+func cmdPricesMergers(out io.Writer, a *app.App, c common, pos []string) error {
+	if len(pos) > 1 || len(pos) == 1 && pos[0] != "apply" {
+		return errors.New("usage: taxfold prices mergers [apply]")
+	}
+	var res *app.ReorgEstimates
+	var err error
+	if len(pos) == 1 {
+		res, err = a.ApplyReorgEstimates(context.Background())
+	} else {
+		res, err = a.EstimateReorgs(context.Background())
+	}
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return writeJSON(out, res)
+	}
+	for _, e := range res.Estimates {
+		fmt.Fprintf(out, "%s  %s %s -> %s %s  close of %s on %s: %s %s  ->  new shares worth %s, cash %s\n",
+			e.Date, e.FromQty, e.From, e.ToQty, e.To, e.NewValue.Symbol, e.NewValue.PriceDate, e.NewValue.Price, e.NewValue.Currency, e.NewValue.EUR, e.Cash)
+	}
+	for _, s := range res.Skipped {
+		fmt.Fprintln(out, "not estimated: "+s)
+	}
+	switch {
+	case len(res.Estimates) == 0 && len(res.Skipped) == 0:
+		fmt.Fprintln(out, "No merger is waiting for a value.")
+	case len(pos) == 1:
+		fmt.Fprintf(out, "Saved %d estimates as reorganisations. They are estimates, not broker figures; remove one on the Values page to undo it.\n", len(res.Estimates))
+	case len(res.Estimates) > 0:
+		fmt.Fprintln(out, "Estimates only, nothing saved. Run `taxfold prices mergers apply` to save them as reorganisations.")
+	}
+	return nil
+}
+
 func cmdPrices(out io.Writer, a *app.App, c common, pos []string) error {
 	switch {
 	case len(pos) == 3 && pos[0] == "set":
@@ -768,6 +805,8 @@ func cmdPrices(out io.Writer, a *app.App, c common, pos []string) error {
 		}
 		fmt.Fprintln(out, "Saved. It shows on the Plan and changes no tax figures.")
 		return nil
+	case len(pos) >= 1 && pos[0] == "mergers":
+		return cmdPricesMergers(out, a, c, pos[1:])
 	case len(pos) >= 1 && pos[0] == "metals":
 		return cmdPricesMetals(out, a, c, pos[1:])
 	case len(pos) == 2 && pos[0] == "shares":
@@ -800,7 +839,7 @@ func cmdPrices(out io.Writer, a *app.App, c common, pos []string) error {
 	case len(pos) == 1 && pos[0] == "update":
 		_, err = a.UpdateLivePrices(context.Background())
 	default:
-		return errors.New("usage: taxfold prices [on | off | update | shares on|off|update | metals [apply] | set ASSET EUROS|clear]")
+		return errors.New("usage: taxfold prices [on | off | update | shares on|off|update | metals [apply] | mergers [apply] | set ASSET EUROS|clear]")
 	}
 	if err != nil {
 		return err

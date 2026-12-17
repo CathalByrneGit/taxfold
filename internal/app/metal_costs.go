@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/CathalByrneGit/taxfold/internal/fx"
 	"github.com/CathalByrneGit/taxfold/internal/ingest"
 	"github.com/CathalByrneGit/taxfold/internal/model"
 	"github.com/CathalByrneGit/taxfold/internal/money"
@@ -49,9 +50,85 @@ func grossQty(t model.Trade) int64 {
 	return t.Qty
 }
 
+// history is what an estimate needs to price something on a past day: Yahoo
+// for the close and the ECB rates already fetched to turn it into euro.
+type history struct {
+	a      *App
+	client *http.Client
+	base   string
+	tab    *fx.Table
+	seen   map[[2]string]pastClose
+}
+
+type pastClose struct{ price, cur, on string }
+
+// pastPrices checks an estimate may go ahead: it asks Yahoo Finance for past
+// prices, which needs share prices switched on (AGENTS.md #8), and uses the
+// ECB rates, which must have been fetched (`taxfold fx update`).
+func (a *App) pastPrices() (*history, error) {
+	if !a.S.Settings().LiveSharePrices {
+		return nil, errors.New("estimating asks Yahoo Finance for past prices: turn on share prices in Settings (or `taxfold prices shares on`) first")
+	}
+	tab, err := a.fxTable()
+	if err != nil {
+		return nil, err
+	}
+	if tab == nil {
+		return nil, errors.New("estimating converts at the ECB rate for each day: run `taxfold fx update` first")
+	}
+	h := &history{a: a, client: a.HTTP, base: a.SharePriceSource, tab: tab, seen: map[[2]string]pastClose{}}
+	if h.client == nil {
+		h.client = http.DefaultClient
+	}
+	if h.base == "" {
+		h.base = prices.ShareSource
+	}
+	return h, nil
+}
+
+// PastValue is a quantity valued at a past day's close.
+type PastValue struct {
+	Symbol    string       `json:"symbol"`
+	PriceDate string       `json:"price_date"` // the trading day the close is from
+	Price     string       `json:"price"`      // the close, in Currency
+	Currency  string       `json:"currency"`
+	RateDate  string       `json:"rate_date,omitempty"` // the day the ECB rate is from; empty for euro
+	Rate      string       `json:"rate,omitempty"`      // Currency per euro
+	EUR       money.Amount `json:"eur"`
+}
+
+// value prices qty (scaled by QtyScale) of symbol at the close on date, in euro.
+func (h *history) value(ctx context.Context, symbol, date string, qty int64) (PastValue, error) {
+	c, ok := h.seen[[2]string{symbol, date}]
+	if !ok {
+		p, cur, on, err := prices.CloseOn(ctx, h.client, h.base, symbol, date)
+		if err != nil {
+			return PastValue{}, err
+		}
+		c = pastClose{p, cur, on}
+		h.seen[[2]string{symbol, date}] = c
+	}
+	v := PastValue{Symbol: symbol, PriceDate: c.on, Price: c.price, Currency: c.cur}
+	native, err := money.Times(qty, model.QtyScale, c.price, c.cur)
+	if err != nil {
+		return PastValue{}, err
+	}
+	if c.cur == "EUR" {
+		v.EUR = native
+		return v, nil
+	}
+	rate, rateOn, err := h.tab.Rate(c.cur, date)
+	if err != nil {
+		return PastValue{}, fmt.Errorf("%s is quoted in %s: %w", symbol, c.cur, err)
+	}
+	if v.EUR, err = native.ConvertPer(rate, "EUR"); err != nil {
+		return PastValue{}, err
+	}
+	v.Rate, v.RateDate = rate, rateOn
+	return v, nil
+}
+
 // EstimateMetalCosts proposes a cost for every metals purchase that has none.
-// It goes online to Yahoo for the closes, which needs share prices switched on
-// (AGENTS.md #8), and uses the ECB rates already fetched (`taxfold fx update`).
 func (a *App) EstimateMetalCosts(ctx context.Context) ([]CostEstimate, error) {
 	var todo []model.Trade
 	for _, t := range a.trades() {
@@ -63,61 +140,28 @@ func (a *App) EstimateMetalCosts(ctx context.Context) ([]CostEstimate, error) {
 	if len(todo) == 0 {
 		return out, nil
 	}
-	if !a.S.Settings().LiveSharePrices {
-		return nil, errors.New("estimating costs asks Yahoo Finance for past prices: turn on share prices in Settings (or `taxfold prices shares on`) first")
-	}
-	tab, err := a.fxTable()
+	h, err := a.pastPrices()
 	if err != nil {
 		return nil, err
 	}
-	if tab == nil {
-		return nil, errors.New("estimating costs converts dollars at the ECB rate for each day: run `taxfold fx update` first")
-	}
-	client, base := a.HTTP, a.SharePriceSource
-	if client == nil {
-		client = http.DefaultClient
-	}
-	if base == "" {
-		base = prices.ShareSource
-	}
-	type key struct{ sym, date string }
-	type quoted struct{ price, cur, on string }
-	closes := map[key]quoted{}
 	for _, t := range todo {
 		sym, ok := prices.MetalSymbol(t.Asset)
 		if !ok {
 			continue
 		}
-		c, ok := closes[key{sym, t.Date}]
-		if !ok {
-			p, cur, on, err := prices.CloseOn(ctx, client, base, sym, t.Date)
-			if err != nil {
-				return nil, fmt.Errorf("%s on %s: %w", t.Asset, t.Date, err)
-			}
-			c = quoted{p, cur, on}
-			closes[key{sym, t.Date}] = c
-		}
-		if c.cur != "USD" {
-			return nil, fmt.Errorf("%s: Yahoo quoted %s in %s, not US dollars: not estimated", t.Asset, sym, c.cur)
-		}
-		rate, rateOn, err := tab.Rate("USD", t.Date)
-		if err != nil {
-			return nil, err
-		}
 		gross := grossQty(t)
-		usd, err := money.Times(gross, model.QtyScale, c.price, "USD")
+		v, err := h.value(ctx, sym, t.Date, gross)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%s on %s: %w", t.Asset, t.Date, err)
 		}
-		eur, err := usd.ConvertPer(rate, "EUR")
-		if err != nil {
-			return nil, err
+		if v.Currency != "USD" {
+			return nil, fmt.Errorf("%s: Yahoo quoted %s in %s, not US dollars: not estimated", t.Asset, sym, v.Currency)
 		}
 		oz := qtyStr(gross)
 		out = append(out, CostEstimate{TradeID: t.ID, Asset: t.Asset, Date: t.Date, Ounces: oz, Symbol: sym,
-			PriceDate: c.on, USDPerOz: c.price, RateDate: rateOn, Rate: rate, Total: eur,
+			PriceDate: v.PriceDate, USDPerOz: v.Price, RateDate: v.RateDate, Rate: v.Rate, Total: v.EUR,
 			Note: fmt.Sprintf("Estimated, not what you paid: %s oz at the Yahoo Finance close of %s (gold, silver, platinum or palladium futures) on %s, $%s per oz, at the ECB rate of %s USD per euro on %s. Replace it with the real amount if you know it.",
-				oz, sym, c.on, c.price, rate, rateOn)})
+				oz, sym, v.PriceDate, v.Price, v.Rate, v.RateDate)})
 	}
 	return out, nil
 }

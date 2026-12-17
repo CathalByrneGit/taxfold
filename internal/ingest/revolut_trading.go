@@ -21,6 +21,10 @@ import (
 // yet: cash from a merger is imported as an unclassified payment and
 // share-only rows are skipped, each with a warning (AGENTS.md #7).
 
+// CashForShares marks the description of cash a merger paid for shares, which
+// only a reorganisation can settle.
+const CashForShares = "(cash for shares)"
+
 const (
 	warnDividendNet = "dividends are usually paid after foreign tax was withheld (15% for US shares with a W-8BEN); taxfold records the amount received. " +
 		"Say so with `taxfold settings --wht Revolut=US` (or on the Settings page) so the gross dividend and the credit are counted"
@@ -143,7 +147,7 @@ func revolutTradingRow(r row) (rowOut, error) {
 		return rowOut{Record: &draft{Date: date, Amount: eur, Description: desc, Account: "Trading", Kind: model.KindFee, Key: key}}, nil
 	case strings.HasPrefix(typ, "MERGER - CASH"):
 		// pairTakeovers decides: a sale (cash takeover) or an unclassified payment, with a warning.
-		return rowOut{Record: &draft{Date: date, Amount: eur, Description: desc + " (cash for shares)", Account: "Trading", Key: key}}, nil
+		return rowOut{Record: &draft{Date: date, Amount: eur, Description: desc + " " + CashForShares, Account: "Trading", Key: key}}, nil
 	}
 	if eur.Minor == 0 {
 		return rowOut{Warning: fmt.Sprintf("%q rows are not recognised and carry no cash; skipped", typ)}, nil

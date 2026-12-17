@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button, Chip, EmptyState, Notice, Spinner, Table, TableHeaderCell } from "@kenn-io/kit-ui";
   import PromptPreview from "../components/PromptPreview.svelte";
-  import { get, money, post, type KindRun, type ReviewView, type WithError } from "../lib/api";
+  import { get, money, post, type Amount, type KindRun, type ReviewView, type WithError } from "../lib/api";
 
   let { year, onqueued }: { year: number; onqueued: () => void } = $props();
 
@@ -29,6 +29,44 @@
       load();
     } catch (e) {
       msg = (e as Error).message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  // Mergers that paid new shares are settled by a market value Yahoo's close
+  // can estimate; shown first, saved only if you say so.
+  interface MergerEstimate {
+    date: string;
+    from: string;
+    to: string;
+    from_qty: string;
+    to_qty: string;
+    new_value: { price: string; currency: string; price_date: string; eur: Amount };
+    cash: Amount;
+  }
+  interface MergerEstimates {
+    estimates: MergerEstimate[];
+    skipped: string[];
+  }
+  let mergerEstimates = $state<MergerEstimates | null>(null);
+  let mergerMsg = $state<{ ok: boolean; text: string } | null>(null);
+  async function estimateMergers(apply: boolean) {
+    busy = true;
+    mergerMsg = null;
+    try {
+      const r = await post<{ estimates: MergerEstimates; applied: boolean }>("/api/reorgs/estimate", { apply });
+      if (apply) {
+        mergerEstimates = null;
+        mergerMsg = { ok: true, text: `Saved ${r.estimates.estimates.length} merger value(s). Remove one on the Values page to undo it. Any cash is queued above as sale proceeds for you to apply.` };
+        onqueued();
+        load();
+      } else {
+        mergerEstimates = r.estimates;
+        if (!r.estimates.estimates.length && !r.estimates.skipped.length) mergerMsg = { ok: true, text: "No merger is waiting for a value." };
+      }
+    } catch (e) {
+      mergerMsg = { ok: false, text: (e as Error).message };
     } finally {
       busy = false;
     }
@@ -99,6 +137,31 @@
       <EmptyState title="Nothing queued" description="Change a record's kind on the Records page; changes wait here until you apply them." />
     {/if}
   </section>
+
+  {#if view.mergers > 0 || mergerEstimates}
+    <section>
+      <h2>Mergers waiting for a value <Chip size="sm" tone="warning">{view.mergers}</Chip></h2>
+      <p class="small">
+        A merger that paid new shares, or shares and cash, is settled with the market value of the new shares on the day, which the export does not give. Its cash is not sent to the model: entering the value is what settles it.
+        You can estimate the value from Yahoo's closing price on the day and the ECB rate. It is an estimate, not a broker figure.
+      </p>
+      {#if mergerEstimates}
+        {#each mergerEstimates.estimates as e (e.date + e.from)}
+          <p class="small">
+            <strong>{e.date}: {e.from_qty} {e.from} became {e.to_qty} {e.to}</strong>
+            · close {e.new_value.price} {e.new_value.currency} on {e.new_value.price_date} · new shares ≈ {money(e.new_value.eur)}{#if e.cash.Minor > 0} · cash {money(e.cash)}{/if}
+          </p>
+        {/each}
+        {#each mergerEstimates.skipped as s (s)}<p class="muted small">Not estimated: {s}</p>{/each}
+        {#if mergerEstimates.estimates.length}
+          <div class="actions"><Button tone="info" surface="solid" busy={busy} label="Save these as the merger values" onclick={() => estimateMergers(true)} /></div>
+        {/if}
+      {:else}
+        <div class="actions"><Button busy={busy} label="Estimate from Yahoo prices" onclick={() => estimateMergers(false)} /></div>
+      {/if}
+      {#if mergerMsg}<Notice tone={mergerMsg.ok ? "success" : "error"} variant="inline" message={mergerMsg.text} />{/if}
+    </section>
+  {/if}
 
   <section>
     <h2>Unclassified records in {year} <Chip size="sm" tone={view.unknown ? "warning" : "muted"}>{view.unknown}</Chip></h2>

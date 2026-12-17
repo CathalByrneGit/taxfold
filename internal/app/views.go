@@ -171,6 +171,9 @@ type ReviewRow struct {
 type ReviewView struct {
 	Rows    []ReviewRow `json:"rows"`
 	Unknown int         `json:"unknown"`
+	// Mergers is how many mergers that gave new shares have no reorganisation
+	// entered yet. Their cash is not counted in Unknown: it is settled there.
+	Mergers int         `json:"mergers"`
 	Model   ModelStatus `json:"model"`
 }
 
@@ -184,10 +187,11 @@ func (a *App) ReviewView(year int) ReviewView {
 		queued[e.RecordID] = true
 	}
 	for _, rec := range a.RecordsIn(year, model.KindUnknown) {
-		if !queued[rec.ID] {
+		if !queued[rec.ID] && !strings.Contains(rec.Description, ingest.CashForShares) {
 			v.Unknown++
 		}
 	}
+	v.Mergers = len(a.unresolvedMergers())
 	return v
 }
 

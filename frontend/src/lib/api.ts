@@ -383,6 +383,7 @@ export interface KindRun extends Destination {
 export interface ReviewView {
   rows: { edit: Edit; record: TaxRecord }[];
   unknown: number;
+  mergers: number;
   model: ModelStatus;
 }
 

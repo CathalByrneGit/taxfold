@@ -85,6 +85,13 @@ exchange rate for each row.
   or cash and shares, is not applied: it is flagged in the report until you
   settle it with the market values on the day (see [Values you enter](#values-you-enter)),
   because the cost has to be split by market value.
+  If one holding became one new holding, `taxfold prices mergers` can propose
+  the value: Yahoo's close for the new shares on the day, at the ECB rate (run
+  `taxfold fx update` first, with share prices on). It is an **estimate, not a
+  broker figure**; nothing is saved until `taxfold prices mergers apply` (or the
+  button on the Review page), and it is saved as the same value you could enter
+  by hand, with a note saying so. Any cash paid is then queued as sale
+  proceeds. Replace it with the broker's figure if you have one.
 - **Spin-offs** (new shares in a company split off from one you hold) often have no row at all.
   Settle them the same way, giving the value of the old shares you kept too.
 - **Older exports.** In August 2023 Revolut moved every position from Revolut

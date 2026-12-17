@@ -174,7 +174,11 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
        (approved by the user 2026-12-17) `taxfold prices metals` also asks
        for Yahoo's daily closes on the purchase dates and proposes a cost; it
        is saved only when the person applies it, as a trade edit with a note
-       that it is an estimate (`internal/app/metal_costs.go`). Otherwise display only: no
+       that it is an estimate (`internal/app/metal_costs.go`). The same
+       goes for a merger that paid new shares (`taxfold prices mergers`): the
+       close of the new shares on the day, at the ECB rate, proposed as the
+       reorganisation's market value and saved only when applied
+       (`internal/app/reorg_estimates.go`). Otherwise display only: no
      report or figure may read them.
    - **Live crypto prices** (approved by the user 2026-12-17): Kraken's public
      ticker, off by default, fetched only when the person presses Refresh or

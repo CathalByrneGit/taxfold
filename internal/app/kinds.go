@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/CathalByrneGit/taxfold/internal/assist"
+	"github.com/CathalByrneGit/taxfold/internal/ingest"
 	"github.com/CathalByrneGit/taxfold/internal/llm"
 	"github.com/CathalByrneGit/taxfold/internal/model"
 )
@@ -42,7 +44,9 @@ func (a *App) kindCandidates(year int) []model.Record {
 	}
 	out := []model.Record{}
 	for _, r := range a.RecordsIn(year, model.KindUnknown) {
-		if !queued[r.ID] {
+		// Cash from a merger is settled by entering the reorganisation, not by
+		// a guess at its kind, so it is not offered to the model.
+		if !queued[r.ID] && !strings.Contains(r.Description, ingest.CashForShares) {
 			out = append(out, r)
 		}
 	}
@@ -54,6 +58,9 @@ func (a *App) kindCandidates(year int) []model.Record {
 func (a *App) PrepareKindSuggestions(year int) (*KindRun, error) {
 	cands := a.kindCandidates(year)
 	if len(cands) == 0 {
+		if n := a.mergerCashCount(year); n > 0 {
+			return nil, fmt.Errorf("the only unclassified records in %d are %d merger payment(s), which a model cannot settle: enter the reorganisation on the Values page", year, n)
+		}
 		return nil, fmt.Errorf("no unclassified records in %d that are not already queued", year)
 	}
 	if a.S.Settings().Model.SortName != "" {
