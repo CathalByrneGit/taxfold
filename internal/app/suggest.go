@@ -173,6 +173,9 @@ type ModelStatus struct {
 // ModelStatus reports the model settings and whether they allow a call.
 func (a *App) ModelStatus() ModelStatus {
 	cfg := a.S.Settings().Model
+	if cfg.TextName == "taxfold" {
+		cfg.TextName = readerPleias
+	}
 	st := ModelStatus{ModelSettings: cfg, LlamaModels: []string{}, DecisionModels: []string{}, PDFReader: readerInstalled()}
 	found := llm.DetectLlama()
 	if st.LlamaFound = found.Binary != ""; st.LlamaFound {
@@ -209,8 +212,11 @@ func (a *App) SetModel(m model.ModelSettings) error {
 	m.KeyEnv = strings.TrimSpace(m.KeyEnv)
 	m.SortName, m.ReadName = strings.TrimSpace(m.SortName), strings.TrimSpace(m.ReadName)
 	m.TextName = strings.TrimSpace(m.TextName)
-	if m.TextName != "" && m.TextName != readerRows {
-		return fmt.Errorf("unknown reader for text PDFs %q; use %s", m.TextName, readerRows)
+	if m.TextName == "taxfold" { // the earlier no-model option, now part of the Pleias reader
+		m.TextName = readerPleias
+	}
+	if m.TextName != "" && m.TextName != readerPleias {
+		return fmt.Errorf("unknown reader for text PDFs %q; use %s", m.TextName, readerPleias)
 	}
 	if m.ReadName != "" && m.ReadName != readerPleias {
 		return fmt.Errorf("unknown PDF reader %q; use %s", m.ReadName, readerPleias)

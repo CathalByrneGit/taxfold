@@ -278,7 +278,7 @@
         <h3>Reading PDFs</h3>
         <p class="muted small">Pulls the rows out of statement pages that taxfold has no reader for.</p>
         <span class="small">PDFs with text in them</span>
-        <SelectDropdown title="Reader for PDFs with text" options={[{ value: "", label: "Use the Ask model" }, { value: "taxfold", label: "taxfold (no model, instant)" }]} value={model.text_name} onchange={(v: string) => (model.text_name = v)} />
+        <SelectDropdown title="Reader for PDFs with text" options={[{ value: "", label: "Use the Ask model" }, { value: "pleias", label: "Pleias-OCR" }]} value={model.text_name} onchange={(v: string) => (model.text_name = v)} />
         <span class="small">Scans and photos</span>
         {#if view.model.pdf_reader || model.read_name}
           <SelectDropdown title="Model for reading PDFs" options={[{ value: "", label: "Use the Ask model" }, { value: "pleias", label: "Pleias-OCR" }]} value={model.read_name} onchange={(v: string) => (model.read_name = v)} />

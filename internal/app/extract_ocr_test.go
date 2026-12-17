@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/CathalByrneGit/taxfold/internal/assist"
 )
 
 func TestParseStatement(t *testing.T) {
@@ -81,28 +83,50 @@ func TestExtractWithPDFReader(t *testing.T) {
 	}
 }
 
-func TestTextPDFWithoutAModel(t *testing.T) {
-	f := newFakeModel(t)
-	a := suggestApp(t, f.srv.URL, true)
-	set := a.S.Settings()
-	set.Model.TextName = readerRows
-	if err := a.S.UpdateSettings(set); err != nil {
-		t.Fatal(err)
+func TestTextPDFWithPleias(t *testing.T) {
+	oldRead, oldRender := readPages, renderPages
+	defer func() { readPages, renderPages = oldRead, oldRender }()
+	readPages = func(context.Context, [][]byte) ([][][]string, error) {
+		return [][][]string{{{"02/03/2026", "From the picture", "-54.20", "945.80"}, {"03/03/2026", "Salary", "2,900.00", "3,845.80"}}}, nil
 	}
-	e := &Extraction{Selected: []int{3}, Pages: 1, TotalPages: 5, Text: true,
-		textRows: [][][]string{{{"02/03/2026 Card payment 54.20 945.80"}, {"Original amount USD 60.00 at rate 1.08"}, {"03/03/2026 Salary 2,900.00 3,845.80"}}}}
-	reply, err := readTextRows(e)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.checkExtraction(e, reply); err != nil {
-		t.Fatal(err)
-	}
-	if len(e.Rows) != 2 || e.Rows[0].Page != 3 || e.Currency != "EUR" || e.Rows[1].Amount.Minor != 290000 {
-		t.Fatalf("rows=%+v currency=%s problems=%v", e.Rows, e.Currency, e.Problems)
-	}
-	if len(f.requests) != 0 || len(a.S.ModelCalls()) != 0 {
-		t.Fatal("reading text without a model must not call one")
+	for _, c := range []struct {
+		name     string
+		text     [][]string
+		renderer error
+		rendered bool
+		rows     int
+		warning  string
+	}{
+		{"clean text is used as it is", [][]string{{"02/03/2026 Card payment 54.20 945.80"}, {"Original amount USD 60.00 at rate 1.08"}, {"03/03/2026 Salary 2,900.00 3,845.80"}}, nil, false, 2, ""},
+		{"text with no transactions is rendered", [][]string{{"the table on this page is a picture"}}, nil, true, 2, "read the pages as images"},
+		{"no renderer says what to install", [][]string{{"the table on this page is a picture"}}, errNoRenderer, true, 0, "poppler-utils"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rendered := false
+			renderPages = func(context.Context, []byte, []int) ([][]byte, error) {
+				rendered = true
+				return [][]byte{{1}}, c.renderer
+			}
+			f := newFakeModel(t)
+			a := suggestApp(t, f.srv.URL, true)
+			e := &Extraction{Selected: []int{3}, Pages: 1, TotalPages: 5, Text: true, Destination: Destination{Endpoint: "inside taxfold"}, Prompt: &assist.Prompt{SHA256: "abc123"}, textRows: [][][]string{c.text}}
+			reply, err := a.readTextPDF(context.Background(), e, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := a.checkExtraction(e, reply); err != nil {
+				t.Fatal(err)
+			}
+			if rendered != c.rendered || len(e.Rows) != c.rows || !strings.Contains(strings.Join(e.Warnings, " "), c.warning) {
+				t.Fatalf("rendered=%v rows=%+v warnings=%v", rendered, e.Rows, e.Warnings)
+			}
+			if c.rows > 0 && (e.Rows[0].Page != 3 || e.Currency != "EUR") {
+				t.Fatalf("rows=%+v currency=%s", e.Rows, e.Currency)
+			}
+			if len(f.requests) != 0 {
+				t.Fatal("the chat model must not be called")
+			}
+		})
 	}
 }
 

@@ -13,7 +13,6 @@ import (
 
 	"github.com/CathalByrneGit/taxfold/internal/assist"
 	"github.com/CathalByrneGit/taxfold/internal/ocr"
-	"github.com/CathalByrneGit/taxfold/internal/pdf"
 	"github.com/CathalByrneGit/taxfold/internal/store"
 )
 
@@ -63,75 +62,30 @@ func (a *App) readWithOCR(ctx context.Context, e *Extraction) (string, error) {
 	for i, img := range e.pageImages {
 		images[i] = img.Data
 	}
-	pages, readErr := readPages(ctx, images)
-	var reply string
-	if readErr == nil {
-		b, err := json.Marshal(parseStatement(pages))
-		if err != nil {
-			return "", err
-		}
-		reply = string(b)
+	pages, err := a.ocrPages(ctx, e, images)
+	if err != nil {
+		return "", err
 	}
+	b, err := json.Marshal(parseStatement(pages))
+	return string(b), err
+}
+
+// ocrPages runs Pleias-OCR on page images and records the run.
+func (a *App) ocrPages(ctx context.Context, e *Extraction, images [][]byte) ([][][]string, error) {
+	pages, readErr := readPages(ctx, images)
 	call := store.ModelCall{Purpose: purposeExtractStatement, Provider: readerProvider, Endpoint: e.Endpoint, Model: readerModel,
 		PromptSHA256: e.Prompt.SHA256, FileSHA256: e.FileSHA256, Outcome: "ok"}
 	if readErr != nil {
 		call.Outcome = readErr.Error()
 	} else {
-		sum := sha256.Sum256([]byte(reply))
+		b, _ := json.Marshal(pages)
+		sum := sha256.Sum256(b)
 		call.ReplySHA256 = hex.EncodeToString(sum[:])
 	}
 	if err := a.S.RecordModelCall(call); err != nil {
-		return "", fmt.Errorf("record model call: %w", err)
+		return nil, fmt.Errorf("record model call: %w", err)
 	}
-	return reply, readErr
-}
-
-// readerRows is the TextName setting for reading text pages without a model.
-const readerRows = "taxfold"
-
-func (a *App) prepareTextRows(e *Extraction, raw []byte) error {
-	pages, err := pdf.TextPages(raw)
-	if err != nil {
-		return err
-	}
-	e.Text = true
-	e.Destination = Destination{Provider: readerProvider, Model: readerRows, Endpoint: "inside taxfold", Local: true}
-	for _, n := range e.Selected {
-		rows := [][]string{}
-		for _, l := range pages[n-1].Lines {
-			rows = append(rows, []string{l.Text()})
-		}
-		e.textRows = append(e.textRows, rows)
-	}
-	if looksLikeTrades(e.textRows) {
-		e.Blocked = "this looks like a trading statement (symbols, quantities and prices), not a bank statement. Export it from your broker as CSV or Excel and import that"
-	}
-	return nil
-}
-
-func looksLikeTrades(pages [][][]string) bool {
-	for _, rows := range pages {
-		for _, cells := range rows {
-			l := strings.ToLower(strings.Join(cells, " "))
-			if strings.Contains(l, "symbol") && strings.Contains(l, "quantity") && strings.Contains(l, "price") {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// readTextRows needs no model, so nothing is sent or logged as a model call.
-func readTextRows(e *Extraction) (string, error) {
-	st := parseStatement(e.textRows)
-	for i := range st.Rows {
-		st.Rows[i].Page = e.Selected[st.Rows[i].Page-1]
-	}
-	for i := range st.Unreadable {
-		st.Unreadable[i].Page = e.Selected[st.Unreadable[i].Page-1]
-	}
-	b, err := json.Marshal(st)
-	return string(b), err
+	return pages, readErr
 }
 
 type readStatement struct {

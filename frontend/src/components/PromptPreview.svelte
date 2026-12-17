@@ -14,7 +14,7 @@
     tone="info"
     variant="inline"
     title={dest.provider === "pdf-reader" ? "Ready to read" : "What would be sent"}
-    message={dest.provider === "pdf-reader" ? `taxfold will read these pages itself${dest.model === "taxfold" ? ", without a model" : `, with ${dest.model}`}. Nothing leaves your computer.` : `${what} would go to ${dest.model} at ${dest.endpoint}, on this computer.${prompt ? ` ${prompt.rows} row(s); ${prompt.redacted} identifier(s) redacted.` : ""}`}
+    message={dest.provider === "pdf-reader" ? `taxfold will read these pages itself, with ${dest.model}. Nothing leaves your computer.` : `${what} would go to ${dest.model} at ${dest.endpoint}, on this computer.${prompt ? ` ${prompt.rows} row(s); ${prompt.redacted} identifier(s) redacted.` : ""}`}
   />
 {/if}
 {#if prompt}

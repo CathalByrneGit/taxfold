@@ -98,8 +98,8 @@ func (a *App) PrepareExtraction(name string, raw []byte, pageSpec ...string) (*E
 	e := &Extraction{File: filepath.Base(name), FileSHA256: hex.EncodeToString(sum[:]), Pages: len(chosen), TotalPages: len(pages), Selected: chosen,
 		Destination: a.destination(), Skipped: []string{}, Rows: []ExtractedRow{}, RowProblems: []string{}, Problems: []string{}, Warnings: []string{}}
 	if ps, from := textPrompts(raw, chosen); len(ps) > 0 {
-		if a.S.Settings().Model.TextName == readerRows {
-			return e, a.prepareTextRows(e, raw)
+		if a.S.Settings().Model.TextName != "" {
+			return e, a.prepareTextPleias(e, raw)
 		}
 		e.Text, e.pagePrompts, e.promptPages, e.Prompt = true, ps, from, combinedPrompt(ps)
 		if e.Blocked == "" && !e.Local {
@@ -169,7 +169,7 @@ func (a *App) SendExtraction(ctx context.Context, name string, raw []byte, pageS
 	var reply string
 	switch {
 	case e.textRows != nil:
-		reply, err = readTextRows(e)
+		reply, err = a.readTextPDF(ctx, e, raw)
 	case e.ocr:
 		reply, err = a.readWithOCR(ctx, e)
 	case e.Text:

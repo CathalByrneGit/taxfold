@@ -301,7 +301,7 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&mf.name, "model-name", "", "model name, e.g. qwen3-4b")
 		fs.StringVar(&mf.sort, "sort-model", "", "a decision model in ~/models/decision to sort unclassified payments with, e.g. Kev-4B-Q4_K_M; 'none' to clear")
 		fs.StringVar(&mf.read, "read-model", "", "what reads scanned PDF pages: pleias (installed in ~/models/pdf), or 'none' for the chat model")
-		fs.StringVar(&mf.text, "text-model", "", "what reads PDFs that have real text: taxfold (no model, fast), or 'none' for the chat model")
+		fs.StringVar(&mf.text, "text-model", "", "what reads PDFs that have real text: pleias (installed in ~/models/pdf), or 'none' for the chat model")
 		fs.StringVar(&mf.keyEnv, "model-key-env", "", "name of the environment variable holding an API key; 'none' to clear")
 	case "extract":
 		fs.BoolVar(&send, "send", false, "send the pages to your local model")
