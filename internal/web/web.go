@@ -5,18 +5,23 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/CathalByrneGit/taxfold/frontend"
 	"io"
 	"io/fs"
 	"net"
 	"net/http"
+	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/CathalByrneGit/taxfold/internal/app"
@@ -61,7 +66,21 @@ func Serve(a *app.App, addr string, out io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(out, "taxfold web app running. Open this link (it contains your session token):\n\n  http://%s/?token=%s\n\nPress Ctrl+C to stop.\n", addr, s.token)
-	return http.ListenAndServe(addr, s.Handler())
+	// A model loaded for the assistant must not outlive the web app.
+	app.KeepModelLoaded(5 * time.Minute)
+	defer app.StopModel()
+	srv := &http.Server{Addr: addr, Handler: s.Handler()}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		app.StopModel()
+		srv.Close()
+	}()
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
 
 // Handler returns the routed, authenticated handler.

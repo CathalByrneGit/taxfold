@@ -177,7 +177,10 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
      by default, enabled per profile in settings. A local model (for
      example llama.cpp on 127.0.0.1) is the default; a cloud model needs its own,
      separate opt-in naming the provider. Before each call taxfold shows what
-     will be sent. It sends the fewest rows needed, redacts IBANs, PPSNs and
+     will be sent, with one exception (approved by the user 2026-12-17): in the
+     Ask assistant, a model on this computer is confirmed once per chat; a
+     cloud model is still confirmed on every message. The assistant only
+     reads, and answers from figures taxfold computed. It sends the fewest rows needed, redacts IBANs, PPSNs and
      card numbers with `model.Redact`, and records the model, endpoint and a
      SHA-256 of the prompt as evidence. A model's output is only ever a
      proposal (a mapping, a queued suggestion, a flag) that deterministic code

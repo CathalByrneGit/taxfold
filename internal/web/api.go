@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/CathalByrneGit/taxfold/internal/app"
@@ -83,6 +84,8 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/review/discard", s.apiReviewDiscard)
 	mux.HandleFunc("POST /api/review/drop", s.apiReviewDrop)
 	mux.HandleFunc("POST /api/review/suggest", s.apiReviewSuggest)
+	mux.HandleFunc("POST /api/ask", s.apiAsk)
+	mux.HandleFunc("GET /api/ask/figures", s.apiAskFigures)
 	mux.HandleFunc("GET /api/deadlines", s.apiDeadlines)
 	mux.HandleFunc("GET /api/deadlines.ics", s.deadlinesICS)
 	mux.HandleFunc("GET /api/evidence.zip", s.evidenceZip)
@@ -714,4 +717,36 @@ func (s *Server) apiValuesRemove(w http.ResponseWriter, r *http.Request) {
 		err = s.a.RemoveValue(in.ID)
 	}
 	writeAPI(w, map[string]bool{"removed": err == nil}, err)
+}
+
+// apiAsk answers a question about a year's figures, or returns what would be
+// sent for the person to confirm first. It changes nothing.
+func (s *Server) apiAsk(w http.ResponseWriter, r *http.Request) {
+	var in app.AskInput
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	res, err := s.a.Ask(r.Context(), in)
+	writeAPI(w, res, err)
+}
+
+// apiAskFigures lists a year's figures, for choosing what to ask about.
+func (s *Server) apiAskFigures(w http.ResponseWriter, r *http.Request) {
+	type figure struct {
+		ID     string `json:"id"`
+		Label  string `json:"label"`
+		Amount string `json:"amount"`
+	}
+	year, _ := strconv.Atoi(r.URL.Query().Get("year"))
+	res, err := s.a.Report(year)
+	if err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	out := []figure{}
+	for _, f := range res.Figures {
+		out = append(out, figure{f.ID, f.Label, f.Amount.String()})
+	}
+	writeAPI(w, out, nil)
 }

@@ -697,3 +697,34 @@ func TestAPIGlossary(t *testing.T) {
 		t.Fatalf("no match must be []: %+v", g.Terms)
 	}
 }
+
+func TestAPIAskNeedsConfirming(t *testing.T) {
+	s, h := setup(t)
+	hits := 0
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.Write([]byte(`{"choices":[{"message":{"content":"Because."}}]}`))
+	}))
+	defer fake.Close()
+	if err := s.a.SetModel(model.ModelSettings{Enabled: true, Provider: "openai", Name: "fake", Endpoint: fake.URL}); err != nil {
+		t.Fatal(err)
+	}
+	type askResult struct {
+		NeedsConfirm bool   `json:"needs_confirm"`
+		Conversation string `json:"conversation"`
+		Answer       string `json:"answer"`
+		Prompt       struct {
+			SHA256 string `json:"sha256"`
+		} `json:"prompt"`
+	}
+	var first askResult
+	decode(t, postJSON(t, s, h, "/api/ask", map[string]any{"year": 2026, "question": "why?"}), &first)
+	if !first.NeedsConfirm || hits != 0 {
+		t.Fatalf("first = %+v, hits = %d", first, hits)
+	}
+	var sent askResult
+	decode(t, postJSON(t, s, h, "/api/ask", map[string]any{"year": 2026, "question": "why?", "confirm": first.Prompt.SHA256}), &sent)
+	if sent.Answer != "Because." || sent.Conversation == "" || hits != 1 {
+		t.Fatalf("sent = %+v, hits = %d", sent, hits)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/CathalByrneGit/taxfold/internal/model"
 )
@@ -117,6 +118,23 @@ func TestManagedClient(t *testing.T) {
 	if got, err := c.Complete(context.Background(), Request{}); err != nil || got != `{"ok":1}` {
 		t.Fatalf("should retry on the CPU after a crash: %q, %v", got, err)
 	}
+	// Kept loaded, the same process answers again; stopping ends it.
+	cpuOnly = map[string]bool{}
+	t.Setenv("TAXFOLD_FAKE_LLAMA", "serve")
+	KeepLoaded(time.Minute)
+	if _, err := c.Complete(context.Background(), Request{}); err != nil {
+		t.Fatal(err)
+	}
+	first := current.Load()
+	if _, err := c.Complete(context.Background(), Request{}); err != nil || first == nil || current.Load() != first {
+		t.Fatalf("the loaded model should be reused: %v", err)
+	}
+	StopManaged()
+	if first.alive() || current.Load() != nil {
+		t.Fatal("StopManaged should end the process")
+	}
+	KeepLoaded(0)
+	cpuOnly = map[string]bool{}
 	t.Setenv("TAXFOLD_FAKE_LLAMA", "crash")
 	if _, err := c.Complete(context.Background(), Request{}); err == nil || !strings.Contains(err.Error(), "stopped before it was ready") {
 		t.Fatalf("crash: %v", err)

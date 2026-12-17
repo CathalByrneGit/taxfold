@@ -92,6 +92,7 @@ Commands:
   settings              show or change facts taxfold cannot read from files
   report                checklist, figures and deadlines for a tax year
   explain FIGURE-ID     show the records and rules behind a figure
+  ask QUESTION [--figure ID] [--send]   ask your model about your figures
   sheet [--year Y]      where each figure goes on Form 12 / Form 11 / CG1, in
                         the order the form asks for it
   glossary [TERM]       what a term means (CGT, DIRT, deemed disposal...), with its source
@@ -226,6 +227,7 @@ func run(args []string, out io.Writer) error {
 	var rf app.ReliefForm
 	var receipts multiFlag
 	payeIncome := "unset"
+	var figureID string
 	var allYears bool
 	var tef app.TradeEditForm
 	switch cmd {
@@ -311,6 +313,9 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&passFile, "passphrase-file", "", "read the passphrase from this file instead of asking")
 	case "review":
 		fs.BoolVar(&send, "send", false, "suggest: send the shown prompt to your model")
+	case "ask":
+		fs.BoolVar(&send, "send", false, "send the question to your model")
+		fs.StringVar(&figureID, "figure", "", "ask about one figure (its ID, as in `taxfold explain`)")
 	case "mapping":
 		fs.BoolVar(&send, "send", false, "suggest: send the shown prompt to your model")
 		fs.StringVar(&outFile, "out", "", "suggest: also write the proposed mapping to this file")
@@ -469,6 +474,8 @@ func run(args []string, out io.Writer) error {
 		return cmdPlan(out, a, c)
 	case "summary":
 		return cmdSummary(out, a, c)
+	case "ask":
+		return cmdAsk(out, a, c, strings.Join(pos, " "), figureID, send)
 	case "explain":
 		if len(pos) != 1 {
 			return errors.New("usage: taxfold explain FIGURE-ID [--year Y]")
@@ -1848,6 +1855,38 @@ func cmdDeadlines(out io.Writer, a *app.App, c common, ics bool) error {
 		tw.Flush()
 	}
 	fmt.Fprintf(out, "\nAs of %s. Save to your calendar: taxfold deadlines --ics > taxfold.ics\n%s\n", cal.AsOf, cal.Notice)
+	return nil
+}
+
+func cmdAsk(out io.Writer, a *app.App, c common, question, figure string, send bool) error {
+	if question == "" {
+		return errors.New("usage: taxfold ask QUESTION [--figure ID] [--year Y] [--send]")
+	}
+	in := app.AskInput{Year: c.year, Figure: figure, Question: question}
+	res, err := a.Ask(context.Background(), in)
+	if err != nil {
+		return err
+	}
+	if res.Blocked != "" {
+		return fmt.Errorf("not sent: %s", res.Blocked)
+	}
+	if send {
+		in.Confirm = res.Prompt.SHA256
+		if res, err = a.Ask(context.Background(), in); err != nil {
+			return err
+		}
+	}
+	if c.json {
+		return writeJSON(out, res)
+	}
+	if res.NeedsConfirm {
+		fmt.Fprintf(out, "Would send this to %s at %s:\n\n%s\nRun again with --send to ask.\n", res.Model, res.Endpoint, res.Prompt.User)
+		return nil
+	}
+	fmt.Fprintln(out, res.Answer)
+	if len(res.Unverified) > 0 {
+		fmt.Fprintf(out, "\nCheck this: the answer mentions %s, which is not a number taxfold gave the model.\n", strings.Join(res.Unverified, ", "))
+	}
 	return nil
 }
 

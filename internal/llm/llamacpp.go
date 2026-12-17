@@ -11,9 +11,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/CathalByrneGit/taxfold/internal/model"
@@ -135,7 +137,29 @@ func Managed(cfg model.ModelSettings) (bin string, m LocalModel, ok bool) {
 }
 
 // one server at a time: two models loading at once can exhaust memory.
-var managedMu sync.Mutex
+var (
+	managedMu sync.Mutex
+	idleFor   time.Duration
+	idleTimer *time.Timer
+	cpuOnly   = map[string]bool{}    // binaries that crashed until given the CPU
+	current   atomic.Pointer[server] // the running server, if any
+)
+
+// KeepLoaded leaves a started server running for d after each call. The
+// default, zero, stops it as soon as it has answered.
+func KeepLoaded(d time.Duration) {
+	managedMu.Lock()
+	defer managedMu.Unlock()
+	idleFor = d
+}
+
+// StopManaged stops a server taxfold started. It does not wait for a call
+// in progress, so it is safe to use on the way out.
+func StopManaged() {
+	if s := current.Swap(nil); s != nil {
+		s.stop()
+	}
+}
 
 type managedClient struct {
 	bin string
@@ -151,71 +175,134 @@ func (c *managedClient) Complete(ctx context.Context, r Request) (string, error)
 	}
 	managedMu.Lock()
 	defer managedMu.Unlock()
-	reply, crashed, err := c.run(ctx, r)
-	if crashed && ctx.Err() == nil {
+	if idleTimer != nil {
+		idleTimer.Stop()
+	}
+	cpu := cpuOnly[c.bin]
+	reply, crashed, err := c.ask(ctx, r, cpu)
+	if crashed && !cpu && ctx.Err() == nil {
 		// Often a GPU the build has no support for. The CPU is slower but works.
-		reply, _, err = c.run(ctx, r, "--device", "none")
+		if reply, _, err = c.ask(ctx, r, true); err == nil {
+			cpuOnly[c.bin] = true
+		}
+	}
+	if idleFor == 0 || err != nil {
+		StopManaged()
+	} else {
+		idleTimer = time.AfterFunc(idleFor, func() {
+			managedMu.Lock()
+			defer managedMu.Unlock()
+			StopManaged()
+		})
 	}
 	return reply, err
 }
 
-// run starts llama.cpp, asks it once and stops it. crashed reports that the
-// process ended by itself.
-func (c *managedClient) run(ctx context.Context, r Request, extra ...string) (reply string, crashed bool, _ error) {
+// ask sends one request, to the server already running for this model if
+// there is one. crashed reports that llama.cpp ended by itself.
+func (c *managedClient) ask(ctx context.Context, r Request, cpu bool) (reply string, crashed bool, _ error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout+2*time.Minute)
 	defer cancel()
+	s := current.Load()
+	if s == nil || !s.alive() || s.bin != c.bin || s.path != c.m.Path || s.cpu != cpu {
+		StopManaged()
+		var err error
+		if s, err = startServer(c.bin, c.m, cpu); err != nil {
+			return "", false, err
+		}
+		current.Store(s)
+		if err := waitReady(ctx, s.endpoint, s.exited); err != nil {
+			return s.explain(err)
+		}
+	}
+	hc := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return fmt.Errorf("model endpoint tried to redirect; refused")
+	}}
+	reply, err := (&client{endpoint: s.endpoint, model: c.m.Name, key: s.key, hc: hc}).Complete(ctx, r)
+	if err != nil {
+		return s.explain(err)
+	}
+	return reply, false, nil
+}
 
+// server is one running llama.cpp.
+type server struct {
+	bin, path     string
+	cpu           bool
+	endpoint, key string
+	cmd           *exec.Cmd
+	exited        chan struct{}
+	stderr        *tail
+}
+
+func startServer(bin string, m LocalModel, cpu bool) (*server, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return "", false, err
+		return nil, err
 	}
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	ln.Close()
 	// The key goes in the environment, not the arguments, which other
 	// programs can read. It stops anything else using the server.
-	key := rand.Text()
-	args := append(serveArgs(c.bin), "-m", c.m.Path, "--host", "127.0.0.1", "--port", port, "-c", "8192")
-	if c.m.MMProj != "" {
-		args = append(args, "--mmproj", c.m.MMProj)
+	s := &server{bin: bin, path: m.Path, cpu: cpu, key: rand.Text(), endpoint: "http://127.0.0.1:" + port,
+		exited: make(chan struct{}), stderr: &tail{}}
+	args := append(serveArgs(bin), "-m", m.Path, "--host", "127.0.0.1", "--port", port, "-c", "8192")
+	if m.MMProj != "" {
+		args = append(args, "--mmproj", m.MMProj)
 	}
-	args = append(args, extra...)
-	cmd := exec.CommandContext(ctx, c.bin, args...)
-	cmd.Env = append(os.Environ(), append(libraryPath(c.bin), "LLAMA_API_KEY="+key)...)
-	var stderr tail
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		return "", false, fmt.Errorf("start llama.cpp: %w", err)
+	if cpu {
+		args = append(args, "--device", "none")
 	}
-	exited := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(exited) }()
-	defer func() { _ = cmd.Process.Kill(); <-exited }()
+	s.cmd = exec.Command(bin, args...)
+	s.cmd.Env = append(os.Environ(), append(libraryPath(bin), "LLAMA_API_KEY="+s.key)...)
+	s.cmd.Stderr = s.stderr
+	dieWithParent(s.cmd)
+	started := make(chan error)
+	go func() {
+		// On Linux the parent-death signal follows the thread that started
+		// the child, so that thread must live as long as the child does.
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		err := s.cmd.Start()
+		started <- err
+		if err == nil {
+			_ = s.cmd.Wait()
+		}
+		close(s.exited)
+	}()
+	if err := <-started; err != nil {
+		return nil, fmt.Errorf("start llama.cpp: %w", err)
+	}
+	return s, nil
+}
 
-	ep := "http://127.0.0.1:" + port
-	explain := func(err error) (string, bool, error) {
-		died := false
-		select {
-		case <-exited:
-			died = true
-		case <-time.After(time.Second):
-			_ = cmd.Process.Kill()
-			<-exited
-		}
-		if line := stderr.lastLine(); died && line != "" {
-			err = fmt.Errorf("%w. llama.cpp said: %s", err, line)
-		}
-		return "", died, err
+func (s *server) alive() bool {
+	select {
+	case <-s.exited:
+		return false
+	default:
+		return true
 	}
-	if err := waitReady(ctx, ep, exited); err != nil {
-		return explain(err)
+}
+
+func (s *server) stop() {
+	_ = s.cmd.Process.Kill()
+	<-s.exited
+}
+
+func (s *server) explain(err error) (string, bool, error) {
+	died := false
+	select {
+	case <-s.exited:
+		died = true
+	case <-time.After(time.Second):
 	}
-	hc := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return fmt.Errorf("model endpoint tried to redirect; refused")
-	}}
-	reply, err = (&client{endpoint: ep, model: c.m.Name, key: key, hc: hc}).Complete(ctx, r)
-	if err != nil {
-		return explain(err)
+	current.CompareAndSwap(s, nil)
+	s.stop()
+	if line := s.stderr.lastLine(); died && line != "" {
+		err = fmt.Errorf("%w. llama.cpp said: %s", err, line)
 	}
-	return reply, false, nil
+	return "", died, err
 }
 
 // libraryPath lets llama-server find the libraries built beside it: some

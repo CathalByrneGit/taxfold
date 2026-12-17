@@ -20,6 +20,7 @@
   import { onMount } from "svelte";
   import { get, type Meta } from "./lib/api";
   import { initRouter, navigate, param, route, setParam } from "./lib/router.svelte";
+  import Ask from "./components/Ask.svelte";
   import Checklist from "./views/Checklist.svelte";
   import Checks from "./views/Checks.svelte";
   import Sheet from "./views/Sheet.svelte";
@@ -187,6 +188,9 @@
       {/if}
     </main>
   </div>
+  {#if meta && year}
+    <Ask {year} page={current.id} />
+  {/if}
 </div>
 
 <style>
