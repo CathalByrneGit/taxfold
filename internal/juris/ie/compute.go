@@ -110,6 +110,8 @@ type HoldingLot struct {
 	Date    string       `json:"date"`
 	Qty     int64        `json:"qty"`
 	Cost    money.Amount `json:"cost"`
+	// Reward marks coins received (staking), which were not bought.
+	Reward bool `json:"reward,omitempty"`
 }
 
 // Figure finds a figure by ID.
@@ -532,7 +534,7 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 				}
 				h.Qty += l.qty
 				h.Cost.Minor += l.cost
-				h.Lots = append(h.Lots, HoldingLot{TradeID: l.id, Date: l.date, Qty: l.qty, Cost: eur(l.cost)})
+				h.Lots = append(h.Lots, HoldingLot{TradeID: l.id, Date: l.date, Qty: l.qty, Cost: eur(l.cost), Reward: l.reward})
 			}
 			if h.Qty > 0 {
 				res.Holdings = append(res.Holdings, h)

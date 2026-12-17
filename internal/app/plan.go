@@ -170,7 +170,7 @@ func (a *App) Plan(year int) (*Plan, error) {
 			}
 		}
 		for _, l := range h.Lots {
-			if l.Date >= since && l.Date <= today {
+			if !l.Reward && l.Date >= since && l.Date <= today {
 				ph.Recent = append(ph.Recent, l)
 			}
 		}
