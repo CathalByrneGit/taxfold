@@ -21,6 +21,7 @@
   });
   const holdings = $derived(plan ? sorter.sort(plan.holdings) : []);
 
+  let pick = $state<{ asset: string; n: number } | null>(null);
   let live = $state<LivePrices | null>(null);
   let refreshing = $state(false);
   let priceError = $state("");
@@ -122,7 +123,7 @@
           <TableHeaderCell label="Tax-free to sell now" numeric sort={sorter} column="taxFreeQty" />
         {/snippet}
         {#each holdings as h (h.asset)}
-          <tr>
+          <tr class:clickable={plan.open} title={plan.open ? "Try selling this" : undefined} onclick={() => plan?.open && (pick = { asset: h.asset, n: (pick?.n ?? 0) + 1 })}>
             <td>
               {h.name ?? h.asset}
               {#if h.name}<div class="muted small">{h.asset}</div>{/if}
@@ -141,7 +142,7 @@
         {/each}
       </Table>
       <p class="muted small">
-        Prices are per unit, in euro, for selling the whole holding. Above the break-even price a sale is a gain; up to the tax-free price,
+        {#if plan.open}Click a holding to try selling it.{/if} Prices are per unit, in euro, for selling the whole holding. Above the break-even price a sale is a gain; up to the tax-free price,
         selling everything stays within your tax-free room. Add a price covering today on the <a href="/values">Values</a> page to see a value
         and how many units you can sell now without tax.
       </p>
@@ -150,7 +151,7 @@
     {/if}
   </section>
 
-  <WhatIf assets={plan.holdings.map((h) => h.asset)} prices={Object.fromEntries(plan.holdings.filter((h) => h.price).map((h) => [h.asset, h.price!]))} />
+  <WhatIf holdings={plan.holdings} {pick} />
 
   {#if plan.open && plan.exemption_notes.length}
     <section>
@@ -187,6 +188,9 @@
     align-items: center;
     gap: var(--space-4);
     flex-wrap: wrap;
+  }
+  .clickable {
+    cursor: pointer;
   }
   .nowrap {
     white-space: nowrap;
