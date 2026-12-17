@@ -66,7 +66,7 @@ func TestExtractStatement(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(f.requests) != 1 || !strings.Contains(f.requests[0], `"images"`) {
+			if len(f.requests) != 1 || !strings.Contains(f.requests[0], `"image_url"`) {
 				t.Fatal("expected one request carrying the page images")
 			}
 			if e.OK != c.ok || len(e.Rows) != c.rows || len(e.RowProblems) != c.rowProbs {
@@ -105,13 +105,13 @@ func TestExtractStatement(t *testing.T) {
 
 func TestExtractRefusals(t *testing.T) {
 	f := newFakeModel(t)
-	// A cloud model, even with the opt-in, never receives page images.
+	// A model that is not on this computer never receives anything.
 	a := suggestApp(t, f.srv.URL, true)
-	if err := a.SetModel(model.ModelSettings{Enabled: true, Provider: "openai", Name: "m", Endpoint: "https://api.example.com", CloudProvider: "Example AI"}); err != nil {
+	if err := a.SetModel(model.ModelSettings{Enabled: true, Provider: "openai", Name: "m", Endpoint: "https://api.example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	e, err := a.PrepareExtraction("s.pdf", scannedPDF(1))
-	if err != nil || !strings.Contains(e.Blocked, "cannot be redacted") {
+	if err != nil || !strings.Contains(e.Blocked, "on this computer") {
 		t.Fatalf("cloud: %+v, %v", e, err)
 	}
 	if _, err := a.SendExtraction(context.Background(), "s.pdf", scannedPDF(1)); err == nil || len(a.S.ModelCalls()) != 0 {
@@ -122,9 +122,9 @@ func TestExtractRefusals(t *testing.T) {
 		data []byte
 		want string
 	}{
-		{"text pdf", pdftest.Build([]pdftest.Page{{Text: "Statement"}}, pdftest.Options{}), "text page"},
+		{"almost no text", pdftest.Build([]pdftest.Page{{Text: "Statement"}}, pdftest.Options{}), "text page"},
 		{"not a pdf", []byte("date,amount\n"), "not a PDF"},
-		{"too long", scannedPDF(maxExtractPages + 1), "at most"},
+		{"too long", scannedPDF(maxExtractPages + 1), "too many"},
 		{"unsupported scan", pdftest.Build([]pdftest.Page{{Image: pdftest.Sample(8, 8, 1), Encoding: pdftest.CCITT}}, pdftest.Options{}), "not supported"},
 	} {
 		if _, err := a.PrepareExtraction("x.pdf", c.data); err == nil || !strings.Contains(err.Error(), c.want) {

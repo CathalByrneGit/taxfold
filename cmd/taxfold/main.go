@@ -92,6 +92,7 @@ Commands:
   settings              show or change facts taxfold cannot read from files
   report                checklist, figures and deadlines for a tax year
   explain FIGURE-ID     show the records and rules behind a figure
+  ask QUESTION [--figure ID] [--send]   ask your model about your figures
   sheet [--year Y]      where each figure goes on Form 12 / Form 11 / CG1, in
                         the order the form asks for it
   glossary [TERM]       what a term means (CGT, DIRT, deemed disposal...), with its source
@@ -226,6 +227,7 @@ func run(args []string, out io.Writer) error {
 	var rf app.ReliefForm
 	var receipts multiFlag
 	payeIncome := "unset"
+	var figureID, pageSpec string
 	var allYears bool
 	var tef app.TradeEditForm
 	switch cmd {
@@ -294,13 +296,16 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&rewards, "rewards-income", "", "yes|no|unknown: count crypto staking rewards as income at their value")
 		fs.StringVar(&wht, "wht", "", "INSTITUTION=US|none|unknown: tax withheld abroad on its foreign dividends (US: 15% under the treaty); add @YEAR for an answer from that year on, e.g. DEGIRO=US@2025")
 		fs.StringVar(&mf.on, "model", "", "on or off: allow model suggestions (off by default)")
-		fs.StringVar(&mf.provider, "model-provider", "", "ollama or openai (any OpenAI-compatible server)")
+		fs.StringVar(&mf.provider, "model-provider", "", "openai: any OpenAI-compatible server, such as llama.cpp (the default)")
 		fs.StringVar(&mf.endpoint, "model-endpoint", "", "base URL; 'default' for the provider's local address")
-		fs.StringVar(&mf.name, "model-name", "", "model name, e.g. llama3.1:8b")
-		fs.StringVar(&mf.cloud, "model-cloud", "", "opt in to a model not on this computer by naming its provider; 'none' to opt out")
+		fs.StringVar(&mf.name, "model-name", "", "model name, e.g. qwen3-4b")
+		fs.StringVar(&mf.sort, "sort-model", "", "a decision model in ~/models/decision to sort unclassified payments with, e.g. Kev-4B-Q4_K_M; 'none' to clear")
+		fs.StringVar(&mf.read, "read-model", "", "what reads scanned PDF pages: pleias (installed in ~/models/pdf), or 'none' for the chat model")
+		fs.StringVar(&mf.text, "text-model", "", "what reads PDFs that have real text: pleias (installed in ~/models/pdf), or 'none' for the chat model")
 		fs.StringVar(&mf.keyEnv, "model-key-env", "", "name of the environment variable holding an API key; 'none' to clear")
 	case "extract":
-		fs.BoolVar(&send, "send", false, "send the page images to your local model")
+		fs.BoolVar(&send, "send", false, "send the pages to your local model")
+		fs.StringVar(&pageSpec, "pages", "", "which pages to read, e.g. 2, 1-3 or 1,4 (default: all)")
 		fs.StringVar(&outFile, "out", "", "write the checked rows to this CSV file")
 	case "evidence":
 		fs.StringVar(&outFile, "out", "", "zip file to write (default taxfold-evidence-YEAR.zip)")
@@ -311,6 +316,9 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&passFile, "passphrase-file", "", "read the passphrase from this file instead of asking")
 	case "review":
 		fs.BoolVar(&send, "send", false, "suggest: send the shown prompt to your model")
+	case "ask":
+		fs.BoolVar(&send, "send", false, "send the question to your model")
+		fs.StringVar(&figureID, "figure", "", "ask about one figure (its ID, as in `taxfold explain`)")
 	case "mapping":
 		fs.BoolVar(&send, "send", false, "suggest: send the shown prompt to your model")
 		fs.StringVar(&outFile, "out", "", "suggest: also write the proposed mapping to this file")
@@ -401,7 +409,7 @@ func run(args []string, out io.Writer) error {
 	case "value":
 		return cmdValue(out, a, c, pos, vf)
 	case "extract":
-		return cmdExtract(out, a, c, pos, send, outFile)
+		return cmdExtract(out, a, c, pos, send, outFile, pageSpec)
 	case "import":
 		return cmdImport(out, a, c, pos, profile)
 	case "records":
@@ -469,6 +477,8 @@ func run(args []string, out io.Writer) error {
 		return cmdPlan(out, a, c)
 	case "summary":
 		return cmdSummary(out, a, c)
+	case "ask":
+		return cmdAsk(out, a, c, strings.Join(pos, " "), figureID, send)
 	case "explain":
 		if len(pos) != 1 {
 			return errors.New("usage: taxfold explain FIGURE-ID [--year Y]")
@@ -1183,7 +1193,7 @@ func cmdReview(out io.Writer, a *app.App, c common, pos []string) error {
 	return fmt.Errorf("unknown review action %q", action)
 }
 
-type modelFlags struct{ on, provider, endpoint, name, cloud, keyEnv string }
+type modelFlags struct{ on, provider, endpoint, name, keyEnv, sort, read, text string }
 
 // apply saves any model flags that were given.
 func (f modelFlags) apply(a *app.App) error {
@@ -1215,8 +1225,14 @@ func (f modelFlags) apply(a *app.App) error {
 	if f.name != "" {
 		m.Name = f.name
 	}
-	if f.cloud != "" {
-		m.CloudProvider = clear(f.cloud)
+	if f.sort != "" {
+		m.SortName = clear(f.sort)
+	}
+	if f.read != "" {
+		m.ReadName = clear(f.read)
+	}
+	if f.text != "" {
+		m.TextName = clear(f.text)
 	}
 	if f.keyEnv != "" {
 		m.KeyEnv = clear(f.keyEnv)
@@ -1292,12 +1308,12 @@ func cmdSuggest(out io.Writer, a *app.App, c common, pos []string, send bool, ou
 func printSuggestionPreview(out io.Writer, sg *app.Suggestion) {
 	if sg.Blocked != "" {
 		fmt.Fprintf(out, "Cannot send: %s\n", sg.Blocked)
-		fmt.Fprintln(out, "Turn model suggestions on with e.g.: taxfold settings --model on --model-provider ollama --model-name llama3.1:8b")
+		fmt.Fprintln(out, "Turn model suggestions on with e.g.: taxfold settings --model on --model-name qwen3-4b")
 		fmt.Fprintln(out, "\nThis is what would be sent:")
 	} else {
 		where := "on this computer"
 		if !sg.Local {
-			where = "NOT on this computer: " + sg.Cloud + " (you opted in)"
+			where = "not on this computer"
 		}
 		fmt.Fprintf(out, "Would send to %s at %s (%s).\n", sg.Model, sg.Endpoint, where)
 	}
@@ -1319,7 +1335,7 @@ func cmdSuggestKinds(out io.Writer, a *app.App, c common, send bool) error {
 		} else {
 			where := "on this computer"
 			if !run.Local {
-				where = "NOT on this computer: " + run.Cloud + " (you opted in)"
+				where = "not on this computer"
 			}
 			fmt.Fprintf(out, "Would send to %s at %s (%s).\n", run.Model, run.Endpoint, where)
 		}
@@ -1360,7 +1376,7 @@ func cmdSuggestKinds(out io.Writer, a *app.App, c common, send bool) error {
 	return nil
 }
 
-func cmdExtract(out io.Writer, a *app.App, c common, pos []string, send bool, outFile string) error {
+func cmdExtract(out io.Writer, a *app.App, c common, pos []string, send bool, outFile, pageSpec string) error {
 	if len(pos) != 1 {
 		return errors.New("usage: taxfold extract FILE.pdf [--send] [--out ROWS.csv]")
 	}
@@ -1369,7 +1385,7 @@ func cmdExtract(out io.Writer, a *app.App, c common, pos []string, send bool, ou
 		return err
 	}
 	if !send {
-		e, err := a.PrepareExtraction(pos[0], raw)
+		e, err := a.PrepareExtraction(pos[0], raw, pageSpec)
 		if err != nil {
 			return err
 		}
@@ -1378,19 +1394,24 @@ func cmdExtract(out io.Writer, a *app.App, c common, pos []string, send bool, ou
 		}
 		if e.Blocked != "" {
 			fmt.Fprintf(out, "Cannot send: %s\n", e.Blocked)
+		} else if e.Text {
+			fmt.Fprintf(out, "Would send the text of %d page(s) of %s to %s at %s (on this computer), with account numbers hidden.\n", e.Pages, e.File, e.Model, e.Endpoint)
 		} else {
 			fmt.Fprintf(out, "Would send %d page image(s) of %s (%d KB) to %s at %s (on this computer).\n", e.Pages, e.File, e.ImageBytes>>10, e.Model, e.Endpoint)
 		}
 		for _, s := range e.Skipped {
 			fmt.Fprintf(out, "  skipped: %s\n", s)
 		}
-		fmt.Fprintf(out, "Images are sent as they are: they cannot be redacted. Prompt SHA-256 %s\n\n--- instructions ---\n%s\n", e.Prompt.SHA256, e.Prompt.System)
+		if !e.Text {
+			fmt.Fprintln(out, "Images are sent as they are: they cannot be redacted.")
+		}
+		fmt.Fprintf(out, "Prompt SHA-256 %s\n\n--- instructions ---\n%s\n", e.Prompt.SHA256, e.Prompt.System)
 		if e.Blocked == "" {
 			fmt.Fprintf(out, "\nNothing has been sent. To send exactly this: taxfold extract %s --send --out ROWS.csv\n", pos[0])
 		}
 		return nil
 	}
-	e, err := a.SendExtraction(context.Background(), pos[0], raw)
+	e, err := a.SendExtraction(context.Background(), pos[0], raw, pageSpec)
 	if e == nil {
 		return err
 	}
@@ -1748,7 +1769,13 @@ func cmdSettings(out io.Writer, a *app.App, c common, marginal int, band string,
 	case st.Local:
 		fmt.Fprintf(out, "Model suggestions: on, %s via %s at %s (this computer)\n", st.Name, st.Provider, st.ResolvedEndpoint)
 	default:
-		fmt.Fprintf(out, "Model suggestions: on, %s at %s (%s, not this computer)\n", st.Name, st.ResolvedEndpoint, st.CloudProvider)
+		fmt.Fprintf(out, "Model suggestions: on, %s at %s (not this computer)\n", st.Name, st.ResolvedEndpoint)
+	}
+	if st.LlamaFound && len(st.LlamaModels) > 0 {
+		fmt.Fprintln(out, "llama.cpp found. Use one of these as --model-name and taxfold starts it for you:")
+		for _, name := range st.LlamaModels {
+			fmt.Fprintf(out, "  %s\n", name)
+		}
 	}
 	if insts := a.DividendInstitutions(); len(insts) > 0 {
 		fmt.Fprintln(out, "Tax withheld abroad on foreign dividends:")
@@ -1842,6 +1869,38 @@ func cmdDeadlines(out io.Writer, a *app.App, c common, ics bool) error {
 		tw.Flush()
 	}
 	fmt.Fprintf(out, "\nAs of %s. Save to your calendar: taxfold deadlines --ics > taxfold.ics\n%s\n", cal.AsOf, cal.Notice)
+	return nil
+}
+
+func cmdAsk(out io.Writer, a *app.App, c common, question, figure string, send bool) error {
+	if question == "" {
+		return errors.New("usage: taxfold ask QUESTION [--figure ID] [--year Y] [--send]")
+	}
+	in := app.AskInput{Year: c.year, Figure: figure, Question: question}
+	res, err := a.Ask(context.Background(), in)
+	if err != nil {
+		return err
+	}
+	if res.Blocked != "" {
+		return fmt.Errorf("not sent: %s", res.Blocked)
+	}
+	if send {
+		in.Confirm = res.Prompt.SHA256
+		if res, err = a.Ask(context.Background(), in); err != nil {
+			return err
+		}
+	}
+	if c.json {
+		return writeJSON(out, res)
+	}
+	if res.NeedsConfirm {
+		fmt.Fprintf(out, "Would send this to %s at %s:\n\n%s\nRun again with --send to ask.\n", res.Model, res.Endpoint, res.Prompt.User)
+		return nil
+	}
+	fmt.Fprintln(out, res.Answer)
+	if len(res.Unverified) > 0 {
+		fmt.Fprintf(out, "\nCheck this: the answer mentions %s, which is not a number taxfold gave the model.\n", strings.Join(res.Unverified, ", "))
+	}
 	return nil
 }
 

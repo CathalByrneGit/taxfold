@@ -127,7 +127,7 @@ internal/report/      Markdown and JSON rendering of a computed result.
 internal/web/         Local web app: the JSON API (api.go) and serving the embedded Svelte app.
 internal/tui/         `taxfold tui`: Bubble Tea + kit/tui keyboard interface over internal/app.
 internal/mcp/         `taxfold mcp`: MCP server (JSON-RPC over stdio) for AI agents.
-internal/llm/         Opt-in model client (Ollama, OpenAI-compatible); enforces #8 before any request.
+internal/llm/         Opt-in model client (OpenAI-compatible); enforces #8 before any request.
 internal/assist/      Builds the redacted prompt for a model; no calls, no tax logic.
 internal/fx/          ECB euro reference rates: parse the historical file, look up a date's rate, fetch on request.
 internal/pdf/         Reads page images (and whether pages have text) from PDFs; stdlib only. pdftest writes synthetic PDFs.
@@ -174,18 +174,23 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
      the person's coins. For display on the Plan and filling in a what-if
      only; no report or figure may read them (`TestLivePrices`).
    - **Model calls** (AI plan A3 to A5; approved by the user 2026-12-01). Off
-     by default, enabled per profile in settings. A local model (Ollama or
-     llama.cpp on 127.0.0.1) is the default; a cloud model needs its own,
-     separate opt-in naming the provider. Before each call taxfold shows what
-     will be sent. It sends the fewest rows needed, redacts IBANs, PPSNs and
+     by default, enabled per profile in settings. Only a model on this
+     computer (for example llama.cpp on 127.0.0.1); cloud models were removed
+     at the user's request on 2026-12-17 and any other endpoint is refused. Before each call taxfold shows what
+     will be sent, with one exception (approved by the user 2026-12-17): in the
+     Ask assistant, the model is confirmed once per chat. The assistant only
+     reads, and answers from figures taxfold computed. It sends the fewest rows needed, redacts IBANs, PPSNs and
      card numbers with `model.Redact`, and records the model, endpoint and a
      SHA-256 of the prompt as evidence. A model's output is only ever a
      proposal (a mapping, a queued suggestion, a flag) that deterministic code
      checks; never a figure, never an applied change (#2, #6, #7). Images
      (scanned pages) cannot be redacted, so they are only ever sent to a model
-     on this computer, even with a cloud opt-in. Tests use a fake model and
+     on this computer. Tests use a fake model and
      make no network calls. Providers use `net/http` from the
-     standard library; an SDK module still needs approval.
+     standard library; an SDK module still needs approval. If no endpoint is
+     set and the model name is a GGUF already on this computer, taxfold starts
+     the installed `llama-server` for that one call and stops it after. It
+     never downloads a model or a binary.
 9. **Agent-native.** Every CLI command supports `--json` with a stable schema.
    Agents and humans use the same commands. Lists are `[]`, never `null`.
 10. **The web app is local-only.** It binds to 127.0.0.1, requires the random
@@ -375,3 +380,11 @@ taken from Revenue guidance where one exists.
 - Auto-claim a relief or loss the rules mark as uncertain.
 - Commit real personal data or leave real-data copies behind.
 - Commit to `main`, force-push, or merge PRs.
+
+## PDF reader
+
+`internal/ocr` reads scanned statement pages with two Pleias-OCR models in ONNX
+Runtime, loaded at run time through `github.com/ebitengine/purego` (a dependency
+the user approved on 2026-12-17). It stays optional: taxfold must build with
+`CGO_ENABLED=0` for every release platform and work with none of its files
+installed. Tests must not need them.

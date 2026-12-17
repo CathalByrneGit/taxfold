@@ -52,14 +52,13 @@ type Destination struct {
 	Model    string `json:"model"`
 	Endpoint string `json:"endpoint"`
 	Local    bool   `json:"local"`
-	Cloud    string `json:"cloud_provider,omitempty"`
 	Blocked  string `json:"blocked,omitempty"`
 }
 
 // destination resolves the model settings without making a call.
 func (a *App) destination() Destination {
 	cfg := a.S.Settings().Model
-	d := Destination{Provider: cfg.Provider, Model: cfg.Name, Cloud: cfg.CloudProvider}
+	d := Destination{Provider: cfg.Provider, Model: cfg.Name}
 	ep, err := llm.Resolve(cfg)
 	if err != nil {
 		d.Blocked = err.Error()
@@ -67,7 +66,10 @@ func (a *App) destination() Destination {
 	}
 	d.Endpoint = ep
 	if u, err := url.Parse(ep); err == nil && llm.IsLocal(u) {
-		d.Local, d.Cloud = true, ""
+		d.Local = true
+	}
+	if _, _, ok := llm.Managed(cfg); ok {
+		d.Endpoint = llm.ManagedEndpoint
 	}
 	return d
 }
@@ -161,12 +163,29 @@ type ModelStatus struct {
 	ResolvedEndpoint string `json:"resolved_endpoint,omitempty"`
 	Local            bool   `json:"local"`
 	Blocked          string `json:"blocked,omitempty"`
+	// What is on this computer: names only, never paths.
+	LlamaFound     bool     `json:"llama_found"`
+	LlamaModels    []string `json:"llama_models"`
+	DecisionModels []string `json:"decision_models"`
+	PDFReader      bool     `json:"pdf_reader"` // the Pleias-OCR reader is installed
 }
 
 // ModelStatus reports the model settings and whether they allow a call.
 func (a *App) ModelStatus() ModelStatus {
 	cfg := a.S.Settings().Model
-	st := ModelStatus{ModelSettings: cfg}
+	if cfg.TextName == "taxfold" {
+		cfg.TextName = readerPleias
+	}
+	st := ModelStatus{ModelSettings: cfg, LlamaModels: []string{}, DecisionModels: []string{}, PDFReader: readerInstalled()}
+	found := llm.DetectLlama()
+	if st.LlamaFound = found.Binary != ""; st.LlamaFound {
+		for _, m := range found.Models {
+			st.LlamaModels = append(st.LlamaModels, m.Name)
+		}
+		for _, m := range found.Decision {
+			st.DecisionModels = append(st.DecisionModels, m.Name)
+		}
+	}
 	ep, err := llm.Resolve(cfg)
 	if err != nil {
 		st.Blocked = err.Error()
@@ -176,23 +195,37 @@ func (a *App) ModelStatus() ModelStatus {
 	if u, err := url.Parse(ep); err == nil {
 		st.Local = llm.IsLocal(u)
 	}
+	if _, _, ok := llm.Managed(cfg); ok {
+		st.ResolvedEndpoint = llm.ManagedEndpoint
+	}
 	return st
 }
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // SetModel validates and saves the model settings. Settings that would be
-// blocked (for example a remote endpoint without a cloud opt-in) are saved
+// blocked (for example an endpoint that is not on this computer) are saved
 // and ModelStatus explains why; a malformed value is an error.
 func (a *App) SetModel(m model.ModelSettings) error {
 	m.Provider = strings.ToLower(strings.TrimSpace(m.Provider))
 	m.Endpoint, m.Name = strings.TrimSpace(m.Endpoint), strings.TrimSpace(m.Name)
-	m.CloudProvider, m.KeyEnv = strings.TrimSpace(m.CloudProvider), strings.TrimSpace(m.KeyEnv)
-	if m.Provider == "" {
-		m.Provider = "ollama"
+	m.KeyEnv = strings.TrimSpace(m.KeyEnv)
+	m.SortName, m.ReadName = strings.TrimSpace(m.SortName), strings.TrimSpace(m.ReadName)
+	m.TextName = strings.TrimSpace(m.TextName)
+	if m.TextName == "taxfold" { // the earlier no-model option, now part of the Pleias reader
+		m.TextName = readerPleias
 	}
-	if m.Provider != "ollama" && m.Provider != "openai" {
-		return fmt.Errorf("model provider must be ollama or openai, got %q", m.Provider)
+	if m.TextName != "" && m.TextName != readerPleias {
+		return fmt.Errorf("unknown reader for text PDFs %q; use %s", m.TextName, readerPleias)
+	}
+	if m.ReadName != "" && m.ReadName != readerPleias {
+		return fmt.Errorf("unknown PDF reader %q; use %s", m.ReadName, readerPleias)
+	}
+	if m.Provider == "" {
+		m.Provider = "openai"
+	}
+	if m.Provider != "openai" {
+		return fmt.Errorf("model provider must be openai (any OpenAI-compatible server), got %q", m.Provider)
 	}
 	if m.KeyEnv != "" && !envName.MatchString(m.KeyEnv) {
 		return fmt.Errorf("key variable must be an environment variable name such as MODEL_API_KEY, got %q (never the key itself)", m.KeyEnv)

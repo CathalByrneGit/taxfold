@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Chip, Notice, SelectDropdown, Spinner, Table, TableHeaderCell } from "@kenn-io/kit-ui";
+  import { TextInput, Button, Chip, Notice, SelectDropdown, Spinner, Table, TableHeaderCell } from "@kenn-io/kit-ui";
   import PromptPreview from "../components/PromptPreview.svelte";
   import FileViewer from "../components/FileViewer.svelte";
   import { get, money, post, upload, type Extraction, type ImportInfo, type ImportResult, type WithError } from "../lib/api";
@@ -18,6 +18,7 @@
   let scan = $state<Extraction | null>(null);
   let scanError = $state("");
   let scanMsg = $state("");
+  let scanPages = $state("");
 
   function load() {
     get<ImportInfo>("/api/import")
@@ -52,6 +53,7 @@
     const form = new FormData();
     form.append("pdf", f);
     form.append("action", action);
+    form.append("pages", scanPages);
     try {
       const r = await upload<WithError<Extraction>>("/api/import/scan", form);
       scan = r.result;
@@ -117,12 +119,13 @@
   </section>
 
   <section>
-    <h2>Scanned PDF statement <span class="muted small">read by a model on this computer, then checked against the statement's balances</span></h2>
+    <h2>Read a PDF statement with a model <span class="muted small">scans, or a PDF taxfold can't read by itself. A CSV export is better if you can get one</span></h2>
     {#if !info.model.enabled}
-      <p class="small muted">To read a scanned PDF statement, turn on model suggestions in Settings with a vision model on this computer (e.g. llava or llama3.2-vision in Ollama). A bank's CSV export is always better if you can get one.</p>
+      <p class="small muted">To read a scanned PDF statement, turn on AI in Settings and choose what reads PDFs. A bank's CSV export is always better if you can get one.</p>
     {:else}
       <div class="row">
-        <label class="file"><span>Scanned PDF</span><input type="file" accept=".pdf" bind:files={pdf} /></label>
+        <label class="file"><span>PDF</span><input type="file" accept=".pdf" bind:files={pdf} onchange={() => (scan = null)} /></label>
+        <label class="file"><span>Pages <span class="muted small">empty for all, or like 2, 1-3, 1,4</span></span><TextInput bind:value={scanPages} placeholder="all" ariaLabel="Pages" oninput={() => (scan = null)} /></label>
         <Button label="Show what would be sent" disabled={busy || !pdf?.length} onclick={() => readScan("preview")} />
         {#if scan && !scan.sent && !scan.blocked}
           <Button tone="info" surface="solid" label="Read it" busy={busy} onclick={() => readScan("send")} />
@@ -130,7 +133,7 @@
       </div>
       {#if scanError}<Notice tone="warning" variant="inline" message={scanError} />{/if}
       {#if scan && !scan.sent}
-        <PromptPreview dest={scan} prompt={scan.prompt} what={`${scan.pages} page image(s) of ${scan.file}`} />
+        <PromptPreview dest={scan} prompt={scan.prompt} what={scan.text ? `the text of ${scan.pages} page(s) of ${scan.file}, with account numbers hidden` : `${scan.pages} page image(s) of ${scan.file}`} />
       {/if}
       {#if scan?.sent}
         <Notice

@@ -339,9 +339,15 @@ export interface ModelStatus {
   provider?: string;
   endpoint?: string;
   name?: string;
-  cloud_provider?: string;
   key_env?: string;
   resolved_endpoint?: string;
+  llama_found: boolean;
+  llama_models: string[];
+  decision_models: string[];
+  sort_name?: string;
+  read_name?: string;
+  text_name?: string;
+  pdf_reader: boolean;
   local: boolean;
   blocked?: string;
 }
@@ -359,7 +365,6 @@ export interface Destination {
   model: string;
   endpoint: string;
   local: boolean;
-  cloud_provider?: string;
   blocked?: string;
 }
 
@@ -496,6 +501,8 @@ export interface ImportResult {
 }
 
 export interface Extraction extends Destination {
+  text: boolean;
+  total_pages: number;
   file: string;
   pages: number;
   image_bytes: number;

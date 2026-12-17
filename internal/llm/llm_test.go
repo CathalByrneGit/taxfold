@@ -13,7 +13,25 @@ import (
 	"github.com/CathalByrneGit/taxfold/internal/model"
 )
 
+func TestDefaultEndpoint(t *testing.T) {
+	old := llamaServeRunning
+	defer func() { llamaServeRunning = old }()
+	for running, want := range map[bool]string{false: "http://127.0.0.1:8080", true: "http://127.0.0.1:9931"} {
+		llamaServeRunning = func() bool { return running }
+		if got, err := Resolve(model.ModelSettings{Enabled: true, Provider: "openai", Name: "m"}); err != nil || got != want {
+			t.Errorf("llama serve running=%v: got %q, %v; want %q", running, got, err, want)
+		}
+		own := "http://127.0.0.1:1234"
+		if got, _ := Resolve(model.ModelSettings{Enabled: true, Provider: "openai", Name: "m", Endpoint: own}); got != own {
+			t.Errorf("an endpoint the person set must win, got %q", got)
+		}
+	}
+}
+
 func TestResolvePolicy(t *testing.T) {
+	old := llamaServeRunning
+	defer func() { llamaServeRunning = old }()
+	llamaServeRunning = func() bool { return false }
 	on := func(m model.ModelSettings) model.ModelSettings { m.Enabled = true; return m }
 	for _, c := range []struct {
 		name    string
@@ -21,21 +39,18 @@ func TestResolvePolicy(t *testing.T) {
 		want    string // endpoint, or "" if refused
 		errPart string
 	}{
-		{"off", model.ModelSettings{Provider: "ollama", Name: "m"}, "", "off"},
-		{"ollama default", on(model.ModelSettings{Provider: "ollama", Name: "m"}), "http://127.0.0.1:11434", ""},
+		{"off", model.ModelSettings{Provider: "openai", Name: "m"}, "", "off"},
 		{"openai default", on(model.ModelSettings{Provider: "openai", Name: "m"}), "http://127.0.0.1:8080", ""},
 		{"localhost", on(model.ModelSettings{Provider: "openai", Name: "m", Endpoint: "http://localhost:1234/"}), "http://localhost:1234", ""},
-		{"ipv6 loopback", on(model.ModelSettings{Provider: "ollama", Name: "m", Endpoint: "http://[::1]:11434"}), "http://[::1]:11434", ""},
-		{"unknown provider", on(model.ModelSettings{Provider: "acme", Name: "m"}), "", "ollama or openai"},
-		{"no name", on(model.ModelSettings{Provider: "ollama"}), "", "model name"},
-		{"remote without opt-in", on(model.ModelSettings{Provider: "openai", Name: "m", Endpoint: "https://api.example.com"}), "", "own opt-in"},
-		{"remote with opt-in", on(model.ModelSettings{Provider: "openai", Name: "m", Endpoint: "https://api.example.com", CloudProvider: "Example AI"}), "https://api.example.com", ""},
-		{"remote over http", on(model.ModelSettings{Provider: "openai", Name: "m", Endpoint: "http://api.example.com", CloudProvider: "Example AI"}), "", "https"},
-		{"LAN address is remote", on(model.ModelSettings{Provider: "ollama", Name: "m", Endpoint: "http://192.168.1.5:11434"}), "", "own opt-in"},
-		{"name resolving locally is still remote", on(model.ModelSettings{Provider: "ollama", Name: "m", Endpoint: "http://my-box.local:11434"}), "", "own opt-in"},
-		{"credentials in URL", on(model.ModelSettings{Provider: "ollama", Name: "m", Endpoint: "http://u:p@127.0.0.1:11434"}), "", "username"},
-		{"not a URL", on(model.ModelSettings{Provider: "ollama", Name: "m", Endpoint: "127.0.0.1:11434"}), "", "http or https"},
-		{"file scheme", on(model.ModelSettings{Provider: "ollama", Name: "m", Endpoint: "file:///etc/passwd"}), "", "http or https"},
+		{"ipv6 loopback", on(model.ModelSettings{Provider: "openai", Name: "m", Endpoint: "http://[::1]:8080"}), "http://[::1]:8080", ""},
+		{"unknown provider", on(model.ModelSettings{Provider: "acme", Name: "m"}), "", "must be openai"},
+		{"no name", on(model.ModelSettings{Provider: "openai"}), "", "model name"},
+		{"remote", on(model.ModelSettings{Provider: "openai", Name: "m", Endpoint: "https://api.example.com"}), "", "only uses models running on this computer"},
+		{"LAN address is remote", on(model.ModelSettings{Provider: "openai", Name: "m", Endpoint: "http://192.168.1.5:8080"}), "", "only uses models running on this computer"},
+		{"name resolving locally is still remote", on(model.ModelSettings{Provider: "openai", Name: "m", Endpoint: "http://my-box.local:8080"}), "", "only uses models running on this computer"},
+		{"credentials in URL", on(model.ModelSettings{Provider: "openai", Name: "m", Endpoint: "http://u:p@127.0.0.1:8080"}), "", "username"},
+		{"not a URL", on(model.ModelSettings{Provider: "openai", Name: "m", Endpoint: "127.0.0.1:8080"}), "", "http or https"},
+		{"file scheme", on(model.ModelSettings{Provider: "openai", Name: "m", Endpoint: "file:///etc/passwd"}), "", "http or https"},
 	} {
 		got, err := Resolve(c.cfg)
 		if c.errPart != "" {
@@ -85,7 +100,6 @@ func TestClients(t *testing.T) {
 	for _, c := range []struct {
 		provider, reply, path string
 	}{
-		{"ollama", `{"message":{"role":"assistant","content":"{\"a\":1}"}}`, "/api/chat"},
 		{"openai", `{"choices":[{"message":{"role":"assistant","content":"{\"a\":1}"}}]}`, "/v1/chat/completions"},
 	} {
 		var got seen
@@ -111,7 +125,7 @@ func TestClients(t *testing.T) {
 
 func TestClientFailures(t *testing.T) {
 	cfg := func(ep string) model.ModelSettings {
-		return model.ModelSettings{Enabled: true, Provider: "ollama", Name: "m", Endpoint: ep}
+		return model.ModelSettings{Enabled: true, Provider: "openai", Name: "m", Endpoint: ep}
 	}
 	for _, c := range []struct {
 		name, reply string
@@ -120,8 +134,8 @@ func TestClientFailures(t *testing.T) {
 	}{
 		{"http error", "model not found\nmore", 404, "HTTP 404: model not found"},
 		{"not json", "<html>", 200, "unreadable reply"},
-		{"empty", `{"message":{"content":"  "}}`, 200, "empty reply"},
-		{"too big", `{"message":{"content":"` + strings.Repeat("a", maxReplySize) + `"}}`, 200, "reply over"},
+		{"empty", `{"choices":[{"message":{"content":"  "}}]}`, 200, "empty reply"},
+		{"too big", `{"choices":[{"message":{"content":"` + strings.Repeat("a", maxReplySize) + `"}}]}`, 200, "reply over"},
 	} {
 		var got seen
 		srv := fakeServer(t, c.reply, c.status, &got)
@@ -134,13 +148,13 @@ func TestClientFailures(t *testing.T) {
 	hits := 0
 	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
 	defer elsewhere.Close()
-	redirector := httptest.NewServer(http.RedirectHandler(elsewhere.URL+"/api/chat", http.StatusTemporaryRedirect))
+	redirector := httptest.NewServer(http.RedirectHandler(elsewhere.URL+"/v1/chat/completions", http.StatusTemporaryRedirect))
 	defer redirector.Close()
 	cl, _ := New(cfg(redirector.URL), nil, nil)
 	if _, err := cl.Complete(context.Background(), Request{}); err == nil || !strings.Contains(err.Error(), "redirect") || hits != 0 {
 		t.Errorf("redirect: err = %v, hits = %d", err, hits)
 	}
-	if _, err := New(model.ModelSettings{Enabled: true, Provider: "ollama", Name: "m", KeyEnv: "EMPTY"}, func(string) string { return "" }, nil); err == nil {
+	if _, err := New(model.ModelSettings{Enabled: true, Provider: "openai", Name: "m", KeyEnv: "EMPTY"}, func(string) string { return "" }, nil); err == nil {
 		t.Error("an empty key variable must be an error")
 	}
 }

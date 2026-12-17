@@ -338,7 +338,7 @@ func TestAPIImportFormatsAndSettings(t *testing.T) {
 	var ms struct {
 		Enabled bool `json:"enabled"`
 	}
-	decode(t, postJSON(t, s, h, "/api/settings/model", map[string]any{"enabled": true, "provider": "ollama", "name": "fake"}), &ms)
+	decode(t, postJSON(t, s, h, "/api/settings/model", map[string]any{"enabled": true, "provider": "openai", "name": "fake"}), &ms)
 	if !ms.Enabled {
 		t.Fatalf("model = %+v", ms)
 	}
@@ -462,7 +462,7 @@ func fakeModel(t *testing.T, content string, check func(body string)) (*httptest
 		if check != nil {
 			check(string(b))
 		}
-		out, _ := json.Marshal(map[string]any{"message": map[string]string{"content": content}})
+		out, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": content}}}})
 		w.Write(out)
 	}))
 	t.Cleanup(srv.Close)
@@ -497,7 +497,7 @@ func TestAPIModelSuggestsMapping(t *testing.T) {
 			t.Error("unredacted account number sent")
 		}
 	})
-	if w := postJSON(t, s, h, "/api/settings/model", map[string]any{"enabled": true, "provider": "ollama", "name": "fake", "endpoint": fake.URL}); w.Code != http.StatusOK {
+	if w := postJSON(t, s, h, "/api/settings/model", map[string]any{"enabled": true, "provider": "openai", "name": "fake", "endpoint": fake.URL}); w.Code != http.StatusOK {
 		t.Fatalf("model settings: %d %s", w.Code, w.Body.String())
 	}
 	fr.Suggestion = nil
@@ -527,7 +527,7 @@ func TestAPIModelSuggestsKinds(t *testing.T) {
 	}
 	reply, _ := json.Marshal(map[string]any{"suggestions": []map[string]string{{"id": target, "kind": "transfer", "reason": "moved to savings"}}})
 	fake, requests := fakeModel(t, string(reply), nil)
-	if err := s.a.SetModel(model.ModelSettings{Enabled: true, Provider: "ollama", Name: "fake", Endpoint: fake.URL}); err != nil {
+	if err := s.a.SetModel(model.ModelSettings{Enabled: true, Provider: "openai", Name: "fake", Endpoint: fake.URL}); err != nil {
 		t.Fatal(err)
 	}
 	var run struct {
@@ -567,7 +567,7 @@ func TestAPIScannedPDF(t *testing.T) {
 	reply := `{"institution":"Example Bank","currency":"EUR","opening_balance":"10.00","closing_balance":"7.50",
 		"rows":[{"page":1,"date":"2026-04-02","description":"EXAMPLE CAFE","amount":"-2.50"}]}`
 	fake, requests := fakeModel(t, reply, nil)
-	if err := s.a.SetModel(model.ModelSettings{Enabled: true, Provider: "ollama", Name: "fake-vision", Endpoint: fake.URL}); err != nil {
+	if err := s.a.SetModel(model.ModelSettings{Enabled: true, Provider: "openai", Name: "fake-vision", Endpoint: fake.URL}); err != nil {
 		t.Fatal(err)
 	}
 	type extraction struct {
@@ -695,5 +695,36 @@ func TestAPIGlossary(t *testing.T) {
 	}
 	if code := getAPI(t, s, h, "/api/glossary?q=nothing-like-this", &g); code != http.StatusOK || g.Terms == nil || len(g.Terms) != 0 {
 		t.Fatalf("no match must be []: %+v", g.Terms)
+	}
+}
+
+func TestAPIAskNeedsConfirming(t *testing.T) {
+	s, h := setup(t)
+	hits := 0
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.Write([]byte(`{"choices":[{"message":{"content":"Because."}}]}`))
+	}))
+	defer fake.Close()
+	if err := s.a.SetModel(model.ModelSettings{Enabled: true, Provider: "openai", Name: "fake", Endpoint: fake.URL}); err != nil {
+		t.Fatal(err)
+	}
+	type askResult struct {
+		NeedsConfirm bool   `json:"needs_confirm"`
+		Conversation string `json:"conversation"`
+		Answer       string `json:"answer"`
+		Prompt       struct {
+			SHA256 string `json:"sha256"`
+		} `json:"prompt"`
+	}
+	var first askResult
+	decode(t, postJSON(t, s, h, "/api/ask", map[string]any{"year": 2026, "question": "why?"}), &first)
+	if !first.NeedsConfirm || hits != 0 {
+		t.Fatalf("first = %+v, hits = %d", first, hits)
+	}
+	var sent askResult
+	decode(t, postJSON(t, s, h, "/api/ask", map[string]any{"year": 2026, "question": "why?", "confirm": first.Prompt.SHA256}), &sent)
+	if sent.Answer != "Because." || sent.Conversation == "" || hits != 1 {
+		t.Fatalf("sent = %+v, hits = %d", sent, hits)
 	}
 }

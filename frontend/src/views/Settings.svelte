@@ -1,6 +1,6 @@
 <script lang="ts">
   import { focusable } from "../lib/focus";
-  import { Button, Notice, SelectDropdown, SettingsSection, Spinner, TextInput, Toggle } from "@kenn-io/kit-ui";
+  import { Button, Disclosure, Notice, SelectDropdown, SettingsSection, Spinner, TextInput, Toggle } from "@kenn-io/kit-ui";
   import { download, get, post, upload, type FXStatus, type LivePrices, type ModelStatus, type SettingsView, type SharePrices } from "../lib/api";
 
   let view = $state<SettingsView | null>(null);
@@ -12,7 +12,7 @@
   let dirt = $state<Record<string, string>>({});
   let wht = $state<Record<string, string>>({});
 
-  let model = $state({ enabled: false, provider: "ollama", endpoint: "", name: "", cloud_provider: "", key_env: "" });
+  let model = $state({ enabled: false, provider: "openai", endpoint: "", name: "", key_env: "", sort_name: "", read_name: "", text_name: "" });
   let ratesFile = $state<FileList | null>(null);
   let fxBusy = $state(false);
   // Later answers to "was tax taken abroad?", by first tax year.
@@ -65,7 +65,7 @@
     dirt = Object.fromEntries(v.institutions.map((i) => [i.name, i.value]));
     wht = Object.fromEntries(v.dividend_insts.map((i) => [i.name, i.value || "unknown"]));
     const m = v.model;
-    model = { enabled: m.enabled, provider: m.provider || "ollama", endpoint: m.endpoint ?? "", name: m.name ?? "", cloud_provider: m.cloud_provider ?? "", key_env: m.key_env ?? "" };
+    model = { enabled: m.enabled, provider: "openai", endpoint: m.endpoint ?? "", name: m.name ?? "", key_env: m.key_env ?? "", sort_name: m.sort_name ?? "", read_name: m.read_name ?? "", text_name: m.text_name ?? "" };
   }
 
   $effect(() => {
@@ -244,27 +244,57 @@
     <p class="small muted">To restore, use <code>taxfold restore FILE --dir NEW-FOLDER</code>: it makes a new profile and never overwrites one.</p>
   </SettingsSection>
 
-  <SettingsSection title="Model suggestions" description="Optional; off unless you turn it on. A model only ever proposes: suggestions are queued for you to review, never applied.">
-    {#if !view.model.enabled}
-      <Notice tone="success" variant="inline" message="Off. taxfold sends nothing to any model." />
-    {:else if view.model.blocked}
-      <Notice tone="warning" variant="inline" message={`On, but blocked: ${view.model.blocked}`} />
-    {:else if view.model.local}
-      <Notice tone="success" variant="inline" message={`On: ${view.model.name} at ${view.model.resolved_endpoint}, on this computer.`} />
-    {:else}
-      <Notice tone="warning" variant="inline" message={`On: ${view.model.name} at ${view.model.resolved_endpoint} (${view.model.cloud_provider}), not this computer.`} />
-    {/if}
-    <div class="fields">
-      <Toggle bind:checked={model.enabled} label="Allow model suggestions" />
-      <label>Provider
-        <SelectDropdown title="Provider" options={[{ value: "ollama", label: "Ollama" }, { value: "openai", label: "OpenAI-compatible server" }]} value={model.provider} onchange={(v: string) => (model.provider = v)} />
-      </label>
-      <label>Endpoint <span class="muted small">empty: the provider's address on this computer</span><TextInput bind:value={model.endpoint} placeholder="http://127.0.0.1:11434" /></label>
-      <label>Model name<TextInput bind:value={model.name} placeholder="llama3.1:8b" /></label>
-      <label>Cloud provider <span class="muted small">only to allow a model not on this computer; names where your data goes</span><TextInput bind:value={model.cloud_provider} /></label>
-      <label>API key variable <span class="muted small">the name of an environment variable, never the key</span><TextInput bind:value={model.key_env} placeholder="MODEL_API_KEY" /></label>
+  <SettingsSection title="AI" description="Optional, and only ever models running on this computer. They suggest and answer; nothing in your records changes until you approve it.">
+    <div class="ai-head">
+      <Toggle bind:checked={model.enabled} label="Use AI" />
+      {#if !view.model.enabled}
+        <span class="muted small">Off. taxfold sends nothing to any model.</span>
+      {:else if view.model.blocked}
+        <span class="small">On, but not working yet: {view.model.blocked}</span>
+      {:else}
+        <span class="muted small">On, on this computer.</span>
+      {/if}
     </div>
-    <div><Button tone="info" surface="solid" label="Save model settings" onclick={saveModel} /></div>
+    <div class="models">
+      <div class="card">
+        <h3>Ask and answer</h3>
+        <p class="muted small">The Ask button, and help setting up a new bank's file. A general model, such as Gemma.</p>
+        {#if view.model.llama_models.length > 0}
+          <SelectDropdown title="Model for asking" options={[{ value: "", label: "Choose a model" }, ...view.model.llama_models.map((n) => ({ value: n, label: n }))]} value={view.model.llama_models.includes(model.name) ? model.name : ""} onchange={(v: string) => { if (v) { model.name = v; model.endpoint = ""; model.key_env = ""; } }} />
+        {:else}
+          <p class="small">No models found. Install llama.cpp and download one, or point to your own server below.</p>
+        {/if}
+      </div>
+      <div class="card">
+        <h3>Sorting payments</h3>
+        <p class="muted small">Suggests what the payments on the Review page are, and leaves the ones it can't tell. A decision model, such as Kev-4B.</p>
+        {#if view.model.decision_models.length > 0}
+          <SelectDropdown title="Model for sorting payments" options={[{ value: "", label: "Use the Ask model" }, ...view.model.decision_models.map((n) => ({ value: n, label: n }))]} value={model.sort_name} onchange={(v: string) => (model.sort_name = v)} />
+        {:else}
+          <p class="small">Uses the Ask model. To use a decision model, save its .gguf file in ~/models/decision.</p>
+        {/if}
+      </div>
+      <div class="card">
+        <h3>Reading PDFs</h3>
+        <p class="muted small">Pulls the rows out of statement pages that taxfold has no reader for.</p>
+        <span class="small">PDFs with text in them</span>
+        <SelectDropdown title="Reader for PDFs with text" options={[{ value: "", label: "Use the Ask model" }, { value: "pleias", label: "Pleias-OCR" }]} value={model.text_name} onchange={(v: string) => (model.text_name = v)} />
+        <span class="small">Scans and photos</span>
+        {#if view.model.pdf_reader || model.read_name}
+          <SelectDropdown title="Model for reading PDFs" options={[{ value: "", label: "Use the Ask model" }, { value: "pleias", label: "Pleias-OCR" }]} value={model.read_name} onchange={(v: string) => (model.read_name = v)} />
+        {:else}
+          <p class="small">Uses the Ask model. For a much faster reader of scans, see "Reading scanned statements" in the README.</p>
+        {/if}
+      </div>
+    </div>
+    <Disclosure title="Use your own server (LM Studio, Unsloth Studio)">
+      <div class="fields advanced">
+        <label>Address <span class="muted small">on this computer; leave empty to let taxfold start llama.cpp</span><TextInput bind:value={model.endpoint} placeholder="http://127.0.0.1:8080" /></label>
+        <label>Model name <span class="muted small">as your server calls it</span><TextInput bind:value={model.name} placeholder="qwen3-4b" /></label>
+        <label>API key variable <span class="muted small">if your server wants a key: the name of an environment variable</span><TextInput bind:value={model.key_env} placeholder="MODEL_API_KEY" /></label>
+      </div>
+    </Disclosure>
+    <div><Button tone="info" surface="solid" label="Save" onclick={saveModel} /></div>
   </SettingsSection>
 {/if}
 
@@ -280,6 +310,38 @@
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
     gap: var(--space-5) var(--space-6);
     align-items: end;
+  }
+  .ai-head {
+    display: flex;
+    gap: var(--space-5);
+    align-items: center;
+  }
+  .models {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: var(--space-4);
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-5);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+  }
+  .card h3 {
+    font-size: var(--font-size-sm);
+    margin: 0;
+  }
+  .card p {
+    margin: 0;
+  }
+  .card p.muted {
+    flex: 1;
+  }
+  .advanced {
+    margin-top: var(--space-4);
+    align-items: start;
   }
   label {
     display: flex;

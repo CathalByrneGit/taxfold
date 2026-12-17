@@ -187,14 +187,43 @@ Privacy: whatever the tools return goes to the assistant's model, which may
 run in the cloud. Account numbers are stored redacted, but dates, amounts and
 descriptions are sent as they are. Use a local model if that matters to you.
 
+## Reading scanned statements (optional)
+
+taxfold can read scanned or photographed PDF statements itself, in about half
+a second a page on a laptop CPU, with two small models from
+[Pleias-OCR](https://huggingface.co/PleIAs/Pleias-OCR) (MIT). No Python and no
+chat model is involved. It needs ONNX Runtime and the models in `~/models/pdf`;
+on Linux (x86-64) this downloads both, about 55 MB:
+
+```sh
+scripts/get-pdf-reader.sh
+```
+
+On macOS, put `libonnxruntime.dylib`, `det.onnx`, `rec_base.onnx` and
+`vocabs.json` there yourself. Then choose **Pleias-OCR** under Settings, AI,
+Reading PDFs (or `taxfold settings --model on --read-model pleias`). Every row
+it reads is checked against the statement's running balance, and nothing is
+imported until you import it.
+
+You can choose Pleias-OCR for PDF statements that have real text in them too
+(`taxfold settings --text-model pleias`). taxfold uses the text directly when
+it reads cleanly, and otherwise renders the pages with `pdftoppm` (from
+poppler-utils) and reads those.
+
 ## Model suggestions (optional, off by default)
 
 For a bank taxfold does not read, a language model can propose the mapping.
-Use a model on your own computer (Ollama, llama.cpp, LM Studio) or, with a
-separate opt-in that names the provider, a cloud API.
+It has to be a model on your own computer (llama.cpp, Unsloth Studio, LM
+Studio); taxfold refuses to send anything to any other address.
+
+If llama.cpp is installed (`llama-server`, or the `llama` command from
+[llama.app](https://llama.app)) and you have already downloaded a model, you do not
+need to start anything: pick the model in Settings (or use its name from
+`taxfold settings`) and taxfold starts llama.cpp for each suggestion and stops
+it after.
 
 ```sh
-taxfold settings --model on --model-provider ollama --model-name llama3.1:8b
+taxfold settings --model on --model-name qwen3-4b
 taxfold mapping suggest export.csv                    # shows exactly what would be sent; sends nothing
 taxfold mapping suggest export.csv --send --out mybank.json
 taxfold mapping add mybank.json export.csv            # you save it, after checking
@@ -204,14 +233,19 @@ taxfold model-calls                                   # every call: when, where,
 Two more things a model can do, each previewed before anything is sent:
 
 - **Suggest kinds** for unclassified records (`taxfold review suggest`, or the
-  Review page). At most 40 records go, with descriptions redacted. Each
+  Review page). Keyword rules go first; this is for what they leave. It works
+  best with a decision model such as
+  [Kev-4B](https://huggingface.co/ggml-org/Kev-4B-GGUF) saved in
+  `~/models/decision` and chosen as the model for sorting payments
+  (`testdata/eval` compares models). With a chat model: At most 40 records go, with descriptions redacted. Each
   suggestion is queued with the model's name and reason; only you apply it,
   and a change you queued yourself is never replaced.
-- **Read a scanned PDF statement** (`taxfold extract FILE.pdf`, or the Import
-  page). The page images go to a model **on this computer only**, because an
-  image cannot be redacted. taxfold checks every row and that the opening
-  balance plus the rows equals the closing balance, and gives you a CSV to
-  import. Text PDFs need no model: Bank of Ireland statements import directly.
+- **Read a PDF statement** (`taxfold extract FILE.pdf --pages 1-3`, or the Import
+  page), all of it or just the pages you choose. Scans go as page images and
+  text pages as redacted text, to a model **on this computer only**. taxfold
+  checks the rows against the statement's balances and gives you a CSV to
+  import. Bank of Ireland PDFs need no model, and a CSV export from your bank
+  is always better.
 
 For mappings, what is sent is the column names and at most 8 rows, with IBANs, account,
 card and PPS numbers reduced to their last four characters. The proposal is

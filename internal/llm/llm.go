@@ -1,6 +1,5 @@
 // Package llm talks to a language model for suggestions, under AGENTS.md #8:
-// off by default, local by default, a separate opt-in for anything off this
-// computer, no redirects, and keys only from the environment. It knows
+// off by default, only ever a model on this computer, no redirects, and keys only from the environment. It knows
 // nothing about tax; callers decide what to send and check what comes back.
 package llm
 
@@ -23,12 +22,29 @@ import (
 
 // Providers taxfold can call, with their local default endpoints.
 var defaultEndpoints = map[string]string{
-	"ollama": "http://127.0.0.1:11434",
-	"openai": "http://127.0.0.1:8080", // llama.cpp server's default; LM Studio uses 1234
+	"openai": "http://127.0.0.1:8080", // llama-server's default; LM Studio uses 1234
+}
+
+// llamaServeEndpoint is where `llama serve` listens by default. It is used
+// instead of the address above when a server there says it is ready.
+const llamaServeEndpoint = "http://127.0.0.1:9931"
+
+// llamaServeRunning asks that address for /health. It sends nothing else.
+// Tests replace it.
+var llamaServeRunning = func() bool {
+	hc := &http.Client{Timeout: 300 * time.Millisecond, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := hc.Get(llamaServeEndpoint + "/health")
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }
 
 const (
-	timeout      = 3 * time.Minute // local models on a laptop can be slow
+	timeout      = 8 * time.Minute // local models on a laptop can be slow
 	maxReplySize = 1 << 20
 )
 
@@ -61,14 +77,17 @@ func Resolve(cfg model.ModelSettings) (string, error) {
 	}
 	def, ok := defaultEndpoints[cfg.Provider]
 	if !ok {
-		return "", fmt.Errorf("model provider must be ollama or openai, got %q", cfg.Provider)
+		return "", fmt.Errorf("model provider must be openai (any OpenAI-compatible server), got %q", cfg.Provider)
 	}
 	if strings.TrimSpace(cfg.Name) == "" {
-		return "", errors.New("set the model name in settings, e.g. llama3.1:8b")
+		return "", errors.New("set the model name in settings, e.g. qwen3-4b")
 	}
 	ep := strings.TrimRight(strings.TrimSpace(cfg.Endpoint), "/")
 	if ep == "" {
 		ep = def
+		if llamaServeRunning() {
+			ep = llamaServeEndpoint
+		}
 	}
 	u, err := url.Parse(ep)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
@@ -78,12 +97,7 @@ func Resolve(cfg model.ModelSettings) (string, error) {
 		return "", errors.New("model endpoint must not contain a username or password; use key_env")
 	}
 	if !IsLocal(u) {
-		if strings.TrimSpace(cfg.CloudProvider) == "" {
-			return "", fmt.Errorf("%s is not on this computer. Sending data there needs its own opt-in: set the cloud provider in settings", u.Host)
-		}
-		if u.Scheme != "https" {
-			return "", fmt.Errorf("%s is not on this computer, so it must use https", u.Host)
-		}
+		return "", fmt.Errorf("%s is not on this computer. taxfold only uses models running on this computer", u.Host)
 	}
 	return ep, nil
 }
@@ -107,6 +121,9 @@ func New(cfg model.ModelSettings, getenv func(string) string, hc *http.Client) (
 	if err != nil {
 		return nil, err
 	}
+	if bin, m, ok := Managed(cfg); ok {
+		return &managedClient{bin: bin, m: m}, nil
+	}
 	key := ""
 	if cfg.KeyEnv != "" {
 		if key = getenv(cfg.KeyEnv); key == "" {
@@ -121,47 +138,34 @@ func New(cfg model.ModelSettings, getenv func(string) string, hc *http.Client) (
 	safe.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return errors.New("model endpoint tried to redirect; refused")
 	}
-	return &client{provider: cfg.Provider, endpoint: ep, model: cfg.Name, key: key, hc: &safe}, nil
+	return &client{endpoint: ep, model: cfg.Name, key: key, hc: &safe}, nil
 }
 
 type client struct {
-	provider, endpoint, model, key string
-	hc                             *http.Client
+	endpoint, model, key string
+	hc                   *http.Client
+	// noThink asks a llama.cpp model to answer without reasoning first.
+	noThink bool
 }
 
 func (c *client) Model() string    { return c.model }
 func (c *client) Endpoint() string { return c.endpoint }
 
 func (c *client) Complete(ctx context.Context, r Request) (string, error) {
-	var path string
-	var body map[string]any
-	switch c.provider {
-	case "ollama":
-		user := map[string]any{"role": "user", "content": r.User}
-		if len(r.Images) > 0 {
-			imgs := make([]string, len(r.Images))
-			for i, im := range r.Images {
-				imgs[i] = base64.StdEncoding.EncodeToString(im.Data)
-			}
-			user["images"] = imgs
+	var content any = r.User
+	if len(r.Images) > 0 {
+		parts := []map[string]any{{"type": "text", "text": r.User}}
+		for _, im := range r.Images {
+			parts = append(parts, map[string]any{"type": "image_url",
+				"image_url": map[string]string{"url": "data:" + im.MIME + ";base64," + base64.StdEncoding.EncodeToString(im.Data)}})
 		}
-		msgs := []map[string]any{{"role": "system", "content": r.System}, user}
-		path = "/api/chat"
-		body = map[string]any{"model": c.model, "messages": msgs, "stream": false, "format": "json",
-			"options": map[string]any{"temperature": 0}}
-	default:
-		var content any = r.User
-		if len(r.Images) > 0 {
-			parts := []map[string]any{{"type": "text", "text": r.User}}
-			for _, im := range r.Images {
-				parts = append(parts, map[string]any{"type": "image_url",
-					"image_url": map[string]string{"url": "data:" + im.MIME + ";base64," + base64.StdEncoding.EncodeToString(im.Data)}})
-			}
-			content = parts
-		}
-		msgs := []map[string]any{{"role": "system", "content": r.System}, {"role": "user", "content": content}}
-		path = "/v1/chat/completions"
-		body = map[string]any{"model": c.model, "messages": msgs, "temperature": 0}
+		content = parts
+	}
+	msgs := []map[string]any{{"role": "system", "content": r.System}, {"role": "user", "content": content}}
+	path := "/v1/chat/completions"
+	body := map[string]any{"model": c.model, "messages": msgs, "temperature": 0}
+	if c.noThink {
+		body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
 	}
 	b, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+path, bytes.NewReader(b))
@@ -188,19 +192,16 @@ func (c *client) Complete(ctx context.Context, r Request) (string, error) {
 		return "", fmt.Errorf("model at %s: HTTP %d: %s", c.endpoint, resp.StatusCode, firstLine(raw))
 	}
 	var out struct {
-		Message struct {
-			Content string `json:"content"`
-		} `json:"message"` // ollama
 		Choices []struct {
 			Message struct {
 				Content string `json:"content"`
 			} `json:"message"`
-		} `json:"choices"` // openai
+		} `json:"choices"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return "", fmt.Errorf("model at %s: unreadable reply: %w", c.endpoint, err)
 	}
-	text := out.Message.Content
+	text := ""
 	if len(out.Choices) > 0 {
 		text = out.Choices[0].Message.Content
 	}
