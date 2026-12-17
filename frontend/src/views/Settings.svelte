@@ -1,7 +1,7 @@
 <script lang="ts">
   import { focusable } from "../lib/focus";
   import { Button, Notice, SelectDropdown, SettingsSection, Spinner, TextInput, Toggle } from "@kenn-io/kit-ui";
-  import { download, get, post, ruleValue, upload, type FXStatus, type LivePrices, type ModelStatus, type SettingsView } from "../lib/api";
+  import { download, get, post, ruleValue, upload, type FXStatus, type LivePrices, type ModelStatus, type SettingsView, type SharePrices } from "../lib/api";
 
   let view = $state<SettingsView | null>(null);
   let error = $state("");
@@ -44,6 +44,20 @@
     liveError = "";
     try {
       live = await post<LivePrices>("/api/prices", { enabled: !live.enabled });
+    } catch (e) {
+      liveError = (e as Error).message;
+    }
+  }
+
+  let shares = $state<SharePrices | null>(null);
+  get<SharePrices>("/api/prices/shares")
+    .then((p) => (shares = p))
+    .catch((e: Error) => (liveError = e.message));
+  async function toggleShares() {
+    if (!shares) return;
+    liveError = "";
+    try {
+      shares = await post<SharePrices>("/api/prices/shares", { enabled: !shares.enabled });
     } catch (e) {
       liveError = (e as Error).message;
     }
@@ -226,6 +240,14 @@
       <p class="small muted">Refreshing downloads all of Kraken's public euro prices, so Kraken sees your IP address but not which coins you hold. Live prices are never used in tax figures.</p>
       <div><Button tone="info" surface="solid" label={live.enabled ? "Turn off" : "Turn on"} onclick={toggleLive} /></div>
       {#if liveError}<Notice tone="error" variant="inline" message={liveError} />{/if}
+    </SettingsSection>
+  {/if}
+
+  {#if shares}
+    <SettingsSection title="Live share prices" description="Show what your shares are worth now on the Plan page. Off unless you turn it on.">
+      <Notice tone={shares.enabled ? "success" : "info"} variant="inline" message={shares.enabled ? "On. Prices are fetched only when you press Refresh on the Plan page." : "Off. taxfold does not contact Yahoo Finance. You can still type prices in on the Plan page."} />
+      <p class="small muted">Refreshing asks Yahoo Finance for the price of each share you hold, so unlike crypto prices, Yahoo sees which shares those are (not how many) and your IP address. Share prices are never used in tax figures.</p>
+      <div><Button tone="info" surface="solid" label={shares.enabled ? "Turn off" : "Turn on"} onclick={toggleShares} /></div>
     </SettingsSection>
   {/if}
 

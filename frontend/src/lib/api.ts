@@ -301,6 +301,13 @@ export interface WhatIfManyResult {
   extra: Amount;
 }
 
+export interface SharePrices {
+  enabled: boolean;
+  fetched?: string;
+  prices: Record<string, { eur: string; symbol: string }>;
+  missed: string[];
+}
+
 export interface LivePrices {
   enabled: boolean;
   fetched?: string;

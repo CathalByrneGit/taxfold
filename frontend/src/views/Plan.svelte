@@ -1,7 +1,7 @@
 <script lang="ts">
   import Glossed from "../components/Glossed.svelte";
-  import { Button, Chip, MetricCard, Notice, Spinner, Table, TableHeaderCell, TableSort } from "@kenn-io/kit-ui";
-  import { get, money, post, qty, type LivePrices, type Plan, type PlanHolding } from "../lib/api";
+  import { Button, Chip, MetricCard, Notice, Spinner, Table, TableHeaderCell, TableSort, TextInput } from "@kenn-io/kit-ui";
+  import { get, money, post, qty, type LivePrices, type Plan, type PlanHolding, type SharePrices } from "../lib/api";
   import WhatIf from "../components/WhatIfMany.svelte";
 
   let { year }: { year: number } = $props();
@@ -15,6 +15,7 @@
     breakEven: (h) => Number(h.break_even ?? 0),
     taxFree: (h) => Number(h.tax_free_up_to ?? 0),
     since: (h) => h.lots[0]?.date ?? "",
+    price: (h) => Number(h.price ?? -1),
     value: (h) => h.value?.Minor ?? -1,
     gain: (h) => h.unrealised?.Minor ?? Number.NEGATIVE_INFINITY,
     taxFreeQty: (h) => h.tax_free_qty ?? -1,
@@ -28,16 +29,48 @@
   get<LivePrices>("/api/prices")
     .then((p) => (live = p))
     .catch(() => {});
+  let shares = $state<SharePrices | null>(null);
+  get<SharePrices>("/api/prices/shares")
+    .then((p) => (shares = p))
+    .catch(() => {});
+  // Each source is tried on its own, so one being down does not stop the other.
   async function refreshPrices() {
     refreshing = true;
     priceError = "";
+    const failed: string[] = [];
+    if (live?.enabled) {
+      try {
+        live = await post<LivePrices>("/api/prices/update", {});
+      } catch (e) {
+        failed.push((e as Error).message);
+      }
+    }
+    if (shares?.enabled) {
+      try {
+        shares = await post<SharePrices>("/api/prices/shares/update", {});
+      } catch (e) {
+        failed.push((e as Error).message);
+      }
+    }
+    priceError = failed.join(" ");
     try {
-      live = await post<LivePrices>("/api/prices/update", {});
+      plan = await get<Plan>(`/api/plan?year=${year}`);
+    } catch (e) {
+      error = (e as Error).message;
+    }
+    refreshing = false;
+  }
+
+  let editing = $state<string | null>(null);
+  let draft = $state("");
+  async function savePrice(asset: string, eur: string) {
+    priceError = "";
+    try {
+      await post("/api/prices/manual", { asset, eur });
+      editing = null;
       plan = await get<Plan>(`/api/plan?year=${year}`);
     } catch (e) {
       priceError = (e as Error).message;
-    } finally {
-      refreshing = false;
     }
   }
 
@@ -96,18 +129,24 @@
 
   <section>
     <h2>What you hold <span class="muted small">as of {plan.holdings_as_of}</span></h2>
-    {#if plan.open && live}
+    {#if plan.open && live && shares}
       <div class="prices">
-        {#if live.enabled}
-          <Button tone="info" surface="solid" busy={refreshing} label="Refresh crypto prices" onclick={refreshPrices} />
-          <span class="muted small">{live.fetched ? `Kraken prices from ${new Date(live.fetched).toLocaleString("en-IE")}. They change no tax figures.` : "No prices fetched yet."}</span>
-        {:else}
-          <span class="muted small">Want to see what your crypto is worth now? Turn on live prices in <a href="/settings">Settings</a>.</span>
+        {#if live.enabled || shares.enabled}
+          <Button tone="info" surface="solid" busy={refreshing} label="Refresh prices" onclick={refreshPrices} />
         {/if}
+        <span class="muted small">
+          {#if live.enabled}Crypto: {live.fetched ? `Kraken, ${new Date(live.fetched).toLocaleString("en-IE")}` : "not fetched yet"}.{:else}Crypto prices are off.{/if}
+          {#if shares.enabled}Shares: {shares.fetched ? `Yahoo Finance, ${new Date(shares.fetched).toLocaleString("en-IE")}` : "not fetched yet"}.{:else}Share prices are off.{/if}
+          {#if !live.enabled || !shares.enabled}<a href="/settings">Turn on in Settings</a>, or type a price in yourself below.{:else}You can type a price in yourself below.{/if}
+          Prices change no tax figures.
+        </span>
       </div>
-      {#if priceError}
-        <Notice tone="warning" variant="inline" title={live.fetched ? "Could not refresh. Showing the last prices fetched." : "Could not get prices."} message={priceError} />
+      {#if shares.enabled && shares.missed.length}
+        <Notice tone="info" variant="inline" message={`No price found for ${shares.missed.join(", ")}. You can type one in.`} />
       {/if}
+    {/if}
+    {#if priceError}
+      <Notice tone="warning" variant="inline" title="That did not work. Any prices you already had are still here." message={priceError} />
     {/if}
     {#if plan.holdings.length}
       <Table ariaLabel="Holdings" stickyHeader>
@@ -118,6 +157,7 @@
           <TableHeaderCell label="Break-even price" numeric sort={sorter} column="breakEven" />
           <TableHeaderCell label="Tax-free up to" numeric sort={sorter} column="taxFree" />
           <TableHeaderCell label="Held since" sort={sorter} column="since" />
+          {#if plan?.open}<TableHeaderCell label="Price now" numeric sort={sorter} column="price" />{/if}
           <TableHeaderCell label="Value" numeric sort={sorter} column="value" />
           <TableHeaderCell label="Gain if sold" numeric sort={sorter} column="gain" />
           <TableHeaderCell label="Tax-free to sell now" numeric sort={sorter} column="taxFreeQty" />
@@ -135,7 +175,21 @@
             <td class="num">{h.break_even ? `€${h.break_even}` : ""}</td>
             <td class="num">{h.tax_free_up_to ? `€${h.tax_free_up_to}` : ""}</td>
             <td class="nowrap">{h.lots[0]?.date ?? ""}</td>
-            <td class="num">{#if h.value}{money(h.value)} <span class="muted small">({h.price_id})</span>{/if}</td>
+            {#if plan.open}
+              <td class="num price" onclick={(e) => e.stopPropagation()}>
+                {#if editing === h.asset}
+                  <form onsubmit={(e) => { e.preventDefault(); savePrice(h.asset, draft); }}>
+                    <TextInput bind:value={draft} placeholder="€ each" ariaLabel={`Price of ${h.name ?? h.asset}`} autofocus />
+                    <Button size="sm" tone="info" surface="solid" label="Save" type="submit" />
+                    <Button size="sm" label="Cancel" onclick={() => (editing = null)} />
+                  </form>
+                {:else}
+                  <button type="button" class="linkish" onclick={() => { editing = h.asset; draft = h.price ?? ""; }}>{h.price ? `€${h.price}` : "Add price"}</button>
+                  {#if h.price_id}<div class="muted small">{h.price_id}{#if h.price_id === "yours"} · <button type="button" class="linkish" onclick={() => savePrice(h.asset, "")}>clear</button>{/if}</div>{/if}
+                {/if}
+              </td>
+            {/if}
+            <td class="num">{h.value ? money(h.value) : ""}</td>
             <td class="num">{h.unrealised ? money(h.unrealised) : ""}</td>
             <td class="num">{#if h.tax_free_qty !== undefined}{qty(h.tax_free_qty)} <span class="muted small">(gain {money(h.tax_free_gain)})</span>{/if}</td>
           </tr>
@@ -143,8 +197,7 @@
       </Table>
       <p class="muted small">
         {#if plan.open}Click a holding to try selling it.{/if} Prices are per unit, in euro, for selling the whole holding. Above the break-even price a sale is a gain; up to the tax-free price,
-        selling everything stays within your tax-free room. Add a price covering today on the <a href="/values">Values</a> page to see a value
-        and how many units you can sell now without tax.
+        selling everything stays within your tax-free room.
       </p>
     {:else}
       <p class="muted">No shares or crypto held, from the files imported.</p>
@@ -190,6 +243,25 @@
     flex-wrap: wrap;
   }
   .clickable {
+    cursor: pointer;
+  }
+  .price {
+    cursor: auto;
+  }
+  .price form {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: end;
+    min-width: 260px;
+  }
+  .linkish {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    text-decoration: underline;
     cursor: pointer;
   }
   .nowrap {

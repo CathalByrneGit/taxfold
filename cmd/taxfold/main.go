@@ -670,6 +670,37 @@ func cmdImport(out io.Writer, a *app.App, c common, files []string, profile stri
 }
 
 func cmdPrices(out io.Writer, a *app.App, c common, pos []string) error {
+	switch {
+	case len(pos) == 3 && pos[0] == "set":
+		eur := pos[2]
+		if eur == "clear" {
+			eur = ""
+		}
+		if err := a.SetManualPrice(pos[1], eur); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "Saved. It shows on the Plan and changes no tax figures.")
+		return nil
+	case len(pos) == 2 && pos[0] == "shares":
+		var err error
+		switch pos[1] {
+		case "on", "off":
+			err = a.SetSharePrices(pos[1] == "on")
+		case "update":
+			_, err = a.UpdateSharePrices(context.Background())
+		default:
+			return errors.New("usage: taxfold prices shares [on | off | update]")
+		}
+		if err != nil {
+			return err
+		}
+		sp := a.SharePrices()
+		if c.json {
+			return writeJSON(out, sp)
+		}
+		fmt.Fprintf(out, "Share prices are %s; %d held, %d without a price.\n", map[bool]string{true: "on", false: "off"}[sp.Enabled], len(sp.Prices)+len(sp.Missed), len(sp.Missed))
+		return nil
+	}
 	var err error
 	switch {
 	case len(pos) == 0:
@@ -680,7 +711,7 @@ func cmdPrices(out io.Writer, a *app.App, c common, pos []string) error {
 	case len(pos) == 1 && pos[0] == "update":
 		_, err = a.UpdateLivePrices(context.Background())
 	default:
-		return errors.New("usage: taxfold prices [on | off | update]")
+		return errors.New("usage: taxfold prices [on | off | update | shares on|off|update | set ASSET EUROS|clear]")
 	}
 	if err != nil {
 		return err

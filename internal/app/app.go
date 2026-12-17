@@ -30,7 +30,9 @@ type App struct {
 	HTTP     *http.Client
 	FXSource string
 	// PriceSource overrides where live crypto prices come from; tests set it.
-	PriceSource string
+	// SharePriceSource overrides where share prices are fetched from (tests).
+	SharePriceSource string
+	PriceSource      string
 }
 
 func (a *App) now() time.Time {

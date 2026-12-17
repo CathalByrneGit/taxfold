@@ -138,7 +138,8 @@ func (a *App) Plan(year int) (*Plan, error) {
 	}
 	prices := a.activePrices()
 	names := a.AssetNames()
-	live := a.LivePrices()
+	live, shares := a.LivePrices(), a.SharePrices()
+	manual := a.S.Settings().ManualPrices
 	for _, h := range res.Holdings {
 		ph := PlanHolding{Holding: h, Name: names[h.Asset], Recent: []ie.HoldingLot{}}
 		for _, pr := range prices {
@@ -153,6 +154,18 @@ func (a *App) Plan(year int) (*Plan, error) {
 			if v, err := money.Times(h.Qty, model.QtyScale, lp, "EUR"); err == nil {
 				u := money.New(v.Minor-h.Cost.Minor, "EUR")
 				ph.PriceID, ph.Price, ph.Value, ph.Unrealised = "Kraken", lp, &v, &u
+			}
+		}
+		if sp, ok := shares.Prices[h.Asset]; ph.Price == "" && ok && h.Class != model.ClassCrypto {
+			if v, err := money.Times(h.Qty, model.QtyScale, sp.EUR, "EUR"); err == nil {
+				u := money.New(v.Minor-h.Cost.Minor, "EUR")
+				ph.PriceID, ph.Price, ph.Value, ph.Unrealised = "Yahoo, "+sp.Symbol, sp.EUR, &v, &u
+			}
+		}
+		if mp := manual[h.Asset]; mp != "" {
+			if v, err := money.Times(h.Qty, model.QtyScale, mp, "EUR"); err == nil {
+				u := money.New(v.Minor-h.Cost.Minor, "EUR")
+				ph.PriceID, ph.Price, ph.Value, ph.Unrealised = "yours", mp, &v, &u
 			}
 		}
 		ph.BreakEven = perUnit(h.Cost.Minor, h.Qty)

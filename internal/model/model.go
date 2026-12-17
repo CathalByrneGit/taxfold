@@ -255,6 +255,11 @@ type Settings struct {
 	// LivePrices allows fetching current crypto prices when the person asks
 	// (AGENTS.md #8). For display only; off unless set.
 	LivePrices bool `json:"live_prices,omitempty"`
+	// LiveSharePrices allows the same for shares; it reveals which shares are held.
+	LiveSharePrices bool `json:"live_share_prices,omitempty"`
+	// ManualPrices are current prices the person typed in for holdings, in
+	// euro per unit. For display only, and before any fetched price.
+	ManualPrices map[string]string `json:"manual_prices,omitempty"`
 	// RewardsIncome is the person's decision on crypto rewards (staking):
 	// yes counts their value as other income when received; no or unknown
 	// counts none. Revenue's guidance is silent, so it is theirs to make.

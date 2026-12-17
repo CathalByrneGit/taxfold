@@ -117,6 +117,10 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/prices", s.apiPrices)
 	mux.HandleFunc("POST /api/prices", s.apiPricesSet)
 	mux.HandleFunc("POST /api/prices/update", s.apiPricesUpdate)
+	mux.HandleFunc("GET /api/prices/shares", s.apiSharePrices)
+	mux.HandleFunc("POST /api/prices/shares", s.apiSharePricesSet)
+	mux.HandleFunc("POST /api/prices/shares/update", s.apiSharePricesUpdate)
+	mux.HandleFunc("POST /api/prices/manual", s.apiManualPrice)
 	mux.HandleFunc("GET /api/values", s.apiValues)
 	mux.HandleFunc("POST /api/values/price", s.apiValuesPrice)
 	mux.HandleFunc("POST /api/values/reorg", s.apiValuesReorg)
@@ -223,6 +227,43 @@ func (s *Server) apiPricesUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	lp, err := s.a.UpdateLivePrices(r.Context())
 	writeAPI(w, lp, err)
+}
+
+func (s *Server) apiSharePrices(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, s.a.SharePrices(), nil)
+}
+
+func (s *Server) apiSharePricesSet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	err := readJSON(w, r, &in)
+	if err == nil {
+		err = s.a.SetSharePrices(in.Enabled)
+	}
+	writeAPI(w, s.a.SharePrices(), err)
+}
+
+func (s *Server) apiSharePricesUpdate(w http.ResponseWriter, r *http.Request) {
+	var in struct{}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	sp, err := s.a.UpdateSharePrices(r.Context())
+	writeAPI(w, sp, err)
+}
+
+func (s *Server) apiManualPrice(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Asset string `json:"asset"`
+		EUR   string `json:"eur"`
+	}
+	err := readJSON(w, r, &in)
+	if err == nil {
+		err = s.a.SetManualPrice(in.Asset, in.EUR)
+	}
+	writeAPI(w, map[string]bool{"saved": err == nil}, err)
 }
 
 func (s *Server) apiRecords(w http.ResponseWriter, r *http.Request) {
