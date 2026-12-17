@@ -198,16 +198,20 @@ func writeAPI(w http.ResponseWriter, v any, err error) {
 // Meta is what every page of the app needs: the years with data, the
 // default year, how many changes wait in the review queue, and the notice.
 type Meta struct {
-	Years   []int  `json:"years"`
-	Year    int    `json:"year"`
-	Queued  int    `json:"queued"`
-	Notice  string `json:"notice"`
-	Version string `json:"version"`
+	Years []int `json:"years"`
+	Year  int   `json:"year"`
+	// DataYears are the years with records or trades; RuleYears are the
+	// years taxfold can compute tax for.
+	DataYears []int  `json:"data_years"`
+	RuleYears []int  `json:"rule_years"`
+	Queued    int    `json:"queued"`
+	Notice    string `json:"notice"`
+	Version   string `json:"version"`
 }
 
 func (s *Server) apiMeta(w http.ResponseWriter, r *http.Request) {
 	ys := s.a.Years()
-	writeAPI(w, Meta{Years: ys, Year: ys[0], Queued: len(s.a.S.Queue()), Notice: ie.Notice}, nil)
+	writeAPI(w, Meta{Years: ys, Year: ys[0], DataYears: s.a.DataYears(), RuleYears: ie.Years(), Queued: len(s.a.S.Queue()), Notice: ie.Notice}, nil)
 }
 
 func (s *Server) apiPlan(w http.ResponseWriter, r *http.Request) {

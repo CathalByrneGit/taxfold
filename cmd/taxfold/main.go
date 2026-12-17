@@ -75,7 +75,7 @@ Commands:
                         contacts the ECB; kept by SHA-256 as evidence)
   fx import FILE        use a rates file you downloaded: eurofxref-hist.zip (or .csv),
                         or a CSV from the ECB Data Portal (data.ecb.europa.eu)
-  records               list imported records
+  records [--all]       list imported records, for a year or all of them
   set-kind ID KIND      queue a change to a record's classification
   review [apply|discard|drop ID]  show, apply or discard queued changes, or drop one
   review suggest [--send] ask your model to suggest kinds for unclassified records;
@@ -214,7 +214,10 @@ func run(args []string, out io.Writer) error {
 	var rf app.ReliefForm
 	var receipts multiFlag
 	payeIncome := "unset"
+	var allYears bool
 	switch cmd {
+	case "records":
+		fs.BoolVar(&allYears, "all", false, "list records from every year")
 	case "reliefs":
 		fs.StringVar(&rf.Amount, "amount", "", "euro paid in the year (health, rent, tuition, pension) or the flat-rate expense")
 		fs.StringVar(&rf.Description, "description", "", "what it was for, e.g. \"GP visits\" or \"MSc fees 2026/27\"")
@@ -328,6 +331,9 @@ func run(args []string, out io.Writer) error {
 	case "import":
 		return cmdImport(out, a, c, pos, profile)
 	case "records":
+		if allYears {
+			c.year = app.AllYears
+		}
 		return cmdRecords(out, a, c)
 	case "set-kind":
 		if len(pos) != 2 {

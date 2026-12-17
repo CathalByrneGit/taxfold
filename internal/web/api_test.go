@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,6 +58,19 @@ func TestAPIWritesNeedJSON(t *testing.T) {
 	}
 }
 
+func TestAPIMetaListsYearsWithoutRules(t *testing.T) {
+	s, h := setup(t)
+	old := strings.ReplaceAll(string(mustRead(t, "aib_2026.csv")), "2026", "2021")
+	if _, err := s.a.Import("aib_2021.csv", []byte(old), ""); err != nil {
+		t.Fatal(err)
+	}
+	var m Meta
+	getAPI(t, s, h, "/api/meta", &m)
+	if !slices.Equal(m.DataYears, []int{2021}) || slices.Contains(m.RuleYears, 2021) || len(m.RuleYears) == 0 {
+		t.Fatalf("meta = %+v", m)
+	}
+}
+
 func TestAPIRecordsAndReview(t *testing.T) {
 	s, h := setup(t)
 	if _, err := s.a.Import("aib.csv", mustRead(t, "aib_2026.csv"), ""); err != nil {
@@ -72,6 +86,17 @@ func TestAPIRecordsAndReview(t *testing.T) {
 		t.Fatalf("records = %+v", rv)
 	}
 	id := rv.Records[0].ID
+	// year=all spans years; a year with nothing imported is empty.
+	all := rv
+	getAPI(t, s, h, "/api/records?year=all", &all)
+	if len(all.Records) == 0 || len(all.Records) != len(s.a.S.Records()) {
+		t.Fatalf("all years: got %d records, want %d", len(all.Records), len(s.a.S.Records()))
+	}
+	none := rv
+	getAPI(t, s, h, "/api/records?year=1999", &none)
+	if len(none.Records) != 0 {
+		t.Fatalf("1999: got %d records, want 0", len(none.Records))
+	}
 	if w := postJSON(t, s, h, "/api/records/kind", map[string]string{"id": id, "kind": "no_such_kind"}); w.Code != http.StatusBadRequest {
 		t.Fatalf("bad kind: %d", w.Code)
 	}

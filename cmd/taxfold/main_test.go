@@ -40,6 +40,9 @@ func TestEndToEnd(t *testing.T) {
 
 	// The AIB dividend is from an Irish company: queue and apply the correction.
 	recs := runCLI(t, dir, "records", "--year", "2026")
+	if all := runCLI(t, dir, "records", "--all"); strings.Count(all, "\n") < strings.Count(recs, "\n") {
+		t.Fatalf("records --all lists fewer rows than one year:\n%s", all)
+	}
 	var divID string
 	for _, line := range strings.Split(recs, "\n") {
 		if strings.Contains(line, "DIVIDEND") {

@@ -114,7 +114,11 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 }
 
 func (s *Server) apiRecords(w http.ResponseWriter, r *http.Request) {
-	writeAPI(w, s.a.RecordsView(s.year(r), model.Kind(r.URL.Query().Get("kind"))), nil)
+	year := app.AllYears
+	if r.URL.Query().Get("year") != "all" {
+		year = s.year(r)
+	}
+	writeAPI(w, s.a.RecordsView(year, model.Kind(r.URL.Query().Get("kind"))), nil)
 }
 
 func (s *Server) apiQueueKind(w http.ResponseWriter, r *http.Request) {

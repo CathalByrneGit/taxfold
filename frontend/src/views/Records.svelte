@@ -3,7 +3,12 @@
   import { get, money, post, qty, type RecordsView, type TaxRecord } from "../lib/api";
   import { param, setParam } from "../lib/router.svelte";
 
-  let { year, onqueued }: { year: number; onqueued: () => void } = $props();
+  let { years, onqueued }: { years: number[]; onqueued: () => void } = $props();
+
+  // Records opens on every year and narrows with its own filter, separate
+  // from the tax year the other pages work on.
+  const year = $derived(param("in") || "all");
+  const yearFilter = $derived([{ value: "all", label: "All years" }, ...years.map((y) => ({ value: String(y), label: String(y) }))]);
 
   let view = $state<RecordsView | null>(null);
   let error = $state("");
@@ -14,7 +19,6 @@
   const kind = $derived(param("kind") ?? "");
 
   function load() {
-    if (!year) return;
     get<RecordsView>(`/api/records?year=${year}${kind ? `&kind=${kind}` : ""}`)
       .then((v) => {
         view = v;
@@ -69,6 +73,7 @@
     <div class="main">
       <div class="filters">
         <SearchInput bind:value={query} placeholder="Search descriptions, institutions, kinds" />
+        <SelectDropdown title="Year" options={yearFilter} value={year} onchange={(v: string) => setParam("in", v === "all" ? null : v)} />
         <SelectDropdown title="Kind" options={kindOptions} value={kind} onchange={(v: string) => setParam("kind", v)} />
       </div>
       {#if visible.length}
@@ -95,7 +100,7 @@
         </Table>
         <p class="muted small">{visible.length} of {view.records.length} records. Select one to change its kind.</p>
       {:else}
-        <EmptyState title="No records" description="Nothing matches, or nothing is imported for this year." />
+        <EmptyState title="No records" description="Nothing matches, or nothing is imported yet." />
       {/if}
 
       {#if view.trades.length}

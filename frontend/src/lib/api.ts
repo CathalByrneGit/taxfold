@@ -10,6 +10,8 @@ export interface Amount {
 export interface Meta {
   years: number[];
   year: number;
+  data_years: number[];
+  rule_years: number[];
   queued: number;
   notice: string;
 }
