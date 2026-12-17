@@ -743,3 +743,59 @@ func TestAPIQuery(t *testing.T) {
 		t.Fatalf("a write was not refused: %s", body)
 	}
 }
+
+func TestAPIAskStreamShowsToolCalls(t *testing.T) {
+	s, h := setup(t)
+	calls := 0
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		sql := "SELECT nope"
+		if calls > 1 {
+			sql = "SELECT 1 AS n"
+		}
+		args, _ := json.Marshal(map[string]string{"title": "T", "sql": sql, "chart": "table"})
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{
+			"tool_calls": []any{map[string]any{"function": map[string]any{"name": "show", "arguments": string(args)}}}}}}})
+	}))
+	defer fake.Close()
+	if err := s.a.SetModel(model.ModelSettings{Enabled: true, Provider: "openai", Name: "fake", Endpoint: fake.URL}); err != nil {
+		t.Fatal(err)
+	}
+	type line struct {
+		Type   string `json:"type"`
+		Error  string `json:"error"`
+		Result struct {
+			Prompt struct {
+				SHA256 string `json:"sha256"`
+			} `json:"prompt"`
+		} `json:"result"`
+	}
+	read := func(body map[string]any) []line {
+		t.Helper()
+		dec := json.NewDecoder(postJSON(t, s, h, "/api/ask/stream", body).Body)
+		var out []line
+		for dec.More() {
+			var l line
+			if err := dec.Decode(&l); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, l)
+		}
+		return out
+	}
+	first := read(map[string]any{"year": 2026, "question": "one?"})
+	if len(first) != 1 || first[0].Type != "done" || calls != 0 {
+		t.Fatalf("must ask for confirmation first: %+v", first)
+	}
+	got := read(map[string]any{"year": 2026, "question": "one?", "confirm": first[0].Result.Prompt.SHA256})
+	var types []string
+	for _, l := range got {
+		types = append(types, l.Type)
+	}
+	if strings.Join(types, " ") != "tool_call tool_result tool_call tool_result done" {
+		t.Fatalf("events = %v", types)
+	}
+	if got[1].Error == "" || got[3].Error != "" {
+		t.Fatalf("the failed query and its retry should both show: %+v", got)
+	}
+}

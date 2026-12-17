@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -32,6 +33,19 @@ type AskInput struct {
 	Conversation string `json:"conversation"`
 	// Confirm is the SHA-256 of a prompt the person was shown and agreed to send.
 	Confirm string `json:"confirm"`
+	// OnEvent, if set, hears about each tool call as it starts and finishes.
+	OnEvent func(AskEvent) `json:"-"`
+}
+
+// AskEvent is a tool call starting ("tool_call") or finishing
+// ("tool_result"), for showing the person what the assistant is doing.
+type AskEvent struct {
+	Type     string          `json:"type"`
+	ID       int             `json:"id"`
+	Name     string          `json:"name,omitempty"`
+	Request  json.RawMessage `json:"request,omitempty"`
+	Response any             `json:"response,omitempty"`
+	Error    string          `json:"error,omitempty"`
 }
 
 // AskResult is either what would be sent (NeedsConfirm) or an answer.
@@ -104,7 +118,7 @@ func (a *App) Ask(ctx context.Context, in AskInput) (*AskResult, error) {
 	}
 	var err2 error
 	var got outcome
-	got, err2 = a.answer(ctx, res.Prompt, tools, said)
+	got, err2 = a.answer(ctx, res.Prompt, tools, said, in.OnEvent)
 	res.Answer, res.Card, res.WhatIf, res.WhatIfMany = got.Answer, got.Card, got.WhatIf, got.WhatIfMany
 	if err2 != nil {
 		return res, err2

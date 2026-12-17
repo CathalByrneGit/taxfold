@@ -217,7 +217,8 @@ trades, and `taxfold query 'SELECT ...'` does the same in the terminal
 (`taxfold query` alone lists the tables). Queries run on a throwaway copy and
 cannot change anything.
 
-With a model switched on, Ask can write the query for you: "chart my dividends
+With a model switched on, the Ask page can write the query for you (each tool
+it uses is shown, with what it was asked and what came back): "chart my dividends
 by month". You see the result and the query it wrote. You can also ask "what
 if I sold half my Apple at 210?" and taxfold works out the tax on that sale, or
 on several holdings sold together. It will ask you for a price rather than let

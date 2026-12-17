@@ -85,6 +85,7 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/review/drop", s.apiReviewDrop)
 	mux.HandleFunc("POST /api/review/suggest", s.apiReviewSuggest)
 	mux.HandleFunc("POST /api/ask", s.apiAsk)
+	mux.HandleFunc("POST /api/ask/stream", s.apiAskStream)
 	mux.HandleFunc("GET /api/ask/figures", s.apiAskFigures)
 	mux.HandleFunc("POST /api/query", s.apiQuery)
 	mux.HandleFunc("GET /api/deadlines", s.apiDeadlines)
@@ -730,6 +731,32 @@ func (s *Server) apiAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.a.Ask(r.Context(), in)
 	writeAPI(w, res, err)
+}
+
+// apiAskStream is apiAsk as newline-delimited JSON: one line for each tool
+// call as it starts and finishes, then a "done" line with the result or an
+// "error" line. Closing the request stops the model call.
+func (s *Server) apiAskStream(w http.ResponseWriter, r *http.Request) {
+	var in app.AskInput
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set("Cache-Control", "no-store")
+	enc := json.NewEncoder(w)
+	rc := http.NewResponseController(w)
+	send := func(v any) {
+		enc.Encode(v)
+		rc.Flush()
+	}
+	in.OnEvent = func(e app.AskEvent) { send(e) }
+	res, err := s.a.Ask(r.Context(), in)
+	if err != nil {
+		send(map[string]string{"type": "error", "error": err.Error()})
+		return
+	}
+	send(map[string]any{"type": "done", "result": res})
 }
 
 // apiQuery runs a read-only query over the person's payments and trades.

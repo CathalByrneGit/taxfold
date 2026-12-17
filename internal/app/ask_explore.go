@@ -43,8 +43,33 @@ type outcome struct {
 }
 
 // answer sends an agreed prompt. A tool call is run here; a query that fails
-// is given back to the model once to correct.
-func (a *App) answer(ctx context.Context, p *assist.Prompt, tools []llm.Tool, said []string) (outcome, error) {
+// is given back to the model once to correct. emit may be nil.
+func (a *App) answer(ctx context.Context, p *assist.Prompt, tools []llm.Tool, said []string, emit func(AskEvent)) (outcome, error) {
+	if emit == nil {
+		emit = func(AskEvent) {}
+	}
+	id := 0
+	started := func(calls ...llm.ToolCall) {
+		id++
+		req := make([]json.RawMessage, len(calls))
+		for i, c := range calls {
+			if req[i] = json.RawMessage(c.Arguments); !json.Valid(req[i]) {
+				req[i], _ = json.Marshal(c.Arguments)
+			}
+		}
+		e := AskEvent{Type: "tool_call", ID: id, Name: calls[0].Name, Request: req[0]}
+		if len(req) > 1 {
+			e.Request, _ = json.Marshal(req)
+		}
+		emit(e)
+	}
+	finished := func(response any, err error) {
+		e := AskEvent{Type: "tool_result", ID: id, Response: response}
+		if err != nil {
+			e.Response, e.Error = nil, err.Error()
+		}
+		emit(e)
+	}
 	for attempt := 0; ; attempt++ {
 		reply, err := a.callModelTools(ctx, purposeAsk, p, "", nil, tools)
 		if err != nil {
@@ -62,17 +87,29 @@ func (a *App) answer(ctx context.Context, p *assist.Prompt, tools []llm.Tool, sa
 			}
 		}
 		if len(tools) > 0 && len(sales) > 0 {
-			return a.askWhatIf(sales, said)
+			started(sales...)
+			got, err := a.askWhatIf(sales, said)
+			switch {
+			case got.WhatIf != nil:
+				finished(got.WhatIf, err)
+			case got.WhatIfMany != nil:
+				finished(got.WhatIfMany, err)
+			default:
+				finished(map[string]string{"not_calculated": got.Answer}, err)
+			}
+			return got, err
 		}
 		if len(tools) == 0 || call.Name != showTool.Name {
 			return outcome{}, fmt.Errorf("the model tried to use %q, which it was not offered", call.Name)
 		}
+		started(call)
 		card := &AskCard{}
 		err = json.Unmarshal([]byte(call.Arguments), card)
 		if err == nil {
 			card.Result, err = a.Query(ctx, card.SQL)
 		}
 		if err == nil {
+			finished(card.Result, nil)
 			switch card.Chart {
 			case "bar", "line", "donut":
 			default:
@@ -80,6 +117,7 @@ func (a *App) answer(ctx context.Context, p *assist.Prompt, tools []llm.Tool, sa
 			}
 			return outcome{Card: card}, nil
 		}
+		finished(nil, err)
 		if attempt > 0 {
 			return outcome{}, fmt.Errorf("the model could not write a query that runs for this. Try wording it differently, or use the Explore page. (%w)", err)
 		}
