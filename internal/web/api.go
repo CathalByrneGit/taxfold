@@ -105,12 +105,40 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/settings", s.apiSettingsPost)
 	mux.HandleFunc("POST /api/settings/model", s.apiSettingsModel)
 	mux.HandleFunc("POST /api/settings/fx", s.apiSettingsFX)
+	mux.HandleFunc("GET /api/prices", s.apiPrices)
+	mux.HandleFunc("POST /api/prices", s.apiPricesSet)
+	mux.HandleFunc("POST /api/prices/update", s.apiPricesUpdate)
 	mux.HandleFunc("GET /api/values", s.apiValues)
 	mux.HandleFunc("POST /api/values/price", s.apiValuesPrice)
 	mux.HandleFunc("POST /api/values/reorg", s.apiValuesReorg)
 	mux.HandleFunc("POST /api/values/savings", s.apiValuesSavings)
 	mux.HandleFunc("POST /api/values/rates", s.apiValuesRates)
 	mux.HandleFunc("POST /api/values/remove", s.apiValuesRemove)
+}
+
+func (s *Server) apiPrices(w http.ResponseWriter, r *http.Request) {
+	writeAPI(w, s.a.LivePrices(), nil)
+}
+
+func (s *Server) apiPricesSet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	err := readJSON(w, r, &in)
+	if err == nil {
+		err = s.a.SetLivePrices(in.Enabled)
+	}
+	writeAPI(w, s.a.LivePrices(), err)
+}
+
+func (s *Server) apiPricesUpdate(w http.ResponseWriter, r *http.Request) {
+	var in struct{}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	lp, err := s.a.UpdateLivePrices(r.Context())
+	writeAPI(w, lp, err)
 }
 
 func (s *Server) apiRecords(w http.ResponseWriter, r *http.Request) {

@@ -29,6 +29,8 @@ type App struct {
 	// HTTP and FXSource are for fetching exchange rates; tests set them.
 	HTTP     *http.Client
 	FXSource string
+	// PriceSource overrides where live crypto prices come from; tests set it.
+	PriceSource string
 }
 
 func (a *App) now() time.Time {

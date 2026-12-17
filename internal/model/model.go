@@ -228,6 +228,9 @@ type Settings struct {
 	// FX records the ECB reference-rate file in use, kept as a blob by its
 	// SHA-256 (AGENTS.md #8: fetched only when the person asks).
 	FX FXSettings `json:"fx,omitempty"`
+	// LivePrices allows fetching current crypto prices when the person asks
+	// (AGENTS.md #8). For display only; off unless set.
+	LivePrices bool `json:"live_prices,omitempty"`
 	// RewardsIncome is the person's decision on crypto rewards (staking):
 	// yes counts their value as other income when received; no or unknown
 	// counts none. Revenue's guidance is silent, so it is theirs to make.

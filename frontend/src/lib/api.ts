@@ -282,6 +282,12 @@ export interface RecordsView {
   names: Record<string, string>;
 }
 
+export interface LivePrices {
+  enabled: boolean;
+  fetched?: string;
+  prices: Record<string, string>;
+}
+
 export interface Edit {
   record_id: string;
   from: string;

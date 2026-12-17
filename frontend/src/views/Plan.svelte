@@ -1,7 +1,7 @@
 <script lang="ts">
   import Glossed from "../components/Glossed.svelte";
-  import { Chip, MetricCard, Notice, Spinner, Table, TableHeaderCell, TableSort } from "@kenn-io/kit-ui";
-  import { get, money, qty, type Plan, type PlanHolding } from "../lib/api";
+  import { Button, Chip, MetricCard, Notice, Spinner, Table, TableHeaderCell, TableSort } from "@kenn-io/kit-ui";
+  import { get, money, post, qty, type LivePrices, type Plan, type PlanHolding } from "../lib/api";
   import WhatIf from "../components/WhatIf.svelte";
 
   let { year }: { year: number } = $props();
@@ -20,6 +20,25 @@
     taxFreeQty: (h) => h.tax_free_qty ?? -1,
   });
   const holdings = $derived(plan ? sorter.sort(plan.holdings) : []);
+
+  let live = $state<LivePrices | null>(null);
+  let refreshing = $state(false);
+  let priceError = $state("");
+  get<LivePrices>("/api/prices")
+    .then((p) => (live = p))
+    .catch(() => {});
+  async function refreshPrices() {
+    refreshing = true;
+    priceError = "";
+    try {
+      live = await post<LivePrices>("/api/prices/update", {});
+      plan = await get<Plan>(`/api/plan?year=${year}`);
+    } catch (e) {
+      priceError = (e as Error).message;
+    } finally {
+      refreshing = false;
+    }
+  }
 
   $effect(() => {
     if (!year) return;
@@ -75,7 +94,20 @@
   {/if}
 
   <section>
-    <h2>What you hold <span class="muted small">as of {plan.holdings_as_of}; taxfold has no market prices</span></h2>
+    <h2>What you hold <span class="muted small">as of {plan.holdings_as_of}</span></h2>
+    {#if plan.open && live}
+      <div class="prices">
+        {#if live.enabled}
+          <Button tone="info" surface="solid" busy={refreshing} label="Refresh crypto prices" onclick={refreshPrices} />
+          <span class="muted small">{live.fetched ? `Kraken prices from ${new Date(live.fetched).toLocaleString("en-IE")}. They change no tax figures.` : "No prices fetched yet."}</span>
+        {:else}
+          <span class="muted small">Want to see what your crypto is worth now? Turn on live prices in <a href="/settings">Settings</a>.</span>
+        {/if}
+      </div>
+      {#if priceError}
+        <Notice tone="warning" variant="inline" title={live.fetched ? "Could not refresh. Showing the last prices fetched." : "Could not get prices."} message={priceError} />
+      {/if}
+    {/if}
     {#if plan.holdings.length}
       <Table ariaLabel="Holdings" stickyHeader>
         {#snippet header()}
@@ -85,7 +117,7 @@
           <TableHeaderCell label="Break-even price" numeric sort={sorter} column="breakEven" />
           <TableHeaderCell label="Tax-free up to" numeric sort={sorter} column="taxFree" />
           <TableHeaderCell label="Held since" sort={sorter} column="since" />
-          <TableHeaderCell label="Value at your price" numeric sort={sorter} column="value" />
+          <TableHeaderCell label="Value" numeric sort={sorter} column="value" />
           <TableHeaderCell label="Gain if sold" numeric sort={sorter} column="gain" />
           <TableHeaderCell label="Tax-free to sell now" numeric sort={sorter} column="taxFreeQty" />
         {/snippet}
@@ -118,7 +150,7 @@
     {/if}
   </section>
 
-  <WhatIf assets={plan.holdings.map((h) => h.asset)} />
+  <WhatIf assets={plan.holdings.map((h) => h.asset)} prices={Object.fromEntries(plan.holdings.filter((h) => h.price).map((h) => [h.asset, h.price!]))} />
 
   {#if plan.open && plan.exemption_notes.length}
     <section>
@@ -149,6 +181,12 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
     gap: var(--space-4);
+  }
+  .prices {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    flex-wrap: wrap;
   }
   .nowrap {
     white-space: nowrap;

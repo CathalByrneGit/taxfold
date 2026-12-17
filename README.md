@@ -103,6 +103,11 @@ make build
 ./bin/taxfold tui              # or the keyboard interface in the terminal
 ```
 
+Live crypto prices are optional and off by default: `taxfold prices on`, then
+`taxfold prices update` (or Settings, then Refresh on the Plan page). They come
+from Kraken's public API, show what your coins are worth now and are never used
+in tax figures.
+
 Data lives in `~/.taxfold/default` (override with `--dir` or `TAXFOLD_DIR`):
 a SQLite database, `taxfold.db`, plus a `blobs/` folder holding each imported
 file unchanged, named by its SHA-256.

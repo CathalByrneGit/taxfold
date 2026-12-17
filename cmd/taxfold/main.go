@@ -75,6 +75,8 @@ Commands:
                         contacts the ECB; kept by SHA-256 as evidence)
   fx import FILE        use a rates file you downloaded: eurofxref-hist.zip (or .csv),
                         or a CSV from the ECB Data Portal (data.ecb.europa.eu)
+  prices [on|off|update]  current crypto prices for the Plan, from Kraken. Off by
+                        default; "update" is the only one that goes online
   records [--all]       list imported records, for a year or all of them
   set-kind ID KIND      queue a change to a record's classification
   review [apply|discard|drop ID]  show, apply or discard queued changes, or drop one
@@ -324,6 +326,8 @@ func run(args []string, out io.Writer) error {
 		return cmdModelCalls(out, a, c)
 	case "fx":
 		return cmdFX(out, a, c, pos)
+	case "prices":
+		return cmdPrices(out, a, c, pos)
 	case "value":
 		return cmdValue(out, a, c, pos, vf)
 	case "extract":
@@ -617,6 +621,36 @@ func cmdImport(out io.Writer, a *app.App, c common, files []string, profile stri
 	}
 	if c.json {
 		return writeJSON(out, results)
+	}
+	return nil
+}
+
+func cmdPrices(out io.Writer, a *app.App, c common, pos []string) error {
+	var err error
+	switch {
+	case len(pos) == 0:
+	case len(pos) == 1 && pos[0] == "on":
+		err = a.SetLivePrices(true)
+	case len(pos) == 1 && pos[0] == "off":
+		err = a.SetLivePrices(false)
+	case len(pos) == 1 && pos[0] == "update":
+		_, err = a.UpdateLivePrices(context.Background())
+	default:
+		return errors.New("usage: taxfold prices [on | off | update]")
+	}
+	if err != nil {
+		return err
+	}
+	lp := a.LivePrices()
+	switch {
+	case c.json:
+		return writeJSON(out, lp)
+	case !lp.Enabled:
+		fmt.Fprintln(out, "Live crypto prices are off. Turn them on with `taxfold prices on`.")
+	case lp.Fetched == "":
+		fmt.Fprintln(out, "Live crypto prices are on; none fetched yet. Run `taxfold prices update`.")
+	default:
+		fmt.Fprintf(out, "%d euro prices from Kraken, fetched %s. They show on the Plan and change no tax figures.\n", len(lp.Prices), lp.Fetched)
 	}
 	return nil
 }
@@ -1305,9 +1339,9 @@ func cmdPlan(out io.Writer, a *app.App, c common) error {
 		fmt.Fprintf(out, "%s: CGT due %s%s\n", pay.Window, pay.Due, state)
 	}
 	if len(p.Holdings) > 0 {
-		fmt.Fprintf(out, "\nHoldings as of %s (taxfold has no prices; compare these with the market):\n", p.HoldingsAsOf)
+		fmt.Fprintf(out, "\nHoldings as of %s (values use a price you entered or, for crypto, one from `taxfold prices update`):\n", p.HoldingsAsOf)
 		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, "ASSET\tQUANTITY\tCOST\tBREAK-EVEN\tTAX-FREE UP TO\tSINCE\tVALUE (YOUR PRICE)\tGAIN IF SOLD")
+		fmt.Fprintln(tw, "ASSET\tQUANTITY\tCOST\tBREAK-EVEN\tTAX-FREE UP TO\tSINCE\tVALUE\tGAIN IF SOLD")
 		for _, h := range p.Holdings {
 			since := ""
 			if len(h.Lots) > 0 {
@@ -1323,7 +1357,7 @@ func cmdPlan(out io.Writer, a *app.App, c common) error {
 		fmt.Fprintln(out, "Break-even and tax-free prices are per unit, in euro, for selling the whole holding.")
 		for _, h := range p.Holdings {
 			if h.TaxFreeQty != nil {
-				fmt.Fprintf(out, "At your price of €%s you can sell up to %s %s now tax-free (a gain of %s).\n", h.Price, report.Qty(*h.TaxFreeQty), h.Asset, h.TaxFreeGain)
+				fmt.Fprintf(out, "At €%s (%s) you can sell up to %s %s now tax-free (a gain of %s).\n", h.Price, h.PriceID, report.Qty(*h.TaxFreeQty), h.Asset, h.TaxFreeGain)
 			}
 		}
 	}

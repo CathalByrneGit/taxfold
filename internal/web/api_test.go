@@ -71,6 +71,27 @@ func TestAPIMetaListsYearsWithoutRules(t *testing.T) {
 	}
 }
 
+func TestAPILivePricesOffByDefault(t *testing.T) {
+	s, h := setup(t)
+	var lp struct {
+		Enabled bool `json:"enabled"`
+	}
+	getAPI(t, s, h, "/api/prices", &lp)
+	if lp.Enabled {
+		t.Fatal("live prices must be off by default")
+	}
+	if w := postJSON(t, s, h, "/api/prices/update", map[string]string{}); w.Code != http.StatusBadRequest {
+		t.Fatalf("update while off: %d", w.Code)
+	}
+	if w := postJSON(t, s, h, "/api/prices", map[string]bool{"enabled": true}); w.Code != http.StatusOK {
+		t.Fatalf("enable: %d %s", w.Code, w.Body.String())
+	}
+	getAPI(t, s, h, "/api/prices", &lp)
+	if !lp.Enabled {
+		t.Fatal("live prices did not turn on")
+	}
+}
+
 func TestAPIRecordsAndReview(t *testing.T) {
 	s, h := setup(t)
 	if _, err := s.a.Import("aib.csv", mustRead(t, "aib_2026.csv"), ""); err != nil {

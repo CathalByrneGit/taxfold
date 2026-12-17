@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Notice, SelectDropdown, SettingsSection, Spinner, TextInput, Toggle } from "@kenn-io/kit-ui";
-  import { download, get, post, ruleValue, upload, type FXStatus, type ModelStatus, type SettingsView } from "../lib/api";
+  import { download, get, post, ruleValue, upload, type FXStatus, type LivePrices, type ModelStatus, type SettingsView } from "../lib/api";
 
   let view = $state<SettingsView | null>(null);
   let error = $state("");
@@ -18,6 +18,20 @@
   let model = $state({ enabled: false, provider: "ollama", endpoint: "", name: "", cloud_provider: "", key_env: "" });
   let ratesFile = $state<FileList | null>(null);
   let fxBusy = $state(false);
+  let live = $state<LivePrices | null>(null);
+  let liveError = $state("");
+  get<LivePrices>("/api/prices")
+    .then((p) => (live = p))
+    .catch((e: Error) => (liveError = e.message));
+  async function toggleLive() {
+    if (!live) return;
+    liveError = "";
+    try {
+      live = await post<LivePrices>("/api/prices", { enabled: !live.enabled });
+    } catch (e) {
+      liveError = (e as Error).message;
+    }
+  }
 
   function fill(v: SettingsView) {
     view = v;
@@ -164,6 +178,15 @@
     </div>
     <p class="small muted">Fetches {view.fx.url}. With a file chosen, that file is used instead and nothing is fetched.</p>
   </SettingsSection>
+
+  {#if live}
+    <SettingsSection title="Live crypto prices" description="Show what your crypto is worth now on the Plan page. Off unless you turn it on.">
+      <Notice tone={live.enabled ? "success" : "info"} variant="inline" message={live.enabled ? "On. Prices are fetched only when you press Refresh on the Plan page." : "Off. taxfold does not contact Kraken."} />
+      <p class="small muted">Refreshing downloads all of Kraken's public euro prices, so Kraken sees your IP address but not which coins you hold. Live prices are never used in tax figures.</p>
+      <div><Button tone="info" surface="solid" label={live.enabled ? "Turn off" : "Turn on"} onclick={toggleLive} /></div>
+      {#if liveError}<Notice tone="error" variant="inline" message={liveError} />{/if}
+    </SettingsSection>
+  {/if}
 
   <SettingsSection title="Backup" description="An encrypted copy of everything in this profile: your imported files, records, changes, values and settings. It never leaves this computer unless you move it.">
     <div class="row">
