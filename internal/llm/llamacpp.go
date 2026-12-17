@@ -64,6 +64,10 @@ func findBinary(home string) string {
 	for _, c := range []string{
 		"llama-server",
 		"llama", // what https://llama.app installs; serves with "llama serve"
+		// Wrapper scripts there may pick the right GPU build and set its
+		// environment; found even when ~/.local/bin is not on PATH.
+		filepath.Join(home, ".local", "bin", "llama-server"),
+		filepath.Join(home, ".local", "bin", "llama"),
 		filepath.Join(home, "llama.cpp", "build", "bin", "llama-server"),
 		filepath.Join(home, "llama.cpp", "build", "bin", "llama"),
 		filepath.Join(home, ".unsloth", "llama.cpp", "build", "bin", "llama-server"),
