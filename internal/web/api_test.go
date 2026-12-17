@@ -698,7 +698,7 @@ func TestAPIGlossary(t *testing.T) {
 	}
 }
 
-func TestAPIAskNeedsConfirming(t *testing.T) {
+func TestAPIAskPreview(t *testing.T) {
 	s, h := setup(t)
 	hits := 0
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -710,21 +710,19 @@ func TestAPIAskNeedsConfirming(t *testing.T) {
 		t.Fatal(err)
 	}
 	type askResult struct {
-		NeedsConfirm bool   `json:"needs_confirm"`
-		Conversation string `json:"conversation"`
-		Answer       string `json:"answer"`
-		Prompt       struct {
-			SHA256 string `json:"sha256"`
+		Answer string `json:"answer"`
+		Prompt struct {
+			User string `json:"user"`
 		} `json:"prompt"`
 	}
-	var first askResult
-	decode(t, postJSON(t, s, h, "/api/ask", map[string]any{"year": 2026, "question": "why?"}), &first)
-	if !first.NeedsConfirm || hits != 0 {
-		t.Fatalf("first = %+v, hits = %d", first, hits)
+	var preview askResult
+	decode(t, postJSON(t, s, h, "/api/ask", map[string]any{"year": 2026, "question": "why?", "preview": true}), &preview)
+	if !strings.Contains(preview.Prompt.User, "why?") || hits != 0 {
+		t.Fatalf("preview = %+v, hits = %d", preview, hits)
 	}
 	var sent askResult
-	decode(t, postJSON(t, s, h, "/api/ask", map[string]any{"year": 2026, "question": "why?", "confirm": first.Prompt.SHA256}), &sent)
-	if sent.Answer != "Because." || sent.Conversation == "" || hits != 1 {
+	decode(t, postJSON(t, s, h, "/api/ask", map[string]any{"year": 2026, "question": "why?"}), &sent)
+	if sent.Answer != "Because." || hits != 1 {
 		t.Fatalf("sent = %+v, hits = %d", sent, hits)
 	}
 }
@@ -762,13 +760,8 @@ func TestAPIAskStreamShowsToolCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	type line struct {
-		Type   string `json:"type"`
-		Error  string `json:"error"`
-		Result struct {
-			Prompt struct {
-				SHA256 string `json:"sha256"`
-			} `json:"prompt"`
-		} `json:"result"`
+		Type  string `json:"type"`
+		Error string `json:"error"`
 	}
 	read := func(body map[string]any) []line {
 		t.Helper()
@@ -783,19 +776,15 @@ func TestAPIAskStreamShowsToolCalls(t *testing.T) {
 		}
 		return out
 	}
-	first := read(map[string]any{"year": 2026, "question": "one?"})
-	if len(first) != 1 || first[0].Type != "done" || calls != 0 {
-		t.Fatalf("must ask for confirmation first: %+v", first)
-	}
-	got := read(map[string]any{"year": 2026, "question": "one?", "confirm": first[0].Result.Prompt.SHA256})
+	got := read(map[string]any{"year": 2026, "question": "one?"})
 	var types []string
 	for _, l := range got {
 		types = append(types, l.Type)
 	}
-	if strings.Join(types, " ") != "tool_call tool_result tool_call tool_result done" {
+	if strings.Join(types, " ") != "prompt tool_call tool_result prompt tool_call tool_result done" {
 		t.Fatalf("events = %v", types)
 	}
-	if got[1].Error == "" || got[3].Error != "" {
+	if got[2].Error == "" || got[5].Error != "" {
 		t.Fatalf("the failed query and its retry should both show: %+v", got)
 	}
 }

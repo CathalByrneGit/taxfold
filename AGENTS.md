@@ -178,8 +178,10 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
      by default, enabled per profile in settings. Only a model on this
      computer (for example llama.cpp on 127.0.0.1); cloud models were removed
      at the user's request on 2026-12-17 and any other endpoint is refused. Before each call taxfold shows what
-     will be sent, with one exception (approved by the user 2026-12-17): in the
-     Ask assistant, the model is confirmed once per chat. The assistant only
+     will be sent, with one exception (approved by the user 2026-12-17): the Ask
+     page sends without a confirmation step, because the model is local. The
+     person can open the prompt in a sidebar before or after sending; do not
+     add the confirmation back. The assistant only
      reads, and answers from figures taxfold computed. For questions about the
      year it may also write a read-only SELECT over payments and trades
      (approved by the user 2026-12-17): taxfold runs it through

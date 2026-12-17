@@ -42,11 +42,12 @@ func TestAskRunsTheModelsQuery(t *testing.T) {
 				t.Fatal(err)
 			}
 			in := AskInput{Year: 2026, Question: "chart my interest"}
+			in.Preview = true
 			first, err := a.Ask(context.Background(), in)
-			if err != nil || !first.NeedsConfirm || len(bodies) != 0 {
+			if err != nil || first.Answer != "" || len(bodies) != 0 {
 				t.Fatalf("must confirm first: %+v %v", first, err)
 			}
-			in.Confirm = first.Prompt.SHA256
+			in.Preview = false
 			res, err := a.Ask(context.Background(), in)
 			if (err != nil) != c.wantErr || len(bodies) != c.wantCalls {
 				t.Fatalf("err = %v, calls = %d", err, len(bodies))

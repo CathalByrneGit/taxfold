@@ -1,10 +1,10 @@
 <script lang="ts">
   import { Button, Disclosure, Markdown, Notice, SelectDropdown, Spinner } from "@kenn-io/kit-ui";
-  import { PanelRightOpen, Plus, Send, Sparkles, Square, X } from "@lucide/svelte";
+  import { FileText, PanelRightOpen, Plus, Send, Sparkles, Square, X } from "@lucide/svelte";
   import { tick } from "svelte";
   import AskResult from "../components/AskResult.svelte";
   import { get } from "../lib/api";
-  import { busy, cancel, chat, confirm, reset, send, stop, type Step } from "../lib/chat.svelte";
+  import { busy, chat, preview, reset, send, stop, type Prompt, type Step } from "../lib/chat.svelte";
 
   let { year }: { year: number } = $props();
 
@@ -30,8 +30,35 @@
   );
 
   const running = $derived(busy());
-  const waiting = $derived(chat.turns.at(-1)?.status === "confirm");
-  const open = $derived(chat.turns[chat.panel]?.result);
+  const open = $derived(chat.prompt === null ? chat.turns[chat.panel]?.result : undefined);
+
+  // What taxfold would send for the question being typed.
+  let upcoming = $state<Prompt | null>(null);
+  let previewError = $state("");
+  const draft = $derived(chat.draft.trim());
+  $effect(() => {
+    if (chat.prompt !== -1 || !draft) {
+      upcoming = null;
+      previewError = "";
+      return;
+    }
+    void [chat.figure, chat.year, chat.turns.length, running];
+    const q = draft;
+    const c = new AbortController();
+    const timer = setTimeout(() => {
+      preview(q, c.signal)
+        .then((p) => ([upcoming, previewError] = [p, ""]))
+        .catch((e: Error) => {
+          if (!c.signal.aborted) previewError = e.message;
+        });
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      c.abort();
+    };
+  });
+  const shownTurn = $derived(chat.prompt === null || (chat.prompt === -1 && draft) ? undefined : chat.prompt === -1 ? chat.turns.at(-1) : chat.turns[chat.prompt]);
+  const shown = $derived(chat.prompt === -1 && draft ? (upcoming ? [upcoming] : []) : (shownTurn?.sent ?? []));
 
   // Keep the newest message in view, unless the person has scrolled up to read.
   let scroller = $state<HTMLElement>();
@@ -79,6 +106,9 @@
 
         {#each chat.turns as t, i (i)}
           <div class="user">{t.question}</div>
+          {#if t.sent.length > 0}
+            <div class="view"><Button size="sm" onclick={() => (chat.prompt = i)}><FileText size={13} /> View prompt</Button></div>
+          {/if}
 
           {#each t.steps as s (s.id)}
             <div class="tool" class:failed={s.status === "failed"}>
@@ -100,19 +130,6 @@
 
           {#if t.status === "running"}
             <p class="thinking muted small"><Spinner /> {t.steps.length ? "Working…" : "Thinking…"}</p>
-          {:else if t.status === "confirm" && t.result}
-            <div class="confirm">
-              <p>This goes to <strong>{t.result.model}</strong>, on this computer. You'll only be asked once for this chat.</p>
-              <Disclosure title="See what it will be sent">
-                <pre>{t.result.prompt.system}
-
-{t.result.prompt.user}</pre>
-              </Disclosure>
-              <div class="row">
-                <Button tone="info" surface="solid" label="Send" onclick={confirm} />
-                <Button label="Cancel" onclick={cancel} />
-              </div>
-            </div>
           {:else if t.status === "failed"}
             <Notice tone="error" variant="inline" message={t.error ?? "Something went wrong."} />
           {:else if t.status === "stopped"}
@@ -123,12 +140,12 @@
               {#if t.result.unverified.length > 0}
                 <Notice tone="warning" variant="inline" message={`Check this: ${t.result.unverified.join(", ")} is not a number taxfold gave the model.`} />
               {/if}
-            {:else if chat.panel === i}
+            {:else if open && chat.panel === i}
               <p class="muted small">Open in the panel →</p>
             {:else}
               <div class="result">
                 <AskResult result={t.result} />
-                <div><Button size="sm" onclick={() => (chat.panel = i)}><PanelRightOpen size={14} /> Open in panel</Button></div>
+                <div><Button size="sm" onclick={() => ([chat.panel, chat.prompt] = [i, null])}><PanelRightOpen size={14} /> Open in panel</Button></div>
               </div>
             {/if}
           {/if}
@@ -143,19 +160,46 @@
           {#if running}
             <Button type="submit" surface="solid"><Square size={14} /> Stop</Button>
           {:else}
-            <Button type="submit" tone="info" surface="solid" disabled={!chat.draft.trim() || waiting}><Send size={14} /> Send</Button>
+            <Button type="submit" tone="info" surface="solid" disabled={!draft}><Send size={14} /> Send</Button>
           {/if}
         </form>
         <div class="under">
           <SelectDropdown title="What to ask about" {options} value={chat.figure} onchange={(v: string) => (chat.figure = v)} />
           {#if chat.model}<span class="muted small model">{chat.model}</span>{/if}
-          {#if chat.turns.length > 0}
-            <Button size="sm" onclick={reset}><Plus size={14} /> New chat</Button>
-          {/if}
+          <div class="row">
+            <Button size="sm" onclick={() => (chat.prompt = chat.prompt === -1 ? null : -1)}><FileText size={14} /> Prompt</Button>
+            {#if chat.turns.length > 0}
+              <Button size="sm" onclick={reset}><Plus size={14} /> New chat</Button>
+            {/if}
+          </div>
         </div>
       </div>
     </div>
   </div>
+
+  {#if chat.prompt !== null}
+    <aside class="sidebar" aria-label="Prompt">
+      <div class="side-bar">
+        <strong>{chat.prompt === -1 && draft ? "Will be sent" : shown.length ? "Was sent" : "Prompt"}</strong>
+        <Button size="sm" onclick={() => (chat.prompt = null)}><X size={14} /> Close</Button>
+      </div>
+      {#if previewError}
+        <Notice tone="error" variant="inline" message={previewError} />
+      {:else if shown.length === 0}
+        <p class="muted small">{draft && chat.prompt === -1 ? "Loading…" : "Start typing a question and what will be sent to the model shows here."}</p>
+      {:else}
+        {#if shownTurn}<p class="muted small">For: {shownTurn.question}</p>{/if}
+        {#each shown as p, n (n)}
+          {#if shown.length > 1}<span class="heading">{n === 0 ? "First try" : "Retry, after the query failed"}</span>{/if}
+          <span class="heading">Your question and data</span>
+          <pre class="full">{p.user}</pre>
+          <Disclosure title="Instructions to the model">
+            <pre class="full">{p.system}</pre>
+          </Disclosure>
+        {/each}
+      {/if}
+    </aside>
+  {/if}
 
   {#if open}
     <section class="panel" aria-label="Result">
@@ -303,17 +347,36 @@
     gap: var(--space-3);
     margin: 0;
   }
-  .confirm {
+  .view {
+    align-self: flex-end;
+    margin-top: calc(-1 * var(--space-2));
+  }
+  .sidebar {
+    order: 1;
+    flex: 0 0 min(400px, 42%);
+    min-width: 0;
+    overflow: auto;
+    padding: var(--space-4) var(--space-5);
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
-    padding: var(--space-4) var(--space-5);
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-md);
+    border-left: 1px solid var(--border-default);
     background: var(--bg-surface);
   }
-  .confirm p {
+  .sidebar p {
     margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .side-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sidebar .heading {
+    font-size: var(--font-size-xs);
+  }
+  pre.full {
+    max-height: none;
   }
   .row {
     display: flex;
