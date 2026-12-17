@@ -86,6 +86,7 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/review/suggest", s.apiReviewSuggest)
 	mux.HandleFunc("POST /api/ask", s.apiAsk)
 	mux.HandleFunc("GET /api/ask/figures", s.apiAskFigures)
+	mux.HandleFunc("POST /api/query", s.apiQuery)
 	mux.HandleFunc("GET /api/deadlines", s.apiDeadlines)
 	mux.HandleFunc("GET /api/deadlines.ics", s.deadlinesICS)
 	mux.HandleFunc("GET /api/evidence.zip", s.evidenceZip)
@@ -728,6 +729,19 @@ func (s *Server) apiAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.a.Ask(r.Context(), in)
+	writeAPI(w, res, err)
+}
+
+// apiQuery runs a read-only query over the person's payments and trades.
+func (s *Server) apiQuery(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		SQL string `json:"sql"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		writeAPI(w, nil, err)
+		return
+	}
+	res, err := s.a.Query(r.Context(), in.SQL)
 	writeAPI(w, res, err)
 }
 

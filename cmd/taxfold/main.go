@@ -93,6 +93,8 @@ Commands:
   report                checklist, figures and deadlines for a tax year
   explain FIGURE-ID     show the records and rules behind a figure
   ask QUESTION [--figure ID] [--send]   ask your model about your figures
+  query 'SELECT ...'    run a read-only SQL query over your payments and trades
+                        ("query" alone lists the tables)
   sheet [--year Y]      where each figure goes on Form 12 / Form 11 / CG1, in
                         the order the form asks for it
   glossary [TERM]       what a term means (CGT, DIRT, deemed disposal...), with its source
@@ -477,6 +479,8 @@ func run(args []string, out io.Writer) error {
 		return cmdPlan(out, a, c)
 	case "summary":
 		return cmdSummary(out, a, c)
+	case "query":
+		return cmdQuery(out, a, c, strings.Join(pos, " "))
 	case "ask":
 		return cmdAsk(out, a, c, strings.Join(pos, " "), figureID, send)
 	case "explain":

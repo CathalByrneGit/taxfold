@@ -728,3 +728,18 @@ func TestAPIAskNeedsConfirming(t *testing.T) {
 		t.Fatalf("sent = %+v, hits = %d", sent, hits)
 	}
 }
+
+func TestAPIQuery(t *testing.T) {
+	s, h := setup(t)
+	var res struct {
+		Columns []string `json:"columns"`
+		Rows    [][]any  `json:"rows"`
+	}
+	decode(t, postJSON(t, s, h, "/api/query", map[string]any{"sql": "SELECT 1 AS one"}), &res)
+	if len(res.Columns) != 1 || res.Columns[0] != "one" || len(res.Rows) != 1 {
+		t.Fatalf("got %+v", res)
+	}
+	if body := postJSON(t, s, h, "/api/query", map[string]any{"sql": "DELETE FROM payments"}).Body.String(); !strings.Contains(body, "only SELECT") {
+		t.Fatalf("a write was not refused: %s", body)
+	}
+}
