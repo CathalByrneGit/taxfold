@@ -519,9 +519,9 @@ func (s *Server) apiScan(w http.ResponseWriter, r *http.Request) {
 	}
 	var e *app.Extraction
 	if r.FormValue("action") == "send" {
-		e, err = s.a.SendExtraction(r.Context(), name, raw)
+		e, err = s.a.SendExtraction(r.Context(), name, raw, r.FormValue("pages"))
 	} else {
-		e, err = s.a.PrepareExtraction(name, raw)
+		e, err = s.a.PrepareExtraction(name, raw, r.FormValue("pages"))
 	}
 	writeAPI(w, withError{e, errText(err)}, nil)
 }

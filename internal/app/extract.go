@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,7 +49,10 @@ type ExtractedRow struct {
 type Extraction struct {
 	File       string `json:"file"`
 	FileSHA256 string `json:"file_sha256"`
-	Pages      int    `json:"pages"`
+	Pages      int    `json:"pages"` // how many pages were chosen
+	TotalPages int    `json:"total_pages"`
+	Selected   []int  `json:"selected"`
+	Text       bool   `json:"text"` // the pages have real text, so text is sent, not images
 	ImageBytes int    `json:"image_bytes"`
 	Destination
 	Prompt  *assist.Prompt `json:"prompt"`
@@ -69,25 +73,40 @@ type Extraction struct {
 	Invalid     string         `json:"invalid,omitempty"`
 	Reply       string         `json:"reply,omitempty"`
 
-	images []llm.Image
+	images      []llm.Image
+	pagePrompts []*assist.Prompt
+	promptPages []int
 }
 
 // PrepareExtraction reads the PDF's page images and shows what would be
 // sent and where, without sending anything. Page images go only to a model
 // on this computer, whatever the cloud setting.
-func (a *App) PrepareExtraction(name string, raw []byte) (*Extraction, error) {
+// An optional page selection such as "1-3" limits what is read.
+func (a *App) PrepareExtraction(name string, raw []byte, pageSpec ...string) (*Extraction, error) {
 	pages, err := pdf.Pages(raw)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", filepath.Base(name), err)
 	}
-	if len(pages) > maxExtractPages {
-		return nil, fmt.Errorf("%s has %d pages; send at most %d at a time (one statement)", filepath.Base(name), len(pages), maxExtractPages)
+	chosen, err := parsePages(strings.Join(pageSpec, ","), len(pages))
+	if err != nil {
+		return nil, err
 	}
 	sum := sha256.Sum256(raw)
-	e := &Extraction{File: filepath.Base(name), FileSHA256: hex.EncodeToString(sum[:]), Pages: len(pages),
+	e := &Extraction{File: filepath.Base(name), FileSHA256: hex.EncodeToString(sum[:]), Pages: len(chosen), TotalPages: len(pages), Selected: chosen,
 		Destination: a.destination(), Skipped: []string{}, Rows: []ExtractedRow{}, RowProblems: []string{}, Problems: []string{}, Warnings: []string{}}
+	if ps, from := textPrompts(raw, chosen); len(ps) > 0 {
+		e.Text, e.pagePrompts, e.promptPages, e.Prompt = true, ps, from, combinedPrompt(ps)
+		if e.Blocked == "" && !e.Local {
+			e.Blocked = "taxfold only sends statement pages to a model on this computer"
+		}
+		return e, nil
+	}
+	if len(chosen) > maxExtractPages {
+		return nil, fmt.Errorf("%s: %d scanned pages is too many at once. Choose up to %d in the Pages box, for example 1-3", e.File, len(chosen), maxExtractPages)
+	}
 	var hashes []string
-	for _, p := range pages {
+	for _, n := range chosen {
+		p := pages[n-1]
 		e.Skipped = append(e.Skipped, p.Skipped...)
 		if len(p.Images) == 0 {
 			if p.HasText {
@@ -105,7 +124,7 @@ func (a *App) PrepareExtraction(name string, raw []byte) (*Extraction, error) {
 	if e.ImageBytes > maxExtractImageBytes {
 		return nil, fmt.Errorf("%s's images total %d MB; the limit is %d MB", e.File, e.ImageBytes>>20, maxExtractImageBytes>>20)
 	}
-	e.Prompt = assist.StatementPrompt(len(pages), hashes)
+	e.Prompt = assist.StatementPrompt(len(chosen), hashes)
 	if e.Blocked == "" && !e.Local {
 		e.Blocked = localOnlyImages
 	}
@@ -122,15 +141,20 @@ func skippedNote(s []string) string {
 // SendExtraction sends the page images, logs the call, keeps the PDF as a
 // blob, and checks every row and the balances. It returns the checked rows
 // as a CSV for the person to import; nothing is imported here.
-func (a *App) SendExtraction(ctx context.Context, name string, raw []byte) (*Extraction, error) {
-	e, err := a.PrepareExtraction(name, raw)
+func (a *App) SendExtraction(ctx context.Context, name string, raw []byte, pageSpec ...string) (*Extraction, error) {
+	e, err := a.PrepareExtraction(name, raw, pageSpec...)
 	if err != nil {
 		return nil, err
 	}
 	if e.Blocked != "" {
 		return e, fmt.Errorf("%w: %s", errNotSent, e.Blocked)
 	}
-	reply, err := a.callModel(ctx, purposeExtractStatement, e.Prompt, e.FileSHA256, e.images)
+	var reply string
+	if e.Text {
+		reply, err = a.readTextPages(ctx, e)
+	} else {
+		reply, err = a.callModel(ctx, purposeExtractStatement, e.Prompt, e.FileSHA256, e.images)
+	}
 	if err != nil {
 		e.Sent = !errors.Is(err, errNotSent)
 		return e, err
@@ -188,6 +212,7 @@ func (a *App) checkExtraction(e *Extraction, obj string) error {
 			Date        string     `json:"date"`
 			Description string     `json:"description"`
 			Amount      flexString `json:"amount"`
+			Balance     flexString `json:"balance"`
 		} `json:"rows"`
 		Unreadable []struct {
 			Page int    `json:"page"`
@@ -211,9 +236,10 @@ func (a *App) checkExtraction(e *Extraction, obj string) error {
 		e.Problems = append(e.Problems, fmt.Sprintf("page %d: the model could not read %s", u.Page, strings.TrimSpace(u.Note)))
 	}
 	latest := a.now().AddDate(1, 0, 0).Format(model.DateLayout)
+	var balances []*int64
 	for i, row := range r.Rows {
 		where := fmt.Sprintf("row %d (page %d)", i+1, row.Page)
-		if row.Page < 1 || row.Page > e.Pages {
+		if e.Text && !slices.Contains(e.Selected, row.Page) || !e.Text && (row.Page < 1 || row.Page > e.Pages) {
 			e.RowProblems = append(e.RowProblems, fmt.Sprintf("%s: page %d does not exist", where, row.Page))
 			continue
 		}
@@ -234,13 +260,40 @@ func (a *App) checkExtraction(e *Extraction, obj string) error {
 			continue
 		}
 		e.Rows = append(e.Rows, ExtractedRow{Page: row.Page, Date: date, Description: desc, Amount: amt})
+		var after *int64
+		if b := balance(string(row.Balance), e.Currency); b != nil {
+			after = &b.Minor
+		}
+		balances = append(balances, after)
+	}
+	if e.Text {
+		amounts := make([]int64, len(e.Rows))
+		for i, r := range e.Rows {
+			amounts[i] = r.Amount.Minor
+		}
+		flipped, unmatched := signsFromBalances(amounts, balances)
+		for i := range e.Rows {
+			e.Rows[i].Amount.Minor = amounts[i]
+		}
+		if flipped > 0 {
+			e.Warnings = append(e.Warnings, fmt.Sprintf("taxfold corrected money in or out on %d row(s), using the statement's running balance", flipped))
+		}
+		if len(e.Rows) > 0 {
+			e.Warnings = append(e.Warnings, "the first row has no balance before it to check against, so check whether it is money in or out")
+		}
+		if unmatched > 0 {
+			e.Warnings = append(e.Warnings, fmt.Sprintf("%d row(s) do not match the running balance (or follow a line that was missed): check those against the PDF", unmatched))
+		}
 	}
 	if len(e.Rows) == 0 {
 		e.Problems = append(e.Problems, "no transactions were read")
 	}
 	e.Opening = balance(string(r.Opening), e.Currency)
 	e.Closing = balance(string(r.Closing), e.Currency)
+	partial := e.Pages < e.TotalPages
 	switch {
+	case partial:
+		e.Warnings = append(e.Warnings, "you chose only some pages, so the rows cannot be checked against the statement's balances: compare them with the PDF")
 	case e.Opening == nil || e.Closing == nil:
 		e.Problems = append(e.Problems, "the opening or closing balance was not read, so the rows cannot be checked against the statement")
 	case len(e.RowProblems) == 0:
@@ -256,7 +309,7 @@ func (a *App) checkExtraction(e *Extraction, obj string) error {
 	if len(e.RowProblems) > 0 {
 		e.Problems = append(e.Problems, fmt.Sprintf("%d row(s) could not be used", len(e.RowProblems)))
 	}
-	e.OK = len(e.Problems) == 0
+	e.OK = len(e.Problems) == 0 && !partial
 	e.CSV, e.CSVName = e.toCSV(), strings.TrimSuffix(e.File, filepath.Ext(e.File))+".extracted.csv"
 	return nil
 }

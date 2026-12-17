@@ -213,11 +213,12 @@ Two more things a model can do, each previewed before anything is sent:
   Review page). At most 40 records go, with descriptions redacted. Each
   suggestion is queued with the model's name and reason; only you apply it,
   and a change you queued yourself is never replaced.
-- **Read a scanned PDF statement** (`taxfold extract FILE.pdf`, or the Import
-  page). The page images go to a model **on this computer only**, because an
-  image cannot be redacted. taxfold checks every row and that the opening
-  balance plus the rows equals the closing balance, and gives you a CSV to
-  import. Text PDFs need no model: Bank of Ireland statements import directly.
+- **Read a PDF statement** (`taxfold extract FILE.pdf --pages 1-3`, or the Import
+  page), all of it or just the pages you choose. Scans go as page images and
+  text pages as redacted text, to a model **on this computer only**. taxfold
+  checks the rows against the statement's balances and gives you a CSV to
+  import. Bank of Ireland PDFs need no model, and a CSV export from your bank
+  is always better.
 
 For mappings, what is sent is the column names and at most 8 rows, with IBANs, account,
 card and PPS numbers reduced to their last four characters. The proposal is

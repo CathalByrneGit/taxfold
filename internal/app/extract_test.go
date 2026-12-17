@@ -122,9 +122,9 @@ func TestExtractRefusals(t *testing.T) {
 		data []byte
 		want string
 	}{
-		{"text pdf", pdftest.Build([]pdftest.Page{{Text: "Statement"}}, pdftest.Options{}), "text page"},
+		{"almost no text", pdftest.Build([]pdftest.Page{{Text: "Statement"}}, pdftest.Options{}), "text page"},
 		{"not a pdf", []byte("date,amount\n"), "not a PDF"},
-		{"too long", scannedPDF(maxExtractPages + 1), "at most"},
+		{"too long", scannedPDF(maxExtractPages + 1), "too many"},
 		{"unsupported scan", pdftest.Build([]pdftest.Page{{Image: pdftest.Sample(8, 8, 1), Encoding: pdftest.CCITT}}, pdftest.Options{}), "not supported"},
 	} {
 		if _, err := a.PrepareExtraction("x.pdf", c.data); err == nil || !strings.Contains(err.Error(), c.want) {

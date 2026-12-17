@@ -218,7 +218,7 @@ func (c *managedClient) ask(ctx context.Context, r Request, cpu bool) (reply str
 	hc := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return fmt.Errorf("model endpoint tried to redirect; refused")
 	}}
-	reply, err := (&client{endpoint: s.endpoint, model: c.m.Name, key: s.key, hc: hc}).Complete(ctx, r)
+	reply, err := (&client{endpoint: s.endpoint, model: c.m.Name, key: s.key, hc: hc, noThink: true}).Complete(ctx, r)
 	if err != nil {
 		return s.explain(err)
 	}

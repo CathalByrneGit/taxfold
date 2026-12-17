@@ -45,7 +45,7 @@ var llamaServeRunning = func() bool {
 }
 
 const (
-	timeout      = 3 * time.Minute // local models on a laptop can be slow
+	timeout      = 8 * time.Minute // local models on a laptop can be slow
 	maxReplySize = 1 << 20
 )
 
@@ -150,6 +150,8 @@ func New(cfg model.ModelSettings, getenv func(string) string, hc *http.Client) (
 type client struct {
 	endpoint, model, key string
 	hc                   *http.Client
+	// noThink asks a llama.cpp model to answer without reasoning first.
+	noThink bool
 }
 
 func (c *client) Model() string    { return c.model }
@@ -168,6 +170,9 @@ func (c *client) Complete(ctx context.Context, r Request) (string, error) {
 	msgs := []map[string]any{{"role": "system", "content": r.System}, {"role": "user", "content": content}}
 	path := "/v1/chat/completions"
 	body := map[string]any{"model": c.model, "messages": msgs, "temperature": 0}
+	if c.noThink {
+		body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
+	}
 	b, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+path, bytes.NewReader(b))
 	if err != nil {

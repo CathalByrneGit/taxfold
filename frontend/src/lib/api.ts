@@ -498,6 +498,8 @@ export interface ImportResult {
 }
 
 export interface Extraction extends Destination {
+  text: boolean;
+  total_pages: number;
   file: string;
   pages: number;
   image_bytes: number;

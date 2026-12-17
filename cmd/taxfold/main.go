@@ -227,7 +227,7 @@ func run(args []string, out io.Writer) error {
 	var rf app.ReliefForm
 	var receipts multiFlag
 	payeIncome := "unset"
-	var figureID string
+	var figureID, pageSpec string
 	var allYears bool
 	var tef app.TradeEditForm
 	switch cmd {
@@ -302,7 +302,8 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&mf.cloud, "model-cloud", "", "opt in to a model not on this computer by naming its provider; 'none' to opt out")
 		fs.StringVar(&mf.keyEnv, "model-key-env", "", "name of the environment variable holding an API key; 'none' to clear")
 	case "extract":
-		fs.BoolVar(&send, "send", false, "send the page images to your local model")
+		fs.BoolVar(&send, "send", false, "send the pages to your local model")
+		fs.StringVar(&pageSpec, "pages", "", "which pages to read, e.g. 2, 1-3 or 1,4 (default: all)")
 		fs.StringVar(&outFile, "out", "", "write the checked rows to this CSV file")
 	case "evidence":
 		fs.StringVar(&outFile, "out", "", "zip file to write (default taxfold-evidence-YEAR.zip)")
@@ -406,7 +407,7 @@ func run(args []string, out io.Writer) error {
 	case "value":
 		return cmdValue(out, a, c, pos, vf)
 	case "extract":
-		return cmdExtract(out, a, c, pos, send, outFile)
+		return cmdExtract(out, a, c, pos, send, outFile, pageSpec)
 	case "import":
 		return cmdImport(out, a, c, pos, profile)
 	case "records":
@@ -1367,7 +1368,7 @@ func cmdSuggestKinds(out io.Writer, a *app.App, c common, send bool) error {
 	return nil
 }
 
-func cmdExtract(out io.Writer, a *app.App, c common, pos []string, send bool, outFile string) error {
+func cmdExtract(out io.Writer, a *app.App, c common, pos []string, send bool, outFile, pageSpec string) error {
 	if len(pos) != 1 {
 		return errors.New("usage: taxfold extract FILE.pdf [--send] [--out ROWS.csv]")
 	}
@@ -1376,7 +1377,7 @@ func cmdExtract(out io.Writer, a *app.App, c common, pos []string, send bool, ou
 		return err
 	}
 	if !send {
-		e, err := a.PrepareExtraction(pos[0], raw)
+		e, err := a.PrepareExtraction(pos[0], raw, pageSpec)
 		if err != nil {
 			return err
 		}
@@ -1385,19 +1386,24 @@ func cmdExtract(out io.Writer, a *app.App, c common, pos []string, send bool, ou
 		}
 		if e.Blocked != "" {
 			fmt.Fprintf(out, "Cannot send: %s\n", e.Blocked)
+		} else if e.Text {
+			fmt.Fprintf(out, "Would send the text of %d page(s) of %s to %s at %s (on this computer), with account numbers hidden.\n", e.Pages, e.File, e.Model, e.Endpoint)
 		} else {
 			fmt.Fprintf(out, "Would send %d page image(s) of %s (%d KB) to %s at %s (on this computer).\n", e.Pages, e.File, e.ImageBytes>>10, e.Model, e.Endpoint)
 		}
 		for _, s := range e.Skipped {
 			fmt.Fprintf(out, "  skipped: %s\n", s)
 		}
-		fmt.Fprintf(out, "Images are sent as they are: they cannot be redacted. Prompt SHA-256 %s\n\n--- instructions ---\n%s\n", e.Prompt.SHA256, e.Prompt.System)
+		if !e.Text {
+			fmt.Fprintln(out, "Images are sent as they are: they cannot be redacted.")
+		}
+		fmt.Fprintf(out, "Prompt SHA-256 %s\n\n--- instructions ---\n%s\n", e.Prompt.SHA256, e.Prompt.System)
 		if e.Blocked == "" {
 			fmt.Fprintf(out, "\nNothing has been sent. To send exactly this: taxfold extract %s --send --out ROWS.csv\n", pos[0])
 		}
 		return nil
 	}
-	e, err := a.SendExtraction(context.Background(), pos[0], raw)
+	e, err := a.SendExtraction(context.Background(), pos[0], raw, pageSpec)
 	if e == nil {
 		return err
 	}
