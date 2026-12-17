@@ -3,6 +3,7 @@
 package classify
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/CathalByrneGit/taxfold/internal/model"
@@ -21,7 +22,6 @@ var Rules = []Rule{
 	{ID: "transfer-own", Contains: []string{"to savings", "from savings", "top-up", "topup", "transfer to", "transfer from", "exchanged to", "vault"}, Kind: model.KindTransfer},
 	{ID: "interest", Contains: []string{"interest", "zinsen", "rente", "intérêts"}, Sign: +1, Kind: model.KindInterest},
 	{ID: "fund-distribution", Contains: []string{"distribution", "ucits", " etf"}, Sign: +1, Kind: model.KindFundDistribution},
-	{ID: "dividend", Contains: []string{"dividend"}, Sign: +1, Kind: model.KindDividendForeign},
 	{ID: "salary", Contains: []string{"salary", "payroll", "wages"}, Sign: +1, Kind: model.KindSalary},
 	{ID: "refund", Contains: []string{"refund"}, Sign: +1, Kind: model.KindRefund},
 	{ID: "fee", Contains: []string{"fee", "charge"}, Sign: -1, Kind: model.KindFee},
@@ -32,6 +32,9 @@ var Rules = []Rule{
 // Money coming in that no rule recognises stays unknown, so a human looks at it.
 func Suggest(r model.Record) (model.Kind, string) {
 	desc := strings.ToLower(r.Description)
+	if k, id, ok := dividend(r, desc); ok {
+		return k, id
+	}
 	sign := 0
 	switch {
 	case r.Amount.Minor > 0:
@@ -53,4 +56,38 @@ func Suggest(r model.Record) (model.Kind, string) {
 		}
 	}
 	return model.KindUnknown, ""
+}
+
+var (
+	irishDividend = regexp.MustCompile(`\bdwt\b|\birish dividend\b`)
+	// Company forms and currencies that an Irish company's dividend line
+	// would not carry. "plc" is deliberately absent: it is Irish and British.
+	foreignDividend = regexp.MustCompile(`\b(inc|incorporated|corp|corporation|co|nv|ag|se|sa|usd|gbp|chf)\b`)
+	beforeDividend  = regexp.MustCompile(`interest|zinsen|rente|intérêts|distribution|ucits| etf|to savings|from savings|top-up|topup|transfer to|transfer from|exchanged to|vault`)
+)
+
+// dividend decides a dividend line only where there is evidence of where it
+// came from. An Irish dividend has had 25% DWT taken off, which is a credit
+// for the person, so "it says dividend" is not enough to call it foreign:
+// without evidence the line stays unknown for a human (AGENTS.md #7).
+func dividend(r model.Record, desc string) (model.Kind, string, bool) {
+	if r.Amount.Minor <= 0 || !strings.Contains(desc, "dividend") && !irishDividend.MatchString(desc) || beforeDividend.MatchString(desc) {
+		return "", "", false
+	}
+	if irishDividend.MatchString(desc) {
+		return model.KindDividendIrish, "dividend-irish", true
+	}
+	if w := r.Withheld.Minor; w > 0 {
+		// Percent of the gross, to the nearest whole. 25% is what DWT takes,
+		// and some other countries too, so it decides nothing.
+		gross := r.Amount.Minor + w
+		if pct := (w*100 + gross/2) / gross; pct < 24 || pct > 26 {
+			return model.KindDividendForeign, "dividend-foreign-tax", true
+		}
+		return model.KindUnknown, "", true
+	}
+	if foreignDividend.MatchString(desc) {
+		return model.KindDividendForeign, "dividend-foreign", true
+	}
+	return model.KindUnknown, "", true
 }
