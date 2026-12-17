@@ -150,7 +150,7 @@ func FilingSheet(res *Result, recs []model.Record, trades []model.Trade, set mod
 			if !ok {
 				continue
 			}
-			g, w, _ := foreignDividend(r, set, rules, used, unknown, noRate)
+			g, w, _ := foreignDividend(r, set, rules, used, unknown, noRate, map[string]int64{})
 			if per[r.Institution] == nil {
 				per[r.Institution] = &split{}
 			}

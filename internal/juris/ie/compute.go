@@ -189,6 +189,7 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 	// institutions whose withholding is unknown or has no treaty rate here.
 	var divForeignWHT, divForeignExcess int64
 	whtUnknown, whtNoRate := map[string]bool{}, map[string]string{}
+	whtUncredited := map[string]int64{} // tax a statement shows withheld, by institution, with no treaty rate to credit it at
 	treatyUsed := map[string]bool{}
 
 	for _, r := range recs {
@@ -230,7 +231,7 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 			divIEDWT += gross - r.Amount.Minor
 			srcDivIE = append(srcDivIE, r.ID)
 		case model.KindDividendForeign:
-			gross, wht, excess := foreignDividend(r, set, rules, treatyUsed, whtUnknown, whtNoRate)
+			gross, wht, excess := foreignDividend(r, set, rules, treatyUsed, whtUnknown, whtNoRate, whtUncredited)
 			divForeign += gross
 			divForeignWHT += wht
 			divForeignExcess += excess
@@ -284,6 +285,15 @@ func Compute(year int, recs []model.Record, trades []model.Trade, set model.Sett
 			res.Flags = append(res.Flags, Flag{ID: "dividends.foreign.excess-wht",
 				Message: fmt.Sprintf("%s of foreign tax was withheld above the treaty rate. Ireland gives no credit for it: reclaim it from the foreign tax authority. Source: %s", eur(divForeignExcess), srcForeignTax),
 				Refs:    srcDivForeign})
+		}
+		insts := make([]string, 0, len(whtUncredited))
+		for inst := range whtUncredited {
+			insts = append(insts, inst)
+		}
+		sort.Strings(insts)
+		for _, inst := range insts {
+			res.Flags = append(res.Flags, Flag{ID: "dividends.wht-uncredited." + slug(inst),
+				Message: fmt.Sprintf("%s's statement shows %s of foreign tax taken from your dividends, but taxfold does not know which country took it, so it has given no credit. Choose the country in settings (for example US) and the credit is counted up to the treaty rate.", inst, eur(whtUncredited[inst]))})
 		}
 		for _, inst := range sortedKeys(whtUnknown) {
 			res.Flags = append(res.Flags, Flag{ID: "dividends.wht-unknown." + slug(inst),
@@ -476,16 +486,21 @@ func findFigure(r *Result, id string) *Figure {
 // tax withheld that is creditable (up to the treaty rate) and any excess.
 // The record's own Withheld amount wins; otherwise the person's setting for
 // the institution decides. Unknown means the amount received is used.
-func foreignDividend(r model.Record, set model.Settings, rules Rules, used, unknown map[string]bool, noRate map[string]string) (gross, creditable, excess int64) {
+func foreignDividend(r model.Record, set model.Settings, rules Rules, used, unknown map[string]bool, noRate map[string]string, uncredited map[string]int64) (gross, creditable, excess int64) {
 	country := set.WithholdingFor(r.Institution, r.Year())
 	treaty, hasTreaty := rules.DividendTreatyRate[country]
 	if r.Withheld.Minor > 0 {
-		gross, creditable = r.Amount.Minor+r.Withheld.Minor, r.Withheld.Minor
-		if hasTreaty {
-			used[country] = true
-			if max := eur(gross).MulRate(treaty.Value).Minor; creditable > max {
-				creditable, excess = max, creditable-max
-			}
+		gross = r.Amount.Minor + r.Withheld.Minor
+		if !hasTreaty {
+			// The credit is limited to the treaty rate, so without knowing
+			// whose tax this is there is no credit to give.
+			uncredited[r.Institution] += r.Withheld.Minor
+			return gross, 0, 0
+		}
+		used[country] = true
+		creditable = r.Withheld.Minor
+		if max := eur(gross).MulRate(treaty.Value).Minor; creditable > max {
+			creditable, excess = max, creditable-max
 		}
 		return gross, creditable, excess
 	}

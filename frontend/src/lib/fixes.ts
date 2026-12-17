@@ -21,7 +21,7 @@ export function fixesFor(flag: { id: string; refs?: string[] }, year: number): F
   if (is("settings.marginal-rate", "reliefs.marginal-unknown")) return [income("Set your tax rate", "marginal")];
   if (is("settings.paye-income")) return [income("Enter your gross pay", "paye-income")];
   if (is("dirt-unknown")) return [settings("Answer in Settings", "dirt")];
-  if (is("dividends.wht-unknown", "dividends.wht-no-rate")) return [settings("Answer in Settings", "wht")];
+  if (is("dividends.wht-unknown", "dividends.wht-no-rate", "dividends.wht-uncredited")) return [settings("Answer in Settings", "wht")];
   if (is("fx.missing", "non-eur")) return [settings("Get exchange rates", "fx")];
   if (is("records.unknown-income")) return [to("Classify them", "/review")];
   if (is("crypto.rewards")) return [value("Add a coin price", "price"), income("Decide if they're income", "rewards")];
