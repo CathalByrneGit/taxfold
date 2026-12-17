@@ -80,6 +80,7 @@ export interface HoldingLot {
 
 export interface PlanHolding {
   asset: string;
+  name?: string;
   class?: string;
   qty: number;
   cost: Amount;
@@ -278,6 +279,7 @@ export interface RecordsView {
   queued: Record<string, string>;
   trades: Trade[];
   kinds: string[];
+  names: Record<string, string>;
 }
 
 export interface Edit {

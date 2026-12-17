@@ -193,11 +193,12 @@ type RecordsView struct {
 	Queued  map[string]model.Kind `json:"queued"` // record ID -> queued kind
 	Trades  []model.Trade         `json:"trades"`
 	Kinds   []model.Kind          `json:"kinds"`
+	Names   map[string]string     `json:"names"` // ISIN -> product name, where known
 }
 
 // RecordsView gathers the Records page.
 func (a *App) RecordsView(year int, kind model.Kind) RecordsView {
-	v := RecordsView{Records: a.RecordsIn(year, kind), Queued: map[string]model.Kind{}, Trades: a.TradesIn(year), Kinds: model.Kinds}
+	v := RecordsView{Records: a.RecordsIn(year, kind), Queued: map[string]model.Kind{}, Trades: a.TradesIn(year), Kinds: model.Kinds, Names: a.AssetNames()}
 	for _, e := range a.S.Queue() {
 		v.Queued[e.RecordID] = e.To
 	}

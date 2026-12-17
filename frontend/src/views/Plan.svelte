@@ -92,7 +92,8 @@
         {#each holdings as h (h.asset)}
           <tr>
             <td>
-              {h.asset}
+              {h.name ?? h.asset}
+              {#if h.name}<div class="muted small">{h.asset}</div>{/if}
               {#if h.class === "crypto"}<Chip size="sm" tone="muted">crypto</Chip>{/if}
               {#if h.recent.length}<Chip size="sm" tone="warning">bought in last 4 weeks</Chip>{/if}
             </td>

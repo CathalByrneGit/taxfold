@@ -53,6 +53,8 @@ type PlanPayment struct {
 // PlanHolding is a share or coin still held.
 type PlanHolding struct {
 	ie.Holding
+	// Name is the product name from the broker's export, where it gave one.
+	Name string `json:"name,omitempty"`
 	// BreakEven is the price per unit at which selling everything gives no
 	// gain or loss; TaxFreeUpTo the price up to which selling everything
 	// keeps the gain within TaxFree. Empty if they cannot be worked out.
@@ -135,8 +137,9 @@ func (a *App) Plan(year int) (*Plan, error) {
 		p.HoldingsAsOf = fmt.Sprintf("%d-12-31", year)
 	}
 	prices := a.activePrices()
+	names := a.AssetNames()
 	for _, h := range res.Holdings {
-		ph := PlanHolding{Holding: h, Recent: []ie.HoldingLot{}}
+		ph := PlanHolding{Holding: h, Name: names[h.Asset], Recent: []ie.HoldingLot{}}
 		for _, pr := range prices {
 			if pr.Asset == h.Asset && pr.From <= today && today <= pr.To {
 				if v, err := money.Times(h.Qty, model.QtyScale, pr.EUR, "EUR"); err == nil {

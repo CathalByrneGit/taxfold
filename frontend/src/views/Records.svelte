@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Button, Chip, EmptyState, Notice, SearchInput, SelectDropdown, Spinner, Table, TableHeaderCell, TableSort } from "@kenn-io/kit-ui";
-  import { get, money, post, qty, type RecordsView, type TaxRecord } from "../lib/api";
+  import { Button, Checkbox, Chip, EmptyState, Notice, SearchInput, SelectDropdown, Spinner, Table, TableHeaderCell, TableSort, Tabs } from "@kenn-io/kit-ui";
+  import { get, money, post, qty, type RecordsView, type TaxRecord, type Trade } from "../lib/api";
   import { param, setParam } from "../lib/router.svelte";
 
   let { years, onqueued }: { years: number[]; onqueued: () => void } = $props();
@@ -45,6 +45,48 @@
   });
   const kindOptions = $derived([{ value: "", label: "All kinds" }, ...(view?.kinds ?? []).map((k) => ({ value: k, label: k }))]);
 
+  // Trades have their own tab and filters. Staking rewards can outnumber
+  // real trades a hundred to one, so they are hidden until asked for.
+  const tab = $derived(param("tab") === "trades" ? "trades" : "cash");
+  let tradeQuery = $state("");
+  let assetClass = $state("");
+  let side = $state("");
+  let showRewards = $state(false);
+  const classOf = (t: Trade) => t.class || "share";
+  const name = (asset: string) => view?.names[asset] ?? asset;
+  const rewards = $derived((view?.trades ?? []).filter((t) => t.side === "reward").length);
+  const tradeSorter = new TableSort<Trade>(
+    {
+      date: (t) => t.date,
+      asset: (t) => name(t.asset).toLowerCase(),
+      side: (t) => t.side,
+      qty: (t) => t.qty,
+      total: (t) => t.total.Minor,
+    },
+    { key: "date", direction: "asc" },
+  );
+  const visibleTrades = $derived.by(() => {
+    const q = tradeQuery.trim().toLowerCase();
+    const rows = (view?.trades ?? []).filter(
+      (t) =>
+        (showRewards || t.side !== "reward") &&
+        (!assetClass || classOf(t) === assetClass) &&
+        (!side || t.side === side) &&
+        (!q || [name(t.asset), t.asset, t.date].join(" ").toLowerCase().includes(q)),
+    );
+    return tradeSorter.sort(rows);
+  });
+  const classOptions = [
+    { value: "", label: "Shares, funds and crypto" },
+    { value: "share", label: "Shares" },
+    { value: "fund", label: "Funds and ETFs" },
+    { value: "crypto", label: "Crypto" },
+  ];
+  const sideOptions = $derived([
+    { value: "", label: "Buys and sells" },
+    ...[...new Set((view?.trades ?? []).map((t) => t.side))].filter((s) => s !== "reward" || showRewards).sort().map((s) => ({ value: s, label: s })),
+  ]);
+
   function select(r: TaxRecord) {
     selected = selected?.id === r.id ? null : r;
     newKind = selected ? (view?.queued[selected.id] ?? selected.kind) : "";
@@ -71,6 +113,17 @@
 {:else}
   <div class="layout" class:with-detail={selected}>
     <div class="main">
+      <Tabs
+        ariaLabel="Records or trades"
+        tabs={[{ id: "cash", label: "Cash" }, { id: "trades", label: "Trades" }]}
+        value={tab}
+        onchange={(id: string) => {
+          selected = null;
+          setParam("tab", id === "trades" ? id : null);
+        }}
+      />
+      {#if tab === "cash"}
+      <p class="muted small">Money in and out: interest, dividends, fees, transfers.</p>
       <div class="filters">
         <SearchInput bind:value={query} placeholder="Search descriptions, institutions, kinds" />
         <SelectDropdown title="Year" options={yearFilter} value={year} onchange={(v: string) => setParam("in", v === "all" ? null : v)} />
@@ -103,20 +156,33 @@
         <EmptyState title="No records" description="Nothing matches, or nothing is imported yet." />
       {/if}
 
-      {#if view.trades.length}
-        <h2>Trades</h2>
-        <Table ariaLabel="Trades" unsorted>
+      {:else}
+      <p class="muted small">Shares, funds and crypto you bought or sold.</p>
+      <div class="filters">
+        <SearchInput bind:value={tradeQuery} placeholder="Search by name, ticker or ISIN" />
+        <SelectDropdown title="Year" options={yearFilter} value={year} onchange={(v: string) => setParam("in", v === "all" ? null : v)} />
+        <SelectDropdown title="Type" options={classOptions} value={assetClass} onchange={(v: string) => (assetClass = v)} />
+        <SelectDropdown title="Side" options={sideOptions} value={side} onchange={(v: string) => (side = v)} />
+        {#if rewards}
+          <Checkbox bind:checked={showRewards} label={`Show staking rewards (${rewards.toLocaleString()})`} onchange={(on: boolean) => { if (!on && side === "reward") side = ""; }} />
+        {/if}
+      </div>
+      {#if visibleTrades.length}
+        <Table ariaLabel="Trades" stickyHeader>
           {#snippet header()}
-            <TableHeaderCell label="Date" />
-            <TableHeaderCell label="Asset" />
-            <TableHeaderCell label="Side" />
-            <TableHeaderCell label="Quantity" numeric />
-            <TableHeaderCell label="Total" numeric />
+            <TableHeaderCell label="Date" sort={tradeSorter} column="date" />
+            <TableHeaderCell label="Asset" sort={tradeSorter} column="asset" />
+            <TableHeaderCell label="Side" sort={tradeSorter} column="side" />
+            <TableHeaderCell label="Quantity" numeric sort={tradeSorter} column="qty" />
+            <TableHeaderCell label="Total" numeric sort={tradeSorter} column="total" />
           {/snippet}
-          {#each view.trades as t (t.id)}
+          {#each visibleTrades as t (t.id)}
             <tr>
               <td class="nowrap">{t.date}</td>
-              <td>{t.asset + (t.from ? ` (from ${t.from})` : "")}</td>
+              <td>
+                {name(t.asset) + (t.from ? ` (from ${t.from})` : "")}
+                {#if view.names[t.asset]}<div class="muted small">{t.asset}</div>{/if}
+              </td>
               <td>
                 {t.side}
                 {#if t.scheme}<Chip size="sm" tone="info">{t.scheme === "rsu" ? "RSU" : "ESPP"}</Chip>{/if}
@@ -129,6 +195,10 @@
             </tr>
           {/each}
         </Table>
+        <p class="muted small">{visibleTrades.length} of {view.trades.length} trades.</p>
+      {:else}
+        <EmptyState title="No trades" description="Nothing matches, or nothing is imported yet." />
+      {/if}
       {/if}
     </div>
 
