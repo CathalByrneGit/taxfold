@@ -503,6 +503,8 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		// restricted is a loss restricted by s581(3) that can be set only
 		// against a gain on these shares (they were bought back).
 		restricted int64
+		// reward marks coins received (staking), which were not bought.
+		reward bool
 	}
 	pendingRestricted := map[string]int64{} // by buy trade ID, until the buy is processed
 	yearEnd := fmt.Sprintf("%d-12-31", year)
@@ -551,12 +553,12 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		}
 		switch t.Side {
 		case model.Buy:
-			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Date, t.Qty, t.Total.Minor, pendingRestricted[t.ID]})
+			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Date, t.Qty, t.Total.Minor, pendingRestricted[t.ID], false})
 			continue
 		case model.Reward:
 			// Received, not bought: the cost is the value the export gave, else
 			// zero (which overstates a later gain rather than understating it).
-			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Date, t.Qty, t.Total.Minor, 0})
+			pools[t.Asset] = append(pools[t.Asset], lot{t.ID, t.Date, t.Qty, t.Total.Minor, 0, true})
 			if t.Year() == year {
 				rewards = append(rewards, t)
 			}
@@ -635,7 +637,7 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 				l := &pool[i]
 				cC := l.cost * r.Cash.Minor / total
 				cR := l.cost * r.Retained.Minor / total
-				moved = append(moved, lot{l.id, l.date, l.qty, l.cost - cC - cR, l.restricted})
+				moved = append(moved, lot{l.id, l.date, l.qty, l.cost - cC - cR, l.restricted, l.reward})
 				l.restricted = 0
 				cashCost += cC
 				l.cost = cR
@@ -725,6 +727,9 @@ func computeCGT(res *Result, year int, trades []model.Trade, rules Rules, dl map
 		for i := len(pool) - 1; i >= 0 && remaining > 0; i-- {
 			if l := &pool[i]; l.qty > 0 && l.date >= windowStart && l.date <= t.Date {
 				if !share {
+					if l.reward {
+						continue // received, not bought
+					}
 					res.Flags = append(res.Flags, Flag{ID: "cgt.4week-crypto." + t.ID,
 						Message: fmt.Sprintf("%s sold on %s was bought within 4 weeks before. Revenue's 4-week identification rule covers shares and may also cover other assets dealt in without identifying them; taxfold matched first in, first out. Check before filing. Source: %s", t.Asset, t.Date, rules.ShareWindowDays.Source),
 						Refs:    []string{t.ID}})
