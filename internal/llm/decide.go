@@ -39,7 +39,8 @@ func DecisionModel(name string) (bin string, m LocalModel, ok bool) {
 }
 
 // Decide starts llama.cpp with a decision model on this computer and asks it
-// each question in turn, through /v1/systemone.
+// each question in turn, through /v1/systemone. If llama.cpp crashes on the
+// GPU, the questions not yet answered are asked again on the CPU.
 func Decide(ctx context.Context, name string, qs []Choice) ([]Picked, error) {
 	bin, m, ok := DecisionModel(name)
 	if !ok {
@@ -52,29 +53,44 @@ func Decide(ctx context.Context, name string, qs []Choice) ([]Picked, error) {
 	}
 	StopManaged()
 	defer StopManaged()
-	// The CPU: these models are small, and a crash half way through a batch
-	// on an unsupported GPU would throw the work away.
-	s, err := startServer(bin, m, true)
+	cpu := cpuOnly[bin]
+	out, crashed, err := decideOn(ctx, bin, m, cpu, qs, make([]Picked, 0, len(qs)))
+	if crashed && !cpu && ctx.Err() == nil {
+		if out, _, err = decideOn(ctx, bin, m, true, qs, out); err == nil {
+			cpuOnly[bin] = true
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
+	return out, nil
+}
+
+// decideOn answers the questions that done does not already cover, on one
+// server. crashed reports that llama.cpp ended by itself.
+func decideOn(ctx context.Context, bin string, m LocalModel, cpu bool, qs []Choice, done []Picked) (_ []Picked, crashed bool, _ error) {
+	s, err := startServer(bin, m, cpu)
+	if err != nil {
+		return done, false, err
+	}
 	current.Store(s)
+	defer StopManaged()
 	if err := waitReady(ctx, s.endpoint, s.exited); err != nil {
-		_, _, err = s.explain(err)
-		return nil, err
+		_, crashed, err = s.explain(err)
+		return done, crashed, err
 	}
 	hc := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return errors.New("model endpoint tried to redirect; refused")
 	}}
-	out := make([]Picked, 0, len(qs))
-	for _, q := range qs {
+	for _, q := range qs[len(done):] {
 		p, err := systemOne(ctx, hc, s.endpoint, s.key, q)
 		if err != nil {
-			return nil, err
+			_, crashed, err = s.explain(err)
+			return done, crashed, err
 		}
-		out = append(out, p)
+		done = append(done, p)
 	}
-	return out, nil
+	return done, false, nil
 }
 
 func systemOne(ctx context.Context, hc *http.Client, endpoint, key string, q Choice) (Picked, error) {
