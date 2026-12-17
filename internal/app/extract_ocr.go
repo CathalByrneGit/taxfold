@@ -9,9 +9,11 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/CathalByrneGit/taxfold/internal/assist"
 	"github.com/CathalByrneGit/taxfold/internal/ocr"
+	"github.com/CathalByrneGit/taxfold/internal/pdf"
 	"github.com/CathalByrneGit/taxfold/internal/store"
 )
 
@@ -84,6 +86,54 @@ func (a *App) readWithOCR(ctx context.Context, e *Extraction) (string, error) {
 	return reply, readErr
 }
 
+// readerRows is the TextName setting for reading text pages without a model.
+const readerRows = "taxfold"
+
+func (a *App) prepareTextRows(e *Extraction, raw []byte) error {
+	pages, err := pdf.TextPages(raw)
+	if err != nil {
+		return err
+	}
+	e.Text = true
+	e.Destination = Destination{Provider: readerProvider, Model: readerRows, Endpoint: "inside taxfold", Local: true}
+	for _, n := range e.Selected {
+		rows := [][]string{}
+		for _, l := range pages[n-1].Lines {
+			rows = append(rows, []string{l.Text()})
+		}
+		e.textRows = append(e.textRows, rows)
+	}
+	if looksLikeTrades(e.textRows) {
+		e.Blocked = "this looks like a trading statement (symbols, quantities and prices), not a bank statement. Export it from your broker as CSV or Excel and import that"
+	}
+	return nil
+}
+
+func looksLikeTrades(pages [][][]string) bool {
+	for _, rows := range pages {
+		for _, cells := range rows {
+			l := strings.ToLower(strings.Join(cells, " "))
+			if strings.Contains(l, "symbol") && strings.Contains(l, "quantity") && strings.Contains(l, "price") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// readTextRows needs no model, so nothing is sent or logged as a model call.
+func readTextRows(e *Extraction) (string, error) {
+	st := parseStatement(e.textRows)
+	for i := range st.Rows {
+		st.Rows[i].Page = e.Selected[st.Rows[i].Page-1]
+	}
+	for i := range st.Unreadable {
+		st.Unreadable[i].Page = e.Selected[st.Unreadable[i].Page-1]
+	}
+	b, err := json.Marshal(st)
+	return string(b), err
+}
+
 type readStatement struct {
 	Institution string           `json:"institution"`
 	Currency    string           `json:"currency"`
@@ -153,6 +203,19 @@ func amountsIn(s string) (amounts []string, at []int) {
 	return amounts, at
 }
 
+var (
+	anyAmount  = regexp.MustCompile(`(?:\d{1,3}(?:[,.]\d{3})+|\d+)[.,]\d{2}`)
+	afterMoney = regexp.MustCompile(`(?i)\b(?:CR|DR|EUR|GBP|USD)\b`)
+)
+
+// endsLine reports whether s is only amounts, signs and currencies. An amount
+// and a balance are the last things on a transaction's line; numbers with
+// words between them are a note, such as an exchange rate.
+func endsLine(s string) bool {
+	s = afterMoney.ReplaceAllString(anyAmount.ReplaceAllString(s, ""), "")
+	return !strings.ContainsFunc(s, func(c rune) bool { return unicode.IsLetter(c) || unicode.IsDigit(c) })
+}
+
 // parseStatement picks the transactions out of pages of text rows. A
 // transaction is a line ending in an amount and a balance, with a date on it
 // or on a line above. Anything that looks like one but cannot be read is
@@ -163,12 +226,6 @@ func parseStatement(pages [][][]string) readStatement {
 	for p, rows := range pages {
 		for _, cells := range rows {
 			text := strings.Join(cells, "  ")
-			switch {
-			case strings.Contains(text, "£") || strings.Contains(text, "GBP"):
-				st.Currency = "GBP"
-			case strings.Contains(text, "$") || strings.Contains(text, "USD"):
-				st.Currency = "USD"
-			}
 			rest, dated := text, false
 			if m := leadingDate.FindStringSubmatchIndex(text); m != nil {
 				if d, ok := parseDate(text[m[2]:m[3]]); ok {
@@ -191,7 +248,15 @@ func parseStatement(pages [][][]string) readStatement {
 			}
 			n := len(amounts)
 			switch {
-			case n >= 2 && date != "":
+			case n >= 2 && date != "" && endsLine(rest[at[n-2]:]):
+				if len(st.Rows) == 0 {
+					switch money := rest[at[n-2]:]; {
+					case strings.Contains(money, "£"):
+						st.Currency = "GBP"
+					case strings.Contains(money, "$"):
+						st.Currency = "USD"
+					}
+				}
 				desc := strings.Trim(strings.Join(strings.Fields(rest[:at[n-2]]), " "), " .,:-|")
 				if desc == "" {
 					desc = "(no description read)"

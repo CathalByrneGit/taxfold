@@ -205,6 +205,11 @@ Reading PDFs (or `taxfold settings --model on --read-model pleias`). Every row
 it reads is checked against the statement's running balance, and nothing is
 imported until you import it.
 
+A PDF statement that has real text in it needs neither: choose **taxfold (no
+model, instant)** under Settings, AI, Reading PDFs (or `taxfold settings
+--text-model taxfold`) and taxfold picks the transactions out of the text
+itself.
+
 ## Model suggestions (optional, off by default)
 
 For a bank taxfold does not read, a language model can propose the mapping.

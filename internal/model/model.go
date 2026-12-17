@@ -353,6 +353,9 @@ type ModelSettings struct {
 	// ReadName is what reads scanned statement pages: "pleias" for the built-in
 	// OCR reader. Empty means the model called Name, which must see images.
 	ReadName string `json:"read_name,omitempty"`
+	// TextName is what reads PDF statement pages that have real text: "taxfold"
+	// for the built-in row reader, which uses no model. Empty means Name.
+	TextName string `json:"text_name,omitempty"`
 }
 
 // DefaultSettings returns settings with sensible, explicitly unknown values.

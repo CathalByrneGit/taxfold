@@ -346,6 +346,7 @@ export interface ModelStatus {
   decision_models: string[];
   sort_name?: string;
   read_name?: string;
+  text_name?: string;
   pdf_reader: boolean;
   local: boolean;
   blocked?: string;

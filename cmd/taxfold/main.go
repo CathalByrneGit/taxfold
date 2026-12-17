@@ -301,6 +301,7 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&mf.name, "model-name", "", "model name, e.g. qwen3-4b")
 		fs.StringVar(&mf.sort, "sort-model", "", "a decision model in ~/models/decision to sort unclassified payments with, e.g. Kev-4B-Q4_K_M; 'none' to clear")
 		fs.StringVar(&mf.read, "read-model", "", "what reads scanned PDF pages: pleias (installed in ~/models/pdf), or 'none' for the chat model")
+		fs.StringVar(&mf.text, "text-model", "", "what reads PDFs that have real text: taxfold (no model, fast), or 'none' for the chat model")
 		fs.StringVar(&mf.keyEnv, "model-key-env", "", "name of the environment variable holding an API key; 'none' to clear")
 	case "extract":
 		fs.BoolVar(&send, "send", false, "send the pages to your local model")
@@ -1192,7 +1193,7 @@ func cmdReview(out io.Writer, a *app.App, c common, pos []string) error {
 	return fmt.Errorf("unknown review action %q", action)
 }
 
-type modelFlags struct{ on, provider, endpoint, name, keyEnv, sort, read string }
+type modelFlags struct{ on, provider, endpoint, name, keyEnv, sort, read, text string }
 
 // apply saves any model flags that were given.
 func (f modelFlags) apply(a *app.App) error {
@@ -1229,6 +1230,9 @@ func (f modelFlags) apply(a *app.App) error {
 	}
 	if f.read != "" {
 		m.ReadName = clear(f.read)
+	}
+	if f.text != "" {
+		m.TextName = clear(f.text)
 	}
 	if f.keyEnv != "" {
 		m.KeyEnv = clear(f.keyEnv)

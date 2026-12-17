@@ -80,3 +80,37 @@ func TestExtractWithPDFReader(t *testing.T) {
 		t.Fatalf("missing reader: %+v", prep)
 	}
 }
+
+func TestTextPDFWithoutAModel(t *testing.T) {
+	f := newFakeModel(t)
+	a := suggestApp(t, f.srv.URL, true)
+	set := a.S.Settings()
+	set.Model.TextName = readerRows
+	if err := a.S.UpdateSettings(set); err != nil {
+		t.Fatal(err)
+	}
+	e := &Extraction{Selected: []int{3}, Pages: 1, TotalPages: 5, Text: true,
+		textRows: [][][]string{{{"02/03/2026 Card payment 54.20 945.80"}, {"Original amount USD 60.00 at rate 1.08"}, {"03/03/2026 Salary 2,900.00 3,845.80"}}}}
+	reply, err := readTextRows(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.checkExtraction(e, reply); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.Rows) != 2 || e.Rows[0].Page != 3 || e.Currency != "EUR" || e.Rows[1].Amount.Minor != 290000 {
+		t.Fatalf("rows=%+v currency=%s problems=%v", e.Rows, e.Currency, e.Problems)
+	}
+	if len(f.requests) != 0 || len(a.S.ModelCalls()) != 0 {
+		t.Fatal("reading text without a model must not call one")
+	}
+}
+
+func TestLooksLikeTrades(t *testing.T) {
+	if !looksLikeTrades([][][]string{{{"Date Symbol Type Quantity Price Side Value Fees Commission"}}}) {
+		t.Fatal("a trading statement was not recognised")
+	}
+	if looksLikeTrades([][][]string{{{"Date Description Money out Money in Balance"}}}) {
+		t.Fatal("a bank statement was taken for trades")
+	}
+}

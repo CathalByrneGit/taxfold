@@ -208,6 +208,10 @@ func (a *App) SetModel(m model.ModelSettings) error {
 	m.Endpoint, m.Name = strings.TrimSpace(m.Endpoint), strings.TrimSpace(m.Name)
 	m.KeyEnv = strings.TrimSpace(m.KeyEnv)
 	m.SortName, m.ReadName = strings.TrimSpace(m.SortName), strings.TrimSpace(m.ReadName)
+	m.TextName = strings.TrimSpace(m.TextName)
+	if m.TextName != "" && m.TextName != readerRows {
+		return fmt.Errorf("unknown reader for text PDFs %q; use %s", m.TextName, readerRows)
+	}
 	if m.ReadName != "" && m.ReadName != readerPleias {
 		return fmt.Errorf("unknown PDF reader %q; use %s", m.ReadName, readerPleias)
 	}

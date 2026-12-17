@@ -76,6 +76,7 @@ type Extraction struct {
 	images      []llm.Image
 	pageImages  []llm.Image // the largest image on each page, for the PDF reader
 	ocr         bool
+	textRows    [][][]string // text pages for taxfold's own row reader, one per chosen page
 	pagePrompts []*assist.Prompt
 	promptPages []int
 }
@@ -97,6 +98,9 @@ func (a *App) PrepareExtraction(name string, raw []byte, pageSpec ...string) (*E
 	e := &Extraction{File: filepath.Base(name), FileSHA256: hex.EncodeToString(sum[:]), Pages: len(chosen), TotalPages: len(pages), Selected: chosen,
 		Destination: a.destination(), Skipped: []string{}, Rows: []ExtractedRow{}, RowProblems: []string{}, Problems: []string{}, Warnings: []string{}}
 	if ps, from := textPrompts(raw, chosen); len(ps) > 0 {
+		if a.S.Settings().Model.TextName == readerRows {
+			return e, a.prepareTextRows(e, raw)
+		}
 		e.Text, e.pagePrompts, e.promptPages, e.Prompt = true, ps, from, combinedPrompt(ps)
 		if e.Blocked == "" && !e.Local {
 			e.Blocked = "taxfold only sends statement pages to a model on this computer"
@@ -164,6 +168,8 @@ func (a *App) SendExtraction(ctx context.Context, name string, raw []byte, pageS
 	}
 	var reply string
 	switch {
+	case e.textRows != nil:
+		reply, err = readTextRows(e)
 	case e.ocr:
 		reply, err = a.readWithOCR(ctx, e)
 	case e.Text:
