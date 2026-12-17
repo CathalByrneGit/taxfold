@@ -71,6 +71,24 @@ func TestAPIMetaListsYearsWithoutRules(t *testing.T) {
 	}
 }
 
+func TestAPIWithholdingFrom(t *testing.T) {
+	s, h := setup(t)
+	body := map[string]any{"institution": "Broker", "year": 2025, "value": "US"}
+	if w := postJSON(t, s, h, "/api/settings/withholding-from", body); w.Code != http.StatusOK {
+		t.Fatalf("add: %d %s", w.Code, w.Body.String())
+	}
+	if got := s.a.S.Settings().WithholdingFor("Broker", 2026); got != "US" {
+		t.Fatalf("2026 = %q", got)
+	}
+	body["value"] = ""
+	if w := postJSON(t, s, h, "/api/settings/withholding-from", body); w.Code != http.StatusOK {
+		t.Fatalf("remove: %d %s", w.Code, w.Body.String())
+	}
+	if got := s.a.S.Settings().WithholdingFor("Broker", 2026); got != "" {
+		t.Fatalf("after removing: %q", got)
+	}
+}
+
 func TestAPIHideWarning(t *testing.T) {
 	s, h := setup(t)
 	if w := postJSON(t, s, h, "/api/warnings", map[string]any{"id": "cgt.4week-crypto.a", "hidden": true}); w.Code != http.StatusOK {

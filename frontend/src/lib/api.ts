@@ -535,7 +535,7 @@ export interface FXStatus {
 export interface SettingsView {
   settings: { paye: boolean; marginal_rate_bps: number; rewards_income?: string; model: ModelStatus };
   institutions: { name: string; value: string; assume_dirt: boolean }[];
-  dividend_insts: { name: string; value: string }[];
+  dividend_insts: { name: string; value: string; from?: Record<string, string> }[];
   exit_rate: string;
   law_rates: RuleValue[];
   treaty_countries: string[];

@@ -173,7 +173,7 @@ func FilingSheet(res *Result, recs []model.Record, trades []model.Trade, set mod
 			if s.wht > 0 {
 				taxNote = fmt.Sprintf(" Foreign tax to enter (creditable, up to the treaty rate): %s.", eur(s.wht))
 			}
-			if set.DividendWithholding[inst] == "US" {
+			if set.WithholdingFor(inst, res.Year) == "US" {
 				line(SheetLine{Line: pick("Panel 31", "311"), Text: "Gross US dividends, and the foreign tax deducted: " + inst,
 					Amount: amt(s.gross), Status: "enter", Figures: figs, Refs: ids[inst],
 					Note: "You set this broker's dividends as US, withheld at the treaty rate." + taxNote})

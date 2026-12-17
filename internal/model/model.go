@@ -223,6 +223,9 @@ type Settings struct {
 	// foreign dividends before paying them: a country code with a treaty rate
 	// in the jurisdiction's tables (e.g. "US"), "none", or absent for unknown.
 	DividendWithholding map[string]string `json:"dividend_withholding,omitempty"`
+	// DividendWithholdingFrom holds later changes to DividendWithholding:
+	// institution -> first tax year -> answer ("unknown" for not sure).
+	DividendWithholdingFrom map[string]map[int]string `json:"dividend_withholding_from,omitempty"`
 	// Model configures optional model calls (AGENTS.md #8). Off unless Enabled.
 	Model ModelSettings `json:"model"`
 	// FX records the ECB reference-rate file in use, kept as a blob by its
@@ -313,4 +316,20 @@ func Redact(s string) string {
 		return strings.Repeat("*", len(clean))
 	}
 	return strings.Repeat("*", len(clean)-4) + clean[len(clean)-4:]
+}
+
+// WithholdingFor is the person's answer to who withheld tax on an
+// institution's foreign dividends in a year: the latest change starting on
+// or before that year, else the answer with no start year. Empty is unknown.
+func (s Settings) WithholdingFor(institution string, year int) string {
+	v, best := s.DividendWithholding[institution], 0
+	for from, answer := range s.DividendWithholdingFrom[institution] {
+		if from <= year && from > best {
+			v, best = answer, from
+		}
+	}
+	if v == "unknown" {
+		return ""
+	}
+	return v
 }

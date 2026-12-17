@@ -276,7 +276,7 @@ func run(args []string, out io.Writer) error {
 		fs.StringVar(&paye, "paye", "", "true if you are a PAYE employee or pensioner")
 		fs.StringVar(&payeIncome, "paye-income", "unset", "gross pay and pensions for the year in euro, before tax (for USC on investment income); 0 clears")
 		fs.StringVar(&rewards, "rewards-income", "", "yes|no|unknown: count crypto staking rewards as income at their value")
-		fs.StringVar(&wht, "wht", "", "INSTITUTION=US|none|unknown: tax withheld abroad on its foreign dividends (US: 15% under the treaty)")
+		fs.StringVar(&wht, "wht", "", "INSTITUTION=US|none|unknown: tax withheld abroad on its foreign dividends (US: 15% under the treaty); add @YEAR for an answer from that year on, e.g. DEGIRO=US@2025")
 		fs.StringVar(&mf.on, "model", "", "on or off: allow model suggestions (off by default)")
 		fs.StringVar(&mf.provider, "model-provider", "", "ollama or openai (any OpenAI-compatible server)")
 		fs.StringVar(&mf.endpoint, "model-endpoint", "", "base URL; 'default' for the provider's local address")
@@ -376,7 +376,16 @@ func run(args []string, out io.Writer) error {
 			if !ok {
 				return errors.New("--wht wants INSTITUTION=US|none|unknown")
 			}
-			if err := a.SetDividendWithholding(inst, val); err != nil {
+			set := func() error { return a.SetDividendWithholding(inst, val) }
+			// INSTITUTION=US@2025: the answer from 2025 onwards; =@2025 removes it.
+			if v, y, ok := strings.Cut(val, "@"); ok {
+				year, err := strconv.Atoi(y)
+				if err != nil {
+					return fmt.Errorf("--wht: %q is not a year", y)
+				}
+				set = func() error { return a.SetDividendWithholdingFrom(inst, year, v) }
+			}
+			if err := set(); err != nil {
 				return err
 			}
 		}

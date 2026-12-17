@@ -105,6 +105,7 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/settings", s.apiSettingsPost)
 	mux.HandleFunc("POST /api/settings/model", s.apiSettingsModel)
 	mux.HandleFunc("POST /api/settings/fx", s.apiSettingsFX)
+	mux.HandleFunc("POST /api/settings/withholding-from", s.apiWithholdingFrom)
 	mux.HandleFunc("GET /api/warnings", s.apiWarnings)
 	mux.HandleFunc("POST /api/warnings", s.apiWarningsSet)
 	mux.HandleFunc("GET /api/prices", s.apiPrices)
@@ -116,6 +117,19 @@ func (s *Server) routesAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/values/savings", s.apiValuesSavings)
 	mux.HandleFunc("POST /api/values/rates", s.apiValuesRates)
 	mux.HandleFunc("POST /api/values/remove", s.apiValuesRemove)
+}
+
+func (s *Server) apiWithholdingFrom(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Institution string `json:"institution"`
+		Year        int    `json:"year"`
+		Value       string `json:"value"`
+	}
+	err := readJSON(w, r, &in)
+	if err == nil {
+		err = s.a.SetDividendWithholdingFrom(in.Institution, in.Year, in.Value)
+	}
+	writeAPI(w, s.a.S.Settings().DividendWithholdingFrom[in.Institution], err)
 }
 
 func (s *Server) apiWarnings(w http.ResponseWriter, r *http.Request) {

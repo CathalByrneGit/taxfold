@@ -38,6 +38,8 @@ type InstitutionTri struct {
 type DividendInst struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
+	// From holds later answers by first tax year.
+	From map[int]string `json:"from,omitempty"`
 }
 
 // SettingsView gathers the Settings page.
@@ -53,7 +55,7 @@ func (a *App) SettingsView() SettingsView {
 		v.Institutions = append(v.Institutions, InstitutionTri{n, t, ie.AssumesDIRT(n)})
 	}
 	for _, n := range a.DividendInstitutions() {
-		v.DividendInsts = append(v.DividendInsts, DividendInst{n, set.DividendWithholding[n]})
+		v.DividendInsts = append(v.DividendInsts, DividendInst{n, set.DividendWithholding[n], set.DividendWithholdingFrom[n]})
 	}
 	if set.ExitTaxRateBps > 0 {
 		v.ExitRate = strings.TrimSuffix(BpsToPercent(set.ExitTaxRateBps), "%")

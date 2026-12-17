@@ -19,6 +19,21 @@
   let model = $state({ enabled: false, provider: "ollama", endpoint: "", name: "", cloud_provider: "", key_env: "" });
   let ratesFile = $state<FileList | null>(null);
   let fxBusy = $state(false);
+  // Later answers to "was tax taken abroad?", by first tax year.
+  let newFrom = $state<Record<string, { year: string; value: string }>>({});
+  const whtOptions = $derived([{ value: "unknown", label: "Not sure" }, ...(view?.treaty_countries ?? []).map((c) => ({ value: c, label: `Yes: ${c} tax at the treaty rate` })), { value: "none", label: "No, paid in full" }]);
+  const yearChoices = Array.from({ length: new Date().getFullYear() - 2014 }, (_, i) => String(new Date().getFullYear() + 1 - i)).map((y) => ({ value: y, label: y }));
+  async function setFrom(institution: string, year: number, value: string) {
+    msg = null;
+    try {
+      const from = await post<Record<string, string> | null>("/api/settings/withholding-from", { institution, year, value });
+      const inst = view?.dividend_insts.find((i) => i.name === institution);
+      if (inst) inst.from = from ?? undefined;
+      delete newFrom[institution];
+    } catch (e) {
+      msg = { ok: false, text: (e as Error).message };
+    }
+  }
   let live = $state<LivePrices | null>(null);
   let liveError = $state("");
   get<LivePrices>("/api/prices")
@@ -150,14 +165,39 @@
     <div {@attach focusable("wht")}><SettingsSection title="Foreign dividends: was tax taken abroad?" description="US companies usually withhold 15% when you have given your broker a W-8BEN form. Ireland taxes the full dividend and gives you a credit for that 15%. If you're not sure, taxfold counts the amount received and gives no credit.">
       <div class="fields">
         {#each view.dividend_insts as inst (inst.name)}
-          <label>{inst.name}
-            <SelectDropdown
-              title={`Foreign tax on ${inst.name} dividends`}
-              options={[{ value: "unknown", label: "Not sure" }, ...view.treaty_countries.map((c) => ({ value: c, label: `Yes: ${c} tax at the treaty rate` })), { value: "none", label: "No, paid in full" }]}
-              value={wht[inst.name] ?? "unknown"}
-              onchange={(v: string) => (wht[inst.name] = v)}
-            />
-          </label>
+          {@const changes = Object.entries(inst.from ?? {}).sort(([x], [y]) => Number(x) - Number(y))}
+          {@const draft = newFrom[inst.name]}
+          <div class="wht">
+            <label>{inst.name}{#if changes.length} <span class="muted small">until the end of {Number(changes[0]![0]) - 1}</span>{/if}
+              <SelectDropdown
+                title={`Foreign tax on ${inst.name} dividends`}
+                options={whtOptions}
+                value={wht[inst.name] ?? "unknown"}
+                onchange={(v: string) => (wht[inst.name] = v)}
+              />
+            </label>
+            {#each changes as [from, value], i (from)}
+              <label>
+                <span class="muted small">{changes[i + 1] ? `from ${from} to ${Number(changes[i + 1]![0]) - 1}` : `from ${from} to now`}</span>
+                <SelectDropdown title={`Foreign tax on ${inst.name} dividends from ${from}`} options={whtOptions} {value} onchange={(v: string) => setFrom(inst.name, Number(from), v)} />
+              </label>
+              <div><Button size="sm" label="Remove" onclick={() => setFrom(inst.name, Number(from), "")} /></div>
+            {/each}
+            {#if draft}
+              <label><span class="muted small">From the start of</span>
+                <SelectDropdown title="From year" options={yearChoices} value={draft.year} onchange={(v: string) => (draft.year = v)} />
+              </label>
+              <label><span class="muted small">the answer is</span>
+                <SelectDropdown title="Answer from that year" options={whtOptions} value={draft.value} onchange={(v: string) => (draft.value = v)} />
+              </label>
+              <div class="row">
+                <Button size="sm" tone="info" surface="solid" label="Add" onclick={() => setFrom(inst.name, Number(draft.year), draft.value)} />
+                <Button size="sm" label="Cancel" onclick={() => delete newFrom[inst.name]} />
+              </div>
+            {:else}
+              <div><Button size="sm" label="This changed in a later year" onclick={() => (newFrom[inst.name] = { year: String(new Date().getFullYear()), value: "US" })} /></div>
+            {/if}
+          </div>
         {/each}
       </div>
     </SettingsSection></div>
@@ -224,6 +264,12 @@
 {/if}
 
 <style>
+  .wht {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    align-items: stretch;
+  }
   .fields {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));

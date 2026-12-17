@@ -438,7 +438,7 @@ func findFigure(r *Result, id string) *Figure {
 // The record's own Withheld amount wins; otherwise the person's setting for
 // the institution decides. Unknown means the amount received is used.
 func foreignDividend(r model.Record, set model.Settings, rules Rules, used, unknown map[string]bool, noRate map[string]string) (gross, creditable, excess int64) {
-	country := set.DividendWithholding[r.Institution]
+	country := set.WithholdingFor(r.Institution, r.Year())
 	treaty, hasTreaty := rules.DividendTreatyRate[country]
 	if r.Withheld.Minor > 0 {
 		gross, creditable = r.Amount.Minor+r.Withheld.Minor, r.Withheld.Minor
