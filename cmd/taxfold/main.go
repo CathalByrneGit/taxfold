@@ -1046,13 +1046,17 @@ func cmdWhatIfMany(out io.Writer, a *app.App, c common, date string, args []stri
 	if c.json {
 		return writeJSON(out, w)
 	}
+	printWhatIfMany(out, w)
+	return nil
+}
+
+func printWhatIfMany(out io.Writer, w *app.WhatIfMany) {
 	fmt.Fprintf(out, "What if you sell these on %s (nothing is stored)\n\n", w.Date)
 	for _, s := range w.Sales {
 		fmt.Fprintf(out, "  %s %s: proceeds %s, cost %s, gain %s\n", report.Qty(s.Qty), s.Asset, s.Proceeds, s.Cost, s.Gain)
 	}
 	fmt.Fprintf(out, "\nTogether: gain %s. %d CGT %s now, %s after. Exit tax %s now, %s after. %s more tax.\n\n%s\n",
 		w.Gain, w.Year, w.CGT.Before, w.CGT.After, w.ExitTax.Before, w.ExitTax.After, w.Extra, w.Notice)
-	return nil
 }
 
 func cmdWhatIf(out io.Writer, a *app.App, c common, f app.SaleForm) error {
@@ -1908,6 +1912,10 @@ func cmdAsk(out io.Writer, a *app.App, c common, question, figure string, send b
 	}
 	if res.WhatIf != nil {
 		printWhatIf(out, res.WhatIf)
+		return nil
+	}
+	if res.WhatIfMany != nil {
+		printWhatIfMany(out, res.WhatIfMany)
 		return nil
 	}
 	if res.Card != nil {

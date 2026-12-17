@@ -46,6 +46,8 @@ type AskResult struct {
 	// WhatIf is set instead of Answer when the assistant asked taxfold to
 	// work out a sale.
 	WhatIf *WhatIf `json:"whatif,omitempty"`
+	// WhatIfMany is the same for several holdings sold together.
+	WhatIfMany *WhatIfMany `json:"whatif_many,omitempty"`
 	// Unverified lists numbers in the answer that taxfold did not give the model.
 	Unverified []string `json:"unverified"`
 }
@@ -101,11 +103,13 @@ func (a *App) Ask(ctx context.Context, in AskInput) (*AskResult, error) {
 		said = append(said, t.Question)
 	}
 	var err2 error
-	res.Answer, res.Card, res.WhatIf, err2 = a.answer(ctx, res.Prompt, tools, said)
+	var got outcome
+	got, err2 = a.answer(ctx, res.Prompt, tools, said)
+	res.Answer, res.Card, res.WhatIf, res.WhatIfMany = got.Answer, got.Card, got.WhatIf, got.WhatIfMany
 	if err2 != nil {
 		return res, err2
 	}
-	if res.Card == nil && res.WhatIf == nil && !strings.HasPrefix(res.Answer, "What price") {
+	if res.Card == nil && res.WhatIf == nil && res.WhatIfMany == nil && !strings.HasPrefix(res.Answer, "What price") {
 		res.Unverified = assist.UnknownNumbers(res.Prompt, res.Answer)
 	}
 	if res.Local {

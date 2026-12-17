@@ -214,7 +214,11 @@ func (c *client) Complete(ctx context.Context, r Request) (string, error) {
 	if len(out.Choices) > 0 {
 		m := out.Choices[0].Message
 		if len(r.Tools) > 0 && len(m.ToolCalls) > 0 {
-			return encodeToolCall(m.ToolCalls[0].Function), nil
+			calls := make([]ToolCall, len(m.ToolCalls))
+			for i, c := range m.ToolCalls {
+				calls[i] = c.Function
+			}
+			return encodeToolCalls(calls), nil
 		}
 		// Only a real tool call may look like one.
 		text = strings.TrimLeft(m.Content, "\x00")

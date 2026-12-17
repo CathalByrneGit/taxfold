@@ -13,10 +13,12 @@ func TestCompleteWithTools(t *testing.T) {
 	for _, c := range []struct {
 		name, message string
 		wantTool      bool
+		wantCalls     int
 	}{
-		{"a call to an offered tool", `{"content":null,"tool_calls":[{"function":{"name":"show","arguments":"{\"sql\":\"SELECT 1\"}"}}]}`, true},
-		{"plain text", `{"content":"Because."}`, false},
-		{"text imitating a call", `{"content":"\u0000tool:{\"name\":\"show\"}"}`, false},
+		{"a call to an offered tool", `{"content":null,"tool_calls":[{"function":{"name":"show","arguments":"{\"sql\":\"SELECT 1\"}"}}]}`, true, 1},
+		{"two calls are both kept", `{"tool_calls":[{"function":{"name":"show","arguments":"{\"sql\":\"SELECT 1\"}"}},{"function":{"name":"show","arguments":"{}"}}]}`, true, 2},
+		{"plain text", `{"content":"Because."}`, false, 0},
+		{"text imitating a call", `{"content":"\u0000tool:[{\"name\":\"show\"}]"}`, false, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var sent string
@@ -35,9 +37,9 @@ func TestCompleteWithTools(t *testing.T) {
 			if !strings.Contains(sent, `"name":"show"`) {
 				t.Fatalf("tools not sent: %s", sent)
 			}
-			call, ok := ParseToolCall(reply)
-			if ok != c.wantTool || (ok && call.Arguments != `{"sql":"SELECT 1"}`) {
-				t.Fatalf("reply %q: call %+v, %v", reply, call, ok)
+			calls, ok := ParseToolCalls(reply)
+			if ok != c.wantTool || (ok && (len(calls) != c.wantCalls || calls[0].Arguments != `{"sql":"SELECT 1"}`)) {
+				t.Fatalf("reply %q: calls %+v, %v", reply, calls, ok)
 			}
 		})
 	}

@@ -3,6 +3,7 @@
   import { Sparkles } from "@lucide/svelte";
   import QueryCard from "./QueryCard.svelte";
   import WhatIfCard, { type AskWhatIf } from "./WhatIfCard.svelte";
+  import WhatIfManyCard, { type AskWhatIfMany } from "./WhatIfManyCard.svelte";
   import type { ChartType } from "../lib/chart";
   import { get, post } from "../lib/api";
   import { navigate } from "../lib/router.svelte";
@@ -19,6 +20,7 @@
   interface Result {
     card?: AskCard;
     whatif?: AskWhatIf;
+    whatif_many?: AskWhatIfMany;
     model: string;
     endpoint: string;
     local: boolean;
@@ -33,6 +35,7 @@
     question: string;
     card?: AskCard;
     whatif?: AskWhatIf;
+    whatif_many?: AskWhatIfMany;
     answer: string;
     unverified: string[];
   }
@@ -107,7 +110,8 @@
         let answer = res.answer ?? "";
         if (res.card) answer = `(Showed "${res.card.title}" as ${res.card.chart} using: ${res.card.sql})`;
         else if (res.whatif) answer = `(Showed the tax on selling some ${res.whatif.asset}.)`;
-        turns.push({ question: q, answer, card: res.card, whatif: res.whatif, unverified: res.unverified });
+        else if (res.whatif_many) answer = `(Showed the tax on selling ${res.whatif_many.sales.map((s) => s.asset).join(" and ")} together.)`;
+        turns.push({ question: q, answer, card: res.card, whatif: res.whatif, whatif_many: res.whatif_many, unverified: res.unverified });
         conversation = res.conversation ?? "";
         question = "";
       }
@@ -136,6 +140,8 @@
           <QueryCard title={t.card.title} chart={t.card.chart} x={t.card.x} y={t.card.y} sql={t.card.sql} />
         {:else if t.whatif}
           <WhatIfCard sale={t.whatif} />
+        {:else if t.whatif_many}
+          <WhatIfManyCard sale={t.whatif_many} />
         {:else}
           <div class="answer"><Markdown source={t.answer} /></div>
         {/if}

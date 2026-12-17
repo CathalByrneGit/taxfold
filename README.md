@@ -219,8 +219,9 @@ cannot change anything.
 
 With a model switched on, Ask can write the query for you: "chart my dividends
 by month". You see the result and the query it wrote. You can also ask "what
-if I sold half my Apple at 210?" and taxfold works out the tax on that sale; it
-will ask you for a price rather than let the model pick one. Models get queries wrong
+if I sold half my Apple at 210?" and taxfold works out the tax on that sale, or
+on several holdings sold together. It will ask you for a price rather than let
+the model pick one. Models get queries wrong
 sometimes, so check it before relying on a number.
 
 ## Model suggestions (optional, off by default)

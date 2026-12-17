@@ -34,24 +34,38 @@ var showTool = llm.Tool{
 		"required":["title","sql","chart"]}`),
 }
 
+// outcome is what came of a question: exactly one field is set.
+type outcome struct {
+	Answer     string
+	Card       *AskCard
+	WhatIf     *WhatIf
+	WhatIfMany *WhatIfMany
+}
+
 // answer sends an agreed prompt. A tool call is run here; a query that fails
 // is given back to the model once to correct.
-func (a *App) answer(ctx context.Context, p *assist.Prompt, tools []llm.Tool, said []string) (string, *AskCard, *WhatIf, error) {
+func (a *App) answer(ctx context.Context, p *assist.Prompt, tools []llm.Tool, said []string) (outcome, error) {
 	for attempt := 0; ; attempt++ {
 		reply, err := a.callModelTools(ctx, purposeAsk, p, "", nil, tools)
 		if err != nil {
-			return "", nil, nil, err
+			return outcome{}, err
 		}
-		call, ok := llm.ParseToolCall(reply)
+		calls, ok := llm.ParseToolCalls(reply)
 		if !ok {
-			return strings.TrimSpace(reply), nil, nil, nil
+			return outcome{Answer: strings.TrimSpace(reply)}, nil
 		}
-		if len(tools) > 0 && call.Name == whatIfTool.Name {
-			say, w, err := a.askWhatIf(call, said)
-			return say, nil, w, err
+		call := calls[0]
+		var sales []llm.ToolCall
+		for _, c := range calls {
+			if c.Name == whatIfTool.Name {
+				sales = append(sales, c)
+			}
+		}
+		if len(tools) > 0 && len(sales) > 0 {
+			return a.askWhatIf(sales, said)
 		}
 		if len(tools) == 0 || call.Name != showTool.Name {
-			return "", nil, nil, fmt.Errorf("the model tried to use %q, which it was not offered", call.Name)
+			return outcome{}, fmt.Errorf("the model tried to use %q, which it was not offered", call.Name)
 		}
 		card := &AskCard{}
 		err = json.Unmarshal([]byte(call.Arguments), card)
@@ -64,10 +78,10 @@ func (a *App) answer(ctx context.Context, p *assist.Prompt, tools []llm.Tool, sa
 			default:
 				card.Chart = "table"
 			}
-			return "", card, nil, nil
+			return outcome{Card: card}, nil
 		}
 		if attempt > 0 {
-			return "", nil, nil, fmt.Errorf("the model could not write a query that runs for this. Try wording it differently, or use the Explore page. (%w)", err)
+			return outcome{}, fmt.Errorf("the model could not write a query that runs for this. Try wording it differently, or use the Explore page. (%w)", err)
 		}
 		p = assist.Retry(p, card.SQL, err.Error())
 	}

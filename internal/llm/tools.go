@@ -21,19 +21,20 @@ type ToolCall struct {
 // toolReply marks a reply that is a tool call. Model text cannot start with it.
 const toolReply = "\x00tool:"
 
-func encodeToolCall(c ToolCall) string {
-	b, _ := json.Marshal(c)
+func encodeToolCalls(calls []ToolCall) string {
+	b, _ := json.Marshal(calls)
 	return toolReply + string(b)
 }
 
-// ParseToolCall reports whether a reply from Complete is a tool call.
-func ParseToolCall(reply string) (ToolCall, bool) {
-	var c ToolCall
+// ParseToolCalls reports whether a reply from Complete is one or more tool
+// calls. All of them are returned: a model may split one request into several.
+func ParseToolCalls(reply string) ([]ToolCall, bool) {
+	var calls []ToolCall
 	rest, ok := strings.CutPrefix(reply, toolReply)
-	if !ok || json.Unmarshal([]byte(rest), &c) != nil {
-		return ToolCall{}, false
+	if !ok || json.Unmarshal([]byte(rest), &calls) != nil || len(calls) == 0 {
+		return nil, false
 	}
-	return c, true
+	return calls, true
 }
 
 func toolSpecs(tools []Tool) []map[string]any {

@@ -31,6 +31,7 @@ type WhatIfMany struct {
 // WhatIfManySale is one of the sales.
 type WhatIfManySale struct {
 	Asset    string       `json:"asset"`
+	Name     string       `json:"name,omitempty"` // the broker's name for it, when Asset is an ISIN
 	Qty      int64        `json:"qty"`
 	Proceeds money.Amount `json:"proceeds"`
 	Cost     money.Amount `json:"cost"`
@@ -104,12 +105,19 @@ func (a *App) WhatIfMany(date string, forms []SaleForm) (*WhatIfMany, error) {
 		if t.Qty > held {
 			return nil, fmt.Errorf("what if: taxfold shows %s %s held, fewer than %s", qtyStr(held), t.Asset, qtyStr(t.Qty))
 		}
-		price := strings.TrimSpace(f.Price)
-		if price == "" {
+		switch price, total := strings.TrimSpace(f.Price), strings.TrimSpace(f.Total); {
+		case price != "" && total != "":
+			return nil, fmt.Errorf("what if: give a price per unit or a total for %s, not both", t.Asset)
+		case price != "":
+			if t.Total, err = money.Times(t.Qty, model.QtyScale, price, "EUR"); err != nil {
+				return nil, fmt.Errorf("what if: %s price %q: %w", t.Asset, price, err)
+			}
+		case total != "":
+			if t.Total, err = money.Parse(total, "EUR"); err != nil || t.Total.Minor < 0 {
+				return nil, fmt.Errorf("what if: %s total %q: want an amount in euro", t.Asset, total)
+			}
+		default:
 			return nil, fmt.Errorf("what if: give a price for %s", t.Asset)
-		}
-		if t.Total, err = money.Times(t.Qty, model.QtyScale, price, "EUR"); err != nil {
-			return nil, fmt.Errorf("what if: %s price %q: %w", t.Asset, price, err)
 		}
 		t.ID, t.Date, t.Side = fmt.Sprintf("%s-%d", whatIfID, i), date, model.Sell
 		sales = append(sales, t)
