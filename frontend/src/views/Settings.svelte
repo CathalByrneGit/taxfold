@@ -1,6 +1,6 @@
 <script lang="ts">
   import { focusable } from "../lib/focus";
-  import { Button, Notice, SelectDropdown, SettingsSection, Spinner, TextInput, Toggle } from "@kenn-io/kit-ui";
+  import { Button, Disclosure, Notice, SelectDropdown, SettingsSection, Spinner, TextInput, Toggle } from "@kenn-io/kit-ui";
   import { download, get, post, upload, type FXStatus, type LivePrices, type ModelStatus, type SettingsView, type SharePrices } from "../lib/api";
 
   let view = $state<SettingsView | null>(null);
@@ -244,33 +244,50 @@
     <p class="small muted">To restore, use <code>taxfold restore FILE --dir NEW-FOLDER</code>: it makes a new profile and never overwrites one.</p>
   </SettingsSection>
 
-  <SettingsSection title="Model suggestions" description="Optional; off unless you turn it on. A model only ever proposes: suggestions are queued for you to review, never applied.">
-    {#if !view.model.enabled}
-      <Notice tone="success" variant="inline" message="Off. taxfold sends nothing to any model." />
-    {:else if view.model.blocked}
-      <Notice tone="warning" variant="inline" message={`On, but blocked: ${view.model.blocked}`} />
-    {:else if view.model.local}
-      <Notice tone="success" variant="inline" message={`On: ${view.model.name} at ${view.model.resolved_endpoint}, on this computer.`} />
-    {:else}
-      <Notice tone="warning" variant="inline" message={`On: ${view.model.name} at ${view.model.resolved_endpoint}.`} />
-    {/if}
-    <div class="fields">
-      <Toggle bind:checked={model.enabled} label="Allow model suggestions" />
-      {#if view.model.llama_models.length > 0}
-        <label>Models on this computer <span class="muted small">taxfold starts llama.cpp when you ask for a suggestion, and stops it after</span>
-          <SelectDropdown title="Models on this computer" options={[{ value: "", label: "Choose a model" }, ...view.model.llama_models.map((n) => ({ value: n, label: n }))]} value={view.model.llama_models.includes(model.name) ? model.name : ""} onchange={(v: string) => { if (v) { model.name = v; model.endpoint = ""; model.key_env = ""; } }} />
-        </label>
+  <SettingsSection title="AI" description="Optional, and only ever models running on this computer. They suggest and answer; nothing in your records changes until you approve it.">
+    <div class="ai-head">
+      <Toggle bind:checked={model.enabled} label="Use AI" />
+      {#if !view.model.enabled}
+        <span class="muted small">Off. taxfold sends nothing to any model.</span>
+      {:else if view.model.blocked}
+        <span class="small">On, but not working yet: {view.model.blocked}</span>
+      {:else}
+        <span class="muted small">On, on this computer.</span>
       {/if}
-      {#if view.model.decision_models.length > 0}
-        <label>Model for sorting payments <span class="muted small">a decision model, such as Kev-4B, for suggestions on the Review page</span>
-          <SelectDropdown title="Model for sorting payments" options={[{ value: "", label: "Same as above" }, ...view.model.decision_models.map((n) => ({ value: n, label: n }))]} value={model.sort_name} onchange={(v: string) => (model.sort_name = v)} />
-        </label>
-      {/if}
-      <label>Endpoint <span class="muted small">empty: llama.cpp on this computer. Any OpenAI-compatible server works</span><TextInput bind:value={model.endpoint} placeholder="http://127.0.0.1:8080" /></label>
-      <label>Model name<TextInput bind:value={model.name} placeholder="qwen3-4b" /></label>
-      <label>API key variable <span class="muted small">the name of an environment variable, never the key</span><TextInput bind:value={model.key_env} placeholder="MODEL_API_KEY" /></label>
     </div>
-    <div><Button tone="info" surface="solid" label="Save model settings" onclick={saveModel} /></div>
+    <div class="models">
+      <div class="card">
+        <h3>Ask and answer</h3>
+        <p class="muted small">The Ask button, and help setting up a new bank's file. A general model, such as Gemma.</p>
+        {#if view.model.llama_models.length > 0}
+          <SelectDropdown title="Model for asking" options={[{ value: "", label: "Choose a model" }, ...view.model.llama_models.map((n) => ({ value: n, label: n }))]} value={view.model.llama_models.includes(model.name) ? model.name : ""} onchange={(v: string) => { if (v) { model.name = v; model.endpoint = ""; model.key_env = ""; } }} />
+        {:else}
+          <p class="small">No models found. Install llama.cpp and download one, or point to your own server below.</p>
+        {/if}
+      </div>
+      <div class="card">
+        <h3>Sorting payments</h3>
+        <p class="muted small">Suggests what the payments on the Review page are, and leaves the ones it can't tell. A decision model, such as Kev-4B.</p>
+        {#if view.model.decision_models.length > 0}
+          <SelectDropdown title="Model for sorting payments" options={[{ value: "", label: "Use the Ask model" }, ...view.model.decision_models.map((n) => ({ value: n, label: n }))]} value={model.sort_name} onchange={(v: string) => (model.sort_name = v)} />
+        {:else}
+          <p class="small">Uses the Ask model. To use a decision model, save its .gguf file in ~/models/decision.</p>
+        {/if}
+      </div>
+      <div class="card">
+        <h3>Reading PDFs</h3>
+        <p class="muted small">Pulls the rows out of statement pages that taxfold has no reader for.</p>
+        <p class="small">Uses the Ask model for now.</p>
+      </div>
+    </div>
+    <Disclosure title="Use your own server (LM Studio, Unsloth Studio)">
+      <div class="fields advanced">
+        <label>Address <span class="muted small">on this computer; leave empty to let taxfold start llama.cpp</span><TextInput bind:value={model.endpoint} placeholder="http://127.0.0.1:8080" /></label>
+        <label>Model name <span class="muted small">as your server calls it</span><TextInput bind:value={model.name} placeholder="qwen3-4b" /></label>
+        <label>API key variable <span class="muted small">if your server wants a key: the name of an environment variable</span><TextInput bind:value={model.key_env} placeholder="MODEL_API_KEY" /></label>
+      </div>
+    </Disclosure>
+    <div><Button tone="info" surface="solid" label="Save" onclick={saveModel} /></div>
   </SettingsSection>
 {/if}
 
@@ -286,6 +303,38 @@
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
     gap: var(--space-5) var(--space-6);
     align-items: end;
+  }
+  .ai-head {
+    display: flex;
+    gap: var(--space-5);
+    align-items: center;
+  }
+  .models {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: var(--space-4);
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-5);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+  }
+  .card h3 {
+    font-size: var(--font-size-sm);
+    margin: 0;
+  }
+  .card p {
+    margin: 0;
+  }
+  .card p.muted {
+    flex: 1;
+  }
+  .advanced {
+    margin-top: var(--space-4);
+    align-items: start;
   }
   label {
     display: flex;
