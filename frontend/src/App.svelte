@@ -4,6 +4,7 @@
     BookOpen,
     Calendar,
     ChartColumn,
+    ChartPie,
     ChartLine,
     ClipboardList,
     Download,
@@ -26,6 +27,7 @@
   import Sheet from "./views/Sheet.svelte";
   import Reliefs from "./views/Reliefs.svelte";
   import Deadlines from "./views/Deadlines.svelte";
+  import Explore from "./views/Explore.svelte";
   import Formats from "./views/Formats.svelte";
   import Glossary from "./views/Glossary.svelte";
   import Import from "./views/Import.svelte";
@@ -72,6 +74,7 @@
     { id: "deadlines", label: "Deadlines", path: "/deadlines", icon: Calendar },
     { id: "plan", label: "Plan", path: "/plan", icon: ChartLine },
     { id: "summary", label: "Year by year", path: "/summary", icon: ChartColumn },
+    { id: "explore", label: "Explore", path: "/explore", icon: ChartPie },
     { id: "checks", label: "Checks", path: "/checks", icon: Search },
     { id: "import", label: "Import", path: "/import", icon: Download },
     { id: "settings", label: "Settings", path: "/settings", icon: SettingsIcon },
@@ -85,7 +88,7 @@
   };
   const groups: SidebarGroup[] = $derived([
     { label: year ? `Tax year ${year}` : "Tax year", sections: ["checklist", "sheet", "reliefs", "review", "plan", "checks"].map(section) },
-    { label: "All years", sections: ["income", "records", "summary", "deadlines"].map(section) },
+    { label: "All years", sections: ["income", "records", "explore", "summary", "deadlines"].map(section) },
     { label: "Data", sections: ["import", "settings", "values", "formats"].map(section) },
     { label: "Help", sections: ["glossary"].map(section) },
   ]);
@@ -157,6 +160,8 @@
           <Reliefs {year} />
         {:else if route.path === "/plan"}
           <Plan {year} />
+        {:else if route.path === "/explore"}
+          <Explore {year} />
         {:else if route.path === "/summary"}
           <Summary />
         {:else if route.path === "/records"}
