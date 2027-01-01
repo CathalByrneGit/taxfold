@@ -124,7 +124,7 @@
 
 <div class="frame">
 {#if Banner}<Banner />{/if}
-<div class="shell" class:stack={__DEMO__}>
+<div class="shell">
   <AppSidebar {groups} {location} page={route.path + route.search} storageKey="taxfold-sidebar">
     {#snippet brand({ rail })}
       <div class="brand-row">
@@ -220,10 +220,9 @@
     min-height: 0;
   }
   /* Below kit-ui's "wide" breakpoint (900px) its sidebar becomes a top bar that
-   * is a sibling of the page, so the two must stack. Only the demo does this
-   * for now: the normal app lays them side by side at every width. */
+   * is a sibling of the page, so the two must stack. */
   @media (max-width: 900px) {
-    .shell.stack {
+    .shell {
       flex-direction: column;
     }
   }
