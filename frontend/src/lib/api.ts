@@ -1,3 +1,5 @@
+import { request } from "./transport";
+
 // Types for taxfold's JSON API (internal/web) and the helpers every view
 // uses. Amounts arrive as integer minor units; they are formatted here with
 // integer arithmetic only (AGENTS.md #1), never as floating-point euros.
@@ -154,7 +156,7 @@ export interface Explanation {
 
 /** get fetches a JSON API path, throwing the server's error message. */
 export async function get<T>(path: string): Promise<T> {
-  const res = await fetch(path, { headers: { Accept: "application/json" } });
+  const res = await request(path, { headers: { Accept: "application/json" } });
   if (res.status === 401) throw new Error("Your session has ended. Open the link `taxfold serve` printed.");
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error((body && body.error) || `${res.status} ${res.statusText}`);
@@ -209,7 +211,16 @@ export async function post<T>(path: string, body: unknown): Promise<T> {
 
 /** download posts JSON and saves the file the server sends back. */
 export async function download(path: string, body: unknown, fallbackName: string): Promise<void> {
-  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  await save(await request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), fallbackName);
+}
+
+/** saveFile fetches a file with GET (a calendar, an evidence pack) and saves it. */
+export async function saveFile(path: string, fallbackName: string): Promise<void> {
+  await save(await request(path), fallbackName);
+}
+
+// save turns a file reply into a browser download, or throws the server's error.
+async function save(res: Response, fallbackName: string): Promise<void> {
   if (res.status === 401) throw new Error("Your session has ended. Open the link `taxfold serve` printed.");
   if (!res.ok) {
     const err = await res.json().catch(() => null);
@@ -230,7 +241,7 @@ export async function upload<T>(path: string, form: FormData): Promise<T> {
 }
 
 async function send<T>(path: string, init: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
+  const res = await request(path, init);
   if (res.status === 401) throw new Error("Your session has ended. Open the link `taxfold serve` printed.");
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error((body && body.error) || `${res.status} ${res.statusText}`);
