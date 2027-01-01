@@ -333,3 +333,16 @@ func TestDownloads(t *testing.T) {
 		}
 	}
 }
+
+// Fetching exchange rates cannot work in a browser; the visitor is told so
+// in the demo's words, not left with a bare network error.
+func TestFetchingRatesIsUnavailable(t *testing.T) {
+	h := newDemo(t)
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	mw.Close()
+	w := call(h, "POST", "/api/settings/fx", mw.FormDataContentType(), buf.Bytes())
+	if w.Code != 400 || !strings.Contains(w.Body.String(), Unavailable) {
+		t.Fatalf("POST /api/settings/fx: %d %s", w.Code, w.Body.String())
+	}
+}
