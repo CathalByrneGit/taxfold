@@ -1,4 +1,4 @@
-.PHONY: build test lint check clean frontend frontend-deps frontend-test dev dist test-wasm demo-wasm
+.PHONY: build test lint check clean frontend frontend-deps frontend-test dev dist test-wasm demo-wasm demo demo-e2e
 
 BUN ?= bun
 
@@ -41,6 +41,19 @@ demo-wasm:
 	cp frontend/demo/memfs.js frontend/demo/worker.js $(DEMO_OUT)/
 	cp internal/demo/files/sample-bunq.csv $(DEMO_OUT)/
 	@ls -l $(DEMO_OUT)/taxfold.wasm.bin | awk '{printf "compressed program: %.1f MB\n", $$5/1048576}'
+
+# The whole demo in frontend/dist-demo. The app is built first because Vite
+# clears its output folder; the program, worker and sample are added after.
+demo: frontend-deps
+	cd frontend && DEMO_VERSION=$$(git rev-parse --short HEAD 2>/dev/null || date +%s) $(BUN) run build:demo
+	$(MAKE) demo-wasm
+
+# Browser tests for the demo. They serve it from e2e/.demo-root under
+# /taxfold/demo/, the sub-path GitHub Pages uses (a symlink to dist-demo).
+demo-e2e: demo
+	mkdir -p e2e/.demo-root/taxfold
+	ln -sfn $(CURDIR)/frontend/dist-demo e2e/.demo-root/taxfold/demo
+	cd e2e && $(BUN) install --frozen-lockfile && $(BUN) run test
 
 frontend-deps:
 	git submodule update --init frontend/vendor/kit-ui

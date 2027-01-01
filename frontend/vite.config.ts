@@ -11,13 +11,19 @@ import { defineConfig } from "vite";
 export default defineConfig(({ mode }) => ({
   base: mode === "demo" ? "./" : "/",
   plugins: [svelte()],
+  // Added to every file the demo's worker loads, so an update never mixes old and new.
+  // __DEMO__ is replaced before bundling, so the normal app contains none of the demo's code.
+  define: {
+    __DEMO__: JSON.stringify(mode === "demo"),
+    __DEMO_VERSION__: JSON.stringify(process.env.DEMO_VERSION ?? String(Date.now())),
+  },
   resolve: {
     dedupe: ["svelte", "@lucide/svelte", "dompurify", "marked", "shiki", "@videojs/html"],
   },
   build: {
     outDir: mode === "demo" ? "dist-demo" : "dist",
-    // The demo's program and worker are already in dist-demo.
-    emptyOutDir: mode !== "demo",
+    // make demo builds the app first and adds the program and worker after.
+    emptyOutDir: true,
     sourcemap: false,
   },
   server: {

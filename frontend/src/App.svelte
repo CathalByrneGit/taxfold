@@ -19,8 +19,9 @@
     Tag,
     Wallet,
   } from "@lucide/svelte";
-  import { onMount } from "svelte";
+  import { onMount, type Component } from "svelte";
   import { get, type Meta } from "./lib/api";
+  import { today } from "./lib/demo";
   import { initRouter, navigate, param, route, setParam } from "./lib/router.svelte";
   import Ask from "./views/Ask.svelte";
   import Checklist from "./views/Checklist.svelte";
@@ -39,6 +40,9 @@
   import Settings from "./views/Settings.svelte";
   import Summary from "./views/Summary.svelte";
   import Values from "./views/Values.svelte";
+
+  // The demo build passes a banner to show above everything (see main.ts).
+  let { banner: Banner }: { banner?: Component } = $props();
 
   let meta = $state<Meta | null>(null);
   let error = $state("");
@@ -118,6 +122,8 @@
   {/if}
 {/snippet}
 
+<div class="frame">
+{#if Banner}<Banner />{/if}
 <div class="shell">
   <AppSidebar {groups} {location} page={route.path + route.search} storageKey="taxfold-sidebar">
     {#snippet brand({ rail })}
@@ -180,7 +186,7 @@
         {:else if route.path === "/import"}
           <Import onimported={refresh} />
         {:else if route.path === "/income"}
-          <Income years={meta.rule_years.filter((y) => y <= new Date().getFullYear() + 1)} />
+          <Income years={meta.rule_years.filter((y) => y <= today().getFullYear() + 1)} />
         {:else if route.path === "/settings"}
           <Settings />
         {:else if route.path === "/values"}
@@ -199,12 +205,19 @@
     </main>
   </div>
 </div>
+</div>
 
 <style>
-  .shell {
+  .frame {
     display: flex;
+    flex-direction: column;
     height: 100vh;
     height: 100dvh;
+  }
+  .shell {
+    display: flex;
+    flex: 1;
+    min-height: 0;
   }
   .column {
     flex: 1;

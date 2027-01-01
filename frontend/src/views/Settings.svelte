@@ -1,6 +1,7 @@
 <script lang="ts">
   import { focusable } from "../lib/focus";
   import { Button, Disclosure, Notice, SelectDropdown, SettingsSection, Spinner, TextInput, Toggle } from "@kenn-io/kit-ui";
+  import { today } from "../lib/demo";
   import { download, get, post, upload, type FXStatus, type LivePrices, type ModelStatus, type SettingsView, type SharePrices } from "../lib/api";
 
   let view = $state<SettingsView | null>(null);
@@ -18,7 +19,7 @@
   // Later answers to "was tax taken abroad?", by first tax year.
   let newFrom = $state<Record<string, { year: string; value: string }>>({});
   const whtOptions = $derived([{ value: "unknown", label: "Not sure" }, ...(view?.treaty_countries ?? []).map((c) => ({ value: c, label: `Yes: ${c} tax at the treaty rate` })), { value: "none", label: "No, paid in full" }]);
-  const yearChoices = Array.from({ length: new Date().getFullYear() - 2014 }, (_, i) => String(new Date().getFullYear() + 1 - i)).map((y) => ({ value: y, label: y }));
+  const yearChoices = Array.from({ length: today().getFullYear() - 2014 }, (_, i) => String(today().getFullYear() + 1 - i)).map((y) => ({ value: y, label: y }));
   async function setFrom(institution: string, year: number, value: string) {
     msg = null;
     try {
@@ -192,7 +193,7 @@
                 <Button size="sm" label="Cancel" onclick={() => delete newFrom[inst.name]} />
               </div>
             {:else}
-              <div><Button size="sm" label="This changed in a later year" onclick={() => (newFrom[inst.name] = { year: String(new Date().getFullYear()), value: "US" })} /></div>
+              <div><Button size="sm" label="This changed in a later year" onclick={() => (newFrom[inst.name] = { year: String(today().getFullYear()), value: "US" })} /></div>
             {/if}
           </div>
         {/each}

@@ -50,3 +50,8 @@ only where used: marked and shiki (MIT), DOMPurify (MPL-2.0 OR Apache-2.0,
 used under Apache-2.0) and @videojs/html (Apache-2.0). Build tools (Vite,
 TypeScript, svelte-check, Bun) are not shipped. The classic pages' layout
 follows docbank (Copyright 2026 Kenn Software LLC, Apache License 2.0).
+
+The browser demo's tests (e2e/) use Playwright (@playwright/test and
+playwright-core, Copyright Microsoft Corporation, Apache License 2.0). It is a
+test tool, never shipped. The demo itself ships Go's wasm_exec.js (Copyright
+The Go Authors, BSD 3-Clause License), which loads the WebAssembly program.

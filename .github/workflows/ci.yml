@@ -30,6 +30,25 @@ jobs:
           path: frontend/dist
           retention-days: 1
 
+  # The browser demo: the store and query tests as js/wasm, then Playwright
+  # against the built demo served under /taxfold/demo/, as on GitHub Pages.
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: cd e2e && bun install --frozen-lockfile && bun x playwright install --with-deps chromium
+      - run: make test-wasm demo-e2e
+        env:
+          CI: "true"
+
   # The web app is built once on Linux; the Go tests embed it.
   test-other-os:
     needs: check
