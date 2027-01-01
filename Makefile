@@ -1,4 +1,4 @@
-.PHONY: build test lint check clean frontend frontend-deps frontend-test dev dist test-wasm
+.PHONY: build test lint check clean frontend frontend-deps frontend-test dev dist test-wasm demo-wasm
 
 BUN ?= bun
 
@@ -24,8 +24,23 @@ test-wasm:
 	mkdir -p bin
 	GOOS=js GOARCH=wasm go test -c -o bin/store.test.wasm ./internal/store/sqlite
 	GOOS=js GOARCH=wasm go test -c -o bin/query.test.wasm ./internal/query
+	GOOS=js GOARCH=wasm go test -c -o bin/bridge.test.wasm ./cmd/taxfold-demo
 	cd internal/store/sqlite && $(WASM_RUN) $(CURDIR)/bin/store.test.wasm -test.v
 	cd internal/query && $(WASM_RUN) $(CURDIR)/bin/query.test.wasm -test.v
+	cd cmd/taxfold-demo && $(WASM_RUN) $(CURDIR)/bin/bridge.test.wasm -test.v
+
+# The demo's program and the files its page loads, in frontend/dist-demo.
+# wasm_exec.js comes from the installed Go so it matches the compiler.
+DEMO_OUT = frontend/dist-demo
+
+demo-wasm:
+	mkdir -p $(DEMO_OUT)
+	GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o bin/taxfold.wasm ./cmd/taxfold-demo
+	gzip -9 -c bin/taxfold.wasm > $(DEMO_OUT)/taxfold.wasm.bin
+	install -m 644 "$$(go env GOROOT)/lib/wasm/wasm_exec.js" $(DEMO_OUT)/wasm_exec.js
+	cp frontend/demo/memfs.js frontend/demo/worker.js $(DEMO_OUT)/
+	cp internal/demo/files/sample-bunq.csv $(DEMO_OUT)/
+	@ls -l $(DEMO_OUT)/taxfold.wasm.bin | awk '{printf "compressed program: %.1f MB\n", $$5/1048576}'
 
 frontend-deps:
 	git submodule update --init frontend/vendor/kit-ui
