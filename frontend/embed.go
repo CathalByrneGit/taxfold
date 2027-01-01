@@ -1,3 +1,5 @@
+//go:build !js
+
 // Package frontend embeds the built web app (frontend/dist) so taxfold
 // serves it from one binary.
 package frontend

@@ -1,4 +1,4 @@
-.PHONY: build test lint check clean frontend frontend-deps frontend-test dev dist
+.PHONY: build test lint check clean frontend frontend-deps frontend-test dev dist test-wasm
 
 BUN ?= bun
 
@@ -15,6 +15,17 @@ lint: frontend
 	@out=$$(gofmt -l .); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 
 check: lint test frontend-test
+
+# The browser demo's storage and query code, run as js/wasm under Node. The
+# environment is cleared because Go's wasm runner fails on a large one.
+WASM_RUN = env -i PATH="$$PATH" HOME="$$HOME" "$$(go env GOROOT)/lib/wasm/go_js_wasm_exec"
+
+test-wasm:
+	mkdir -p bin
+	GOOS=js GOARCH=wasm go test -c -o bin/store.test.wasm ./internal/store/sqlite
+	GOOS=js GOARCH=wasm go test -c -o bin/query.test.wasm ./internal/query
+	cd internal/store/sqlite && $(WASM_RUN) $(CURDIR)/bin/store.test.wasm -test.v
+	cd internal/query && $(WASM_RUN) $(CURDIR)/bin/query.test.wasm -test.v
 
 frontend-deps:
 	git submodule update --init frontend/vendor/kit-ui

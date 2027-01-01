@@ -23,6 +23,13 @@ golang.org/x/exp, github.com/google/uuid, github.com/dustin/go-humanize,
 github.com/mattn/go-isatty, github.com/ncruces/go-strftime and
 github.com/remyoudompheng/bigfft. Their licence texts ship with each module.
 
+The browser demo build (GOOS=js only; never in the normal binary) keeps its
+database in memory with github.com/ncruces/go-sqlite3 (Copyright 2023 Nuno
+Cruces, MIT License). It brings in github.com/ncruces/go-sqlite3-wasm/v6
+(Copyright 2026 Nuno Cruces, MIT No Attribution License), a machine
+translation into Go of SQLite (public domain) and supporting libraries, whose
+original licences remain in effect, and github.com/ncruces/julianday (MIT).
+
 The terminal interface (`taxfold tui`) uses Kenn Software's kit
 (go.kenn.io/kit, Copyright 2026 Kenn Software LLC, Apache License 2.0) for its
 layout, help and version record (tui/splitlayout, tui/helplayout,

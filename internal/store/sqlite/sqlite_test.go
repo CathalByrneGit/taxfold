@@ -14,6 +14,7 @@ import (
 
 func open(t *testing.T, dir string) store.Store {
 	t.Helper()
+	keepAlive(t, dir)
 	s, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -26,6 +27,7 @@ func TestSQLiteConformance(t *testing.T) {
 }
 
 func TestSchemaAndPragmas(t *testing.T) {
+	needsFile(t, "checks write-ahead logging, which needs a database file")
 	dir := t.TempDir()
 	s, err := Open(dir)
 	if err != nil {
@@ -55,6 +57,7 @@ func TestSchemaAndPragmas(t *testing.T) {
 }
 
 func TestRefusesNewerSchema(t *testing.T) {
+	needsFile(t, "edits the database file with a second driver")
 	dir := t.TempDir()
 	s := open(t, dir)
 	s.Close()
@@ -113,6 +116,7 @@ func TestRejectsInvalidKind(t *testing.T) {
 // TestUpgradesOlderSchema simulates a database made before 0002: reopening
 // applies the missing migration and keeps existing data.
 func TestUpgradesOlderSchema(t *testing.T) {
+	needsFile(t, "edits the database file with a second driver")
 	dir := t.TempDir()
 	s := open(t, dir)
 	if _, err := s.Import("aib.csv", storetest.Fixture(t, "aib_2026.csv"), ""); err != nil {

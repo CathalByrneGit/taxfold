@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -421,6 +422,9 @@ func Run(t *testing.T, open Opener) {
 	})
 
 	t.Run("SnapshotTo", func(t *testing.T) {
+		if runtime.GOOS == "js" {
+			t.Skip("browser demo build: a snapshot is a copy of the database file, and the demo keeps its database in memory (backup is not offered there)")
+		}
 		s, _ := fresh(t)
 		Populate(t, s)
 		if _, err := s.AddInput(store.Input{Kind: "price", Body: json.RawMessage(`{"asset":"EXC"}`)}); err != nil {

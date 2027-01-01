@@ -27,10 +27,17 @@ add a rule here in the same change that fixes it.
   floor kenn-io's kit sets; the user approved the move). An older installed
   Go downloads 1.27.4 itself (`GOTOOLCHAIN=auto`, through the module proxy).
   Check unfamiliar syntax against that toolchain before calling it an error.
-- Pure Go, standard library plus **five approved modules** (the user asked on
+- Pure Go, standard library plus **six approved modules** (the user asked on
   2026-12-02 to use existing modules where they clearly beat hand-written code,
   without redoing finished work):
   - `modernc.org/sqlite` (approved 2026-12-01; v1.64.0 since the Go 1.27 move).
+  - `github.com/ncruces/go-sqlite3` (MIT; v0.39.1; approved by the user
+    2027-01-01 for the browser demo). It is compiled only under
+    `//go:build js` (`driver_js.go`, `limits_js.go`), as the in-memory SQLite
+    for the demo; it replaces nothing. `go list -deps ./cmd/taxfold` must
+    never list it. It brings `ncruces/go-sqlite3-wasm/v6` (MIT-0, SQLite
+    translated to Go) and `ncruces/julianday` (MIT). `make test-wasm` runs the
+    store and query tests as `js/wasm`.
   - `github.com/ledongthuc/pdf` (BSD-3, no dependencies, Go 1.24; approved
     2026-12-02) for text PDFs, used only through `internal/pdf/text.go`, which
     turns its panics into errors and reads each page in isolation.
@@ -294,6 +301,7 @@ to every later storage change:
 | Need | Module | Licence | Replaces |
 |---|---|---|---|
 | Storage (added) | `modernc.org/sqlite` | BSD-3 | JSON store |
+| Demo storage (added) | `github.com/ncruces/go-sqlite3` (js build only) | MIT | nothing (modernc does not build for js/wasm) |
 | Excel import (added) | `github.com/xuri/excelize/v2` | BSD-3 | hand-rolled zip/xml reader (planned, not built) |
 | MCP (declined) | `github.com/modelcontextprotocol/go-sdk` | MIT | `internal/mcp`, already built and tested: not worth redoing |
 | PDF text (added) | `github.com/ledongthuc/pdf` | BSD-3 | nothing (text PDFs were refused) |
