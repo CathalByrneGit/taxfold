@@ -72,6 +72,8 @@ add a rule here in the same change that fixes it.
   are bundled only where used. Never use kit-ui's `browser-telemetry` util
   (#8). Adding any other npm package needs the user's approval, a pinned
   version and a line in `NOTICE`.
+  `@playwright/test` 1.66.1 (Apache-2.0; approved by the user 2027-01-01) is
+  used only by `e2e/`, for the browser demo's tests.
   Before bumping a module, check its `go` directive does not raise ours:
   `curl -s https://proxy.golang.org/<module>/@v/<version>.mod | grep '^go '`.
 - Storage is SQLite (`internal/store/sqlite`, `taxfold.db` per profile) behind
@@ -82,6 +84,13 @@ add a rule here in the same change that fixes it.
   - `make build` builds `bin/taxfold`
   - `make test` runs `go test ./...` with the race detector off and `-count=1`
   - `make lint` runs `go vet ./...` and `gofmt -l` (must print nothing)
+  - `make test-wasm` runs the store, query and worker-bridge tests as `js/wasm`
+    under Node. `make demo` builds the browser demo into `frontend/dist-demo`,
+    `make demo-e2e` runs the Playwright tests against it (locally with the
+    installed Google Chrome, in CI with Chromium), and `make site` builds the
+    published site into `bin/site`. The CI `demo` job runs `test-wasm` and
+    `demo-e2e`; `.github/workflows/pages.yml` publishes `make site` on a push
+    to `main`.
   - `make check` runs lint and test. Run it before every commit, chained:
     `make check && git commit ...`. Piping its output (`make check | grep`)
     hides a failure and lets a broken commit through (happened 2026-12-01).
@@ -134,6 +143,10 @@ internal/report/      Markdown and JSON rendering of a computed result.
 internal/web/         Local web app: the JSON API (api.go) and serving the embedded Svelte app.
 internal/tui/         `taxfold tui`: Bubble Tea + kit/tui keyboard interface over internal/app.
 internal/mcp/         `taxfold mcp`: MCP server (JSON-RPC over stdio) for AI agents.
+cmd/taxfold-demo/     The browser demo's program (GOOS=js only): the web API as WebAssembly, in a Web Worker.
+internal/demo/        The demo's invented person and the routes a browser tab cannot serve. Native tests.
+e2e/                  Playwright tests for the demo (test tool only, never shipped).
+website/              The landing page published with the demo.
 internal/llm/         Opt-in model client (OpenAI-compatible); enforces #8 before any request.
 internal/assist/      Builds the redacted prompt for a model; no calls, no tax logic.
 internal/query/       Read-only SQL over a throwaway, redacted in-memory copy of payments and trades.
@@ -240,6 +253,20 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
       what they do ("Queue change", "Apply all").
     - PRs that change a page include a screenshot of the real page with
       synthetic data (headless Chrome is fine).
+    - **The browser demo is the one exception** (approved by the user
+      2027-01-01): a separate build (`cmd/taxfold-demo`, `GOOS=js`), hosted
+      publicly on GitHub Pages, that runs the same `internal/app` and
+      `internal/web` code as WebAssembly in the visitor's own tab on an invented
+      person's 2026 (`internal/demo`). `taxfold serve` and its checks (`guard`)
+      are unchanged; the demo meets them rather than loosening them. It makes
+      **no network request after it has loaded**, and a Playwright test
+      enforces it (`e2e/tests/demo.spec.ts`, which presses every price,
+      exchange-rate and model button). Demo code stays out of the normal
+      binary and the normal app: `go list -deps ./cmd/taxfold` must not list
+      `ncruces/go-sqlite3` or `internal/demo`, `__DEMO__` (a Vite `define`) gates
+      the Svelte side, and `make frontend && ! grep -rlE "taxfold\.wasm|sample-bunq" frontend/dist`
+      must succeed. Its date is fixed at 1 December 2026 (`demo.Today`). Visitors
+      may import their own files (nothing leaves the tab).
     - The TUI (`internal/tui`) is a fourth surface over the same functions,
       for keyboard review (moneyflow style): one key queues a kind, `x`
       drops one, `A` applies only after `y`. It reads and queues; settings,

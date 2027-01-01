@@ -1,4 +1,4 @@
-.PHONY: build test lint check clean frontend frontend-deps frontend-test dev dist test-wasm demo-wasm demo demo-e2e
+.PHONY: build test lint check clean frontend frontend-deps frontend-test dev dist test-wasm demo-wasm demo demo-e2e site
 
 BUN ?= bun
 
@@ -47,6 +47,16 @@ demo-wasm:
 demo: frontend-deps
 	cd frontend && DEMO_VERSION=$$(git rev-parse --short HEAD 2>/dev/null || date +%s) $(BUN) run build:demo
 	$(MAKE) demo-wasm
+
+# The published site in bin/site: the landing page, the licence and notices,
+# and the demo under demo/. CI builds it into an empty folder; a local run
+# keeps any older hashed files from a previous build, which nothing links to.
+site: demo
+	mkdir -p bin/site/demo
+	cp website/index.html bin/site/index.html
+	cp LICENSE bin/site/LICENSE.txt
+	cp NOTICE bin/site/NOTICE.txt
+	cp -R frontend/dist-demo/. bin/site/demo/
 
 # Browser tests for the demo. They serve it from e2e/.demo-root under
 # /taxfold/demo/, the sub-path GitHub Pages uses (a symlink to dist-demo).

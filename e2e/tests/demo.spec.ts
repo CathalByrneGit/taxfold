@@ -163,15 +163,26 @@ test("a failed download says so and offers Try again", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
-test("on a phone the banner and the menu button are both usable", async ({ browser }) => {
-  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })).newPage();
+test("on a phone the banner, the menu and the page are all usable", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const page = await context.newPage();
   await open(page);
   await expect(page.getByText(BANNER)).toBeVisible();
-  const menu = page.getByRole("button", { name: /menu|navigation|open/i }).first();
+  // The page itself is readable: the Checklist fills the width and its figure shows.
+  await expect(page.getByText("€174.90").first()).toBeVisible();
+  const main = await page.locator("main").boundingBox();
+  expect(main?.width ?? 0).toBeGreaterThan(300);
+  // The page does not scroll sideways.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const menu = page.getByRole("button", { name: "Open navigation" });
   await expect(menu).toBeVisible();
   const banner = await page.getByText(BANNER).boundingBox();
   const m = await menu.boundingBox();
-  // The menu button must not sit under the banner.
-  expect(banner && m && (m.y >= banner.y + banner.height - 1 || m.y + m.height <= banner.y + 1)).toBeTruthy();
+  // The menu button must not sit under the banner, and must sit above the page.
+  expect(banner && m && m.y >= banner.y + banner.height - 1).toBeTruthy();
+  expect(m && main && m.y + m.height <= main.y + 1).toBeTruthy();
   await menu.tap();
+  await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Navigation" }).getByRole("link", { name: "Plan" })).toBeVisible();
+  await context.close();
 });

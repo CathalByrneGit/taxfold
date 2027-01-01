@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en-IE">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="Try taxfold in your browser on an invented person's 2026 tax year. Nothing to install, nothing uploaded." />
+    <title>taxfold: try it in your browser</title>
+    <style>
+      :root {
+        --bg: #fbfaf7;
+        --panel: #ffffff;
+        --text: #1c1d1f;
+        --muted: #5b5f66;
+        --line: #dcdad2;
+        --accent: #1f5fd1;
+        --accent-text: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #16171a;
+          --panel: #1e2024;
+          --text: #ecebe7;
+          --muted: #a4a7ad;
+          --line: #34363c;
+          --accent: #7aa7ff;
+          --accent-text: #0e1116;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 1.0625rem/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      }
+      main {
+        max-width: 40rem;
+        margin: 0 auto;
+        padding: 3rem 1.25rem 4rem;
+      }
+      h1 {
+        margin: 0 0 0.75rem;
+        font-size: 2rem;
+        line-height: 1.2;
+        letter-spacing: -0.01em;
+      }
+      h2 {
+        margin: 2.25rem 0 0.5rem;
+        font-size: 1.125rem;
+      }
+      p,
+      ul,
+      ol {
+        margin: 0 0 1rem;
+      }
+      ul,
+      ol {
+        padding-left: 1.25rem;
+      }
+      li {
+        margin-bottom: 0.35rem;
+      }
+      a {
+        color: var(--accent);
+      }
+      .lead {
+        font-size: 1.1875rem;
+      }
+      .go {
+        display: inline-block;
+        margin: 0.5rem 0 0.25rem;
+        padding: 0.8rem 1.4rem;
+        border-radius: 0.5rem;
+        background: var(--accent);
+        color: var(--accent-text);
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .go:focus-visible,
+      a:focus-visible {
+        outline: 3px solid var(--text);
+        outline-offset: 2px;
+      }
+      .small {
+        color: var(--muted);
+        font-size: 0.9375rem;
+      }
+      .card {
+        margin: 1.5rem 0;
+        padding: 1rem 1.25rem;
+        border: 1px solid var(--line);
+        border-radius: 0.5rem;
+        background: var(--panel);
+      }
+      footer {
+        margin-top: 2.5rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--line);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Try taxfold in your browser</h1>
+      <p class="lead">
+        taxfold organises your tax records and tells you what to file, what to pay and by when. Ireland is the first country supported.
+        This demo runs the real thing on an invented person's 2026, so you can see what it does before you trust it with your own records.
+      </p>
+      <p>
+        <a class="go" href="./demo/">Open the demo</a><br />
+        <span class="small">About 9 MB to download the first time. Works best on a recent browser.</span>
+      </p>
+
+      <div class="card">
+        <strong>Everything runs in your browser. Nothing you type or open is uploaded or saved.</strong>
+        <span class="small">Close the tab and it is gone.</span>
+      </div>
+
+      <h2>Three things to try</h2>
+      <ol>
+        <li>Open the capital gains tax figure on the Checklist to see the trades and the Revenue rules behind it.</li>
+        <li>On the Plan page, try a what-if sale of EXAMPLE CORP and see the tax before you sell anything.</li>
+        <li>On Import, open the sample file it offers and watch the figures change.</li>
+      </ol>
+
+      <h2>What is not in the demo</h2>
+      <ul>
+        <li>The assistant, suggestions and reading scanned PDFs (they need a model on your own computer).</li>
+        <li>Live prices, fetching exchange rates and backup. Uploading an exchange-rate file does work.</li>
+        <li>Saving between visits. The demo starts again each time.</li>
+      </ul>
+      <p class="small">
+        The figures are for an invented person as of 1 December 2026. They are not yours. Prepared by taxfold. Not tax advice. Check figures before filing.
+      </p>
+
+      <footer class="small">
+        <a href="https://github.com/CathalByrneGit/taxfold#install">Install taxfold</a> ·
+        <a href="https://github.com/CathalByrneGit/taxfold">Source</a> ·
+        <a href="./LICENSE.txt">Licence (Apache 2.0)</a> ·
+        <a href="./NOTICE.txt">Notices for what the demo ships</a>
+      </footer>
+    </main>
+  </body>
+</html>
