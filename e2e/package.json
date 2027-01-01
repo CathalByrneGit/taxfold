@@ -1,0 +1,13 @@
+{
+  "license": "Apache-2.0",
+  "name": "taxfold-e2e",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

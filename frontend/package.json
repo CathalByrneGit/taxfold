@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:demo": "vite build --mode demo",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "bun test src",
     "kit-ui-check": "kit-ui-check src"

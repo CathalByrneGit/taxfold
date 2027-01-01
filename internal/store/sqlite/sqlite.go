@@ -28,8 +28,6 @@ import (
 	"github.com/CathalByrneGit/taxfold/internal/model"
 	"github.com/CathalByrneGit/taxfold/internal/money"
 	"github.com/CathalByrneGit/taxfold/internal/store"
-
-	_ "modernc.org/sqlite" // registers the "sqlite" database/sql driver
 )
 
 // FileName is the database file inside a profile directory.
@@ -80,13 +78,7 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	q := url.Values{}
-	q.Add("_pragma", "busy_timeout(5000)")
-	q.Add("_pragma", "foreign_keys(1)")
-	q.Add("_pragma", "journal_mode(WAL)")
-	q.Add("_pragma", "synchronous(FULL)")
-	q.Set("_txlock", "immediate")
-	db, err := sql.Open("sqlite", fileURI(filepath.ToSlash(abs), q))
+	db, err := sql.Open(driverName, dsn(filepath.ToSlash(abs)))
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", abs, err)
 	}

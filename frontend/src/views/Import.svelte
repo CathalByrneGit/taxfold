@@ -109,6 +109,12 @@
       <Button tone="info" surface="solid" label="Import" busy={busy} disabled={!files?.length} onclick={importFiles} />
     </div>
     <p class="muted small">Files stay on this computer. Importing the same file twice changes nothing.</p>
+    {#if __DEMO__}
+      <p class="muted small">
+        Files you open here stay in this browser tab. No file of your own to hand?
+        <a href="./sample-bunq.csv" download="sample-bunq.csv">Download a sample bunq export.</a>
+      </p>
+    {/if}
     {#each results as r (r.file + r.message)}
       <Notice tone={r.ok ? (r.verified || r.duplicate ? "success" : "warning") : "error"} variant="inline" title={r.file}>
         <div>{r.message}</div>

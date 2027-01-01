@@ -318,3 +318,4 @@ type Jurisdiction interface {
 ## Later options
 
 - Svelte + kit-ui web app: done 2026-12-02 (polish is Next #1).
+- Browser demo: the real web API as WebAssembly in a Web Worker, on an invented person's 2026, published to GitHub Pages (`internal/demo`, `cmd/taxfold-demo`, `e2e/`, `website/`). Built 2027-01-01; it goes live once the repository's Pages source is set to GitHub Actions. Non-goals: saving between visits, a hosted taxfold for real filing, offline use.

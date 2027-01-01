@@ -5,6 +5,8 @@ by when. It runs on your own computer. Ireland is the first country supported.
 
 > Prepared by taxfold. Not tax advice. Check figures before filing.
 
+**[Try it in your browser](https://cathalbyrnegit.github.io/taxfold/)** with an invented person's records. Nothing to install, and nothing is uploaded.
+
 ## What it does
 
 1. **Import** bank and investment statements: Revolut (current account,

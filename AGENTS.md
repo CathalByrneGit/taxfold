@@ -27,10 +27,17 @@ add a rule here in the same change that fixes it.
   floor kenn-io's kit sets; the user approved the move). An older installed
   Go downloads 1.27.4 itself (`GOTOOLCHAIN=auto`, through the module proxy).
   Check unfamiliar syntax against that toolchain before calling it an error.
-- Pure Go, standard library plus **five approved modules** (the user asked on
+- Pure Go, standard library plus **six approved modules** (the user asked on
   2026-12-02 to use existing modules where they clearly beat hand-written code,
   without redoing finished work):
   - `modernc.org/sqlite` (approved 2026-12-01; v1.64.0 since the Go 1.27 move).
+  - `github.com/ncruces/go-sqlite3` (MIT; v0.39.1; approved by the user
+    2027-01-01 for the browser demo). It is compiled only under
+    `//go:build js` (`driver_js.go`, `limits_js.go`), as the in-memory SQLite
+    for the demo; it replaces nothing. `go list -deps ./cmd/taxfold` must
+    never list it. It brings `ncruces/go-sqlite3-wasm/v6` (MIT-0, SQLite
+    translated to Go) and `ncruces/julianday` (MIT). `make test-wasm` runs the
+    store and query tests as `js/wasm`.
   - `github.com/ledongthuc/pdf` (BSD-3, no dependencies, Go 1.24; approved
     2026-12-02) for text PDFs, used only through `internal/pdf/text.go`, which
     turns its panics into errors and reads each page in isolation.
@@ -65,6 +72,8 @@ add a rule here in the same change that fixes it.
   are bundled only where used. Never use kit-ui's `browser-telemetry` util
   (#8). Adding any other npm package needs the user's approval, a pinned
   version and a line in `NOTICE`.
+  `@playwright/test` 1.66.1 (Apache-2.0; approved by the user 2027-01-01) is
+  used only by `e2e/`, for the browser demo's tests.
   Before bumping a module, check its `go` directive does not raise ours:
   `curl -s https://proxy.golang.org/<module>/@v/<version>.mod | grep '^go '`.
 - Storage is SQLite (`internal/store/sqlite`, `taxfold.db` per profile) behind
@@ -75,6 +84,13 @@ add a rule here in the same change that fixes it.
   - `make build` builds `bin/taxfold`
   - `make test` runs `go test ./...` with the race detector off and `-count=1`
   - `make lint` runs `go vet ./...` and `gofmt -l` (must print nothing)
+  - `make test-wasm` runs the store, query and worker-bridge tests as `js/wasm`
+    under Node. `make demo` builds the browser demo into `frontend/dist-demo`,
+    `make demo-e2e` runs the Playwright tests against it (locally with the
+    installed Google Chrome, in CI with Chromium), and `make site` builds the
+    published site into `bin/site`. The CI `demo` job runs `test-wasm` and
+    `demo-e2e`; `.github/workflows/pages.yml` publishes `make site` on a push
+    to `main`.
   - `make check` runs lint and test. Run it before every commit, chained:
     `make check && git commit ...`. Piping its output (`make check | grep`)
     hides a failure and lets a broken commit through (happened 2026-12-01).
@@ -127,6 +143,10 @@ internal/report/      Markdown and JSON rendering of a computed result.
 internal/web/         Local web app: the JSON API (api.go) and serving the embedded Svelte app.
 internal/tui/         `taxfold tui`: Bubble Tea + kit/tui keyboard interface over internal/app.
 internal/mcp/         `taxfold mcp`: MCP server (JSON-RPC over stdio) for AI agents.
+cmd/taxfold-demo/     The browser demo's program (GOOS=js only): the web API as WebAssembly, in a Web Worker.
+internal/demo/        The demo's invented person and the routes a browser tab cannot serve. Native tests.
+e2e/                  Playwright tests for the demo (test tool only, never shipped).
+website/              The landing page published with the demo.
 internal/llm/         Opt-in model client (OpenAI-compatible); enforces #8 before any request.
 internal/assist/      Builds the redacted prompt for a model; no calls, no tax logic.
 internal/query/       Read-only SQL over a throwaway, redacted in-memory copy of payments and trades.
@@ -233,6 +253,20 @@ Build output goes to ignored `bin/`. Scratch notes go to ignored `.scratch/`.
       what they do ("Queue change", "Apply all").
     - PRs that change a page include a screenshot of the real page with
       synthetic data (headless Chrome is fine).
+    - **The browser demo is the one exception** (approved by the user
+      2027-01-01): a separate build (`cmd/taxfold-demo`, `GOOS=js`), hosted
+      publicly on GitHub Pages, that runs the same `internal/app` and
+      `internal/web` code as WebAssembly in the visitor's own tab on an invented
+      person's 2026 (`internal/demo`). `taxfold serve` and its checks (`guard`)
+      are unchanged; the demo meets them rather than loosening them. It makes
+      **no network request after it has loaded**, and a Playwright test
+      enforces it (`e2e/tests/demo.spec.ts`, which presses every price,
+      exchange-rate and model button). Demo code stays out of the normal
+      binary and the normal app: `go list -deps ./cmd/taxfold` must not list
+      `ncruces/go-sqlite3` or `internal/demo`, `__DEMO__` (a Vite `define`) gates
+      the Svelte side, and `make frontend && ! grep -rlE "taxfold\.wasm|sample-bunq" frontend/dist`
+      must succeed. Its date is fixed at 1 December 2026 (`demo.Today`). Visitors
+      may import their own files (nothing leaves the tab).
     - The TUI (`internal/tui`) is a fourth surface over the same functions,
       for keyboard review (moneyflow style): one key queues a kind, `x`
       drops one, `A` applies only after `y`. It reads and queues; settings,
@@ -294,6 +328,7 @@ to every later storage change:
 | Need | Module | Licence | Replaces |
 |---|---|---|---|
 | Storage (added) | `modernc.org/sqlite` | BSD-3 | JSON store |
+| Demo storage (added) | `github.com/ncruces/go-sqlite3` (js build only) | MIT | nothing (modernc does not build for js/wasm) |
 | Excel import (added) | `github.com/xuri/excelize/v2` | BSD-3 | hand-rolled zip/xml reader (planned, not built) |
 | MCP (declined) | `github.com/modelcontextprotocol/go-sdk` | MIT | `internal/mcp`, already built and tested: not worth redoing |
 | PDF text (added) | `github.com/ledongthuc/pdf` | BSD-3 | nothing (text PDFs were refused) |

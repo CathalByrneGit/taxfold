@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"modernc.org/sqlite"
-
 	"github.com/CathalByrneGit/taxfold/internal/model"
 )
 
@@ -54,9 +52,6 @@ const (
 	MaxRows  = 500
 	maxTime  = 5 * time.Second
 	maxValue = 1 << 20
-	// SQLite's limit categories (sqlite3.h).
-	limitLength   = 0
-	limitAttached = 7
 )
 
 // Result is what a query returned.
@@ -78,7 +73,7 @@ func Run(ctx context.Context, records []model.Record, trades []model.Trade, reda
 		return nil, errors.New("only SELECT queries can be run here")
 	}
 
-	db, err := sql.Open("sqlite", ":memory:")
+	db, err := sql.Open(driverName, ":memory:")
 	if err != nil {
 		return nil, err
 	}
@@ -91,12 +86,7 @@ func Run(ctx context.Context, records []model.Record, trades []model.Trade, reda
 	if err := load(ctx, conn, records, trades, redact); err != nil {
 		return nil, fmt.Errorf("prepare query data: %w", err)
 	}
-	// ATTACH and VACUUM INTO can open or create files; neither works with no
-	// attachable databases.
-	if _, err := sqlite.Limit(conn, limitAttached, 0); err != nil {
-		return nil, err
-	}
-	if _, err := sqlite.Limit(conn, limitLength, maxValue); err != nil {
+	if err := limit(conn, maxValue); err != nil {
 		return nil, err
 	}
 	if _, err := conn.ExecContext(ctx, "PRAGMA query_only = ON"); err != nil {

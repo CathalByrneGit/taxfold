@@ -1,5 +1,6 @@
 // The assistant conversation. It lives outside the Ask page so that looking
 // at another page and coming back does not lose it. Nothing is persisted.
+import { request } from "./transport";
 import type { AskWhatIfMany } from "../components/WhatIfManyCard.svelte";
 import type { AskWhatIf } from "../components/WhatIfCard.svelte";
 import type { ChartType } from "./chart";
@@ -99,7 +100,7 @@ function history(): { question: string; answer: string }[] {
 
 /** preview asks taxfold what it would send for a question, without sending it. */
 export async function preview(question: string, signal: AbortSignal): Promise<Prompt> {
-  const res = await fetch("/api/ask", {
+  const res = await request("/api/ask", {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ year: chat.year, figure: chat.figure, question, history: history(), preview: true }),
@@ -151,7 +152,7 @@ async function run(): Promise<void> {
   const t = chat.turns.at(-1)!;
   const mine = (controller = new AbortController());
   try {
-    const res = await fetch("/api/ask/stream", {
+    const res = await request("/api/ask/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ year: chat.year, figure: chat.figure, question: t.question, history: history() }),
